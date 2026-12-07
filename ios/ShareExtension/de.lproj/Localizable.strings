@@ -1,0 +1,16 @@
+/* „In MatPhoto sichern“ – Deutsch */
+"Open MatPhoto and connect it to your server first." = "Öffne zuerst MatPhoto und verbinde es mit deinem Server.";
+"There is no photo or video to save." = "Hier ist kein Foto und kein Video zum Sichern.";
+"Your account may not add photos to any library." = "Dein Konto darf in keine Bibliothek Fotos hinzufügen.";
+"Shared" = "Geteilt";
+"Connecting …" = "Verbinde …";
+"%lld photos and videos" = "%lld Fotos und Videos";
+"Where" = "Wohin";
+"Library" = "Bibliothek";
+"Album" = "Album";
+"Keep this open until everything is saved." = "Lass das offen, bis alles gesichert ist.";
+"%lld saved" = "%lld gesichert";
+"%lld were there already" = "%lld waren schon da";
+"Cancel" = "Abbrechen";
+"Save" = "Sichern";
+"Done" = "Fertig";

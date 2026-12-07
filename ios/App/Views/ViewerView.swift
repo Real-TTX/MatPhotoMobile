@@ -1,0 +1,494 @@
+import AVKit
+import MapKit
+import SwiftUI
+
+/// Full screen on black: swiping between photos, pinching and double tapping to zoom, a tap shows and hides the bars, videos play.
+struct ViewerView: View {
+    let api: PhotoAPI
+    /// The photos around the one opened: a viewer of a few hundred pages stays light however large the library is.
+    private let items: [PhotoItem]
+    private let startID: String
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var current: String?
+    @State private var zoomed = false
+    @State private var chrome = true
+    @State private var showInfo = false
+    @State private var sharing: ShareFile?
+    @State private var preparingShare = false
+
+    init(items: [PhotoItem], start: PhotoItem, api: PhotoAPI) {
+        self.api = api
+        let index = items.firstIndex(of: start) ?? 0
+        let lower = max(0, index - 300)
+        let upper = min(items.count, index + 301)
+        self.items = items.isEmpty ? [start] : Array(items[lower..<upper])
+        startID = start.id
+        _current = State(initialValue: start.id)
+    }
+
+    private var currentItem: PhotoItem? {
+        items.first { $0.id == current }
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+
+            // a scroll position given at the start is not where a lazy stack starts: it is scrolled there once it is laid out
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 0) {
+                        ForEach(items) { item in
+                            ViewerPage(item: item, api: api, isCurrent: item.id == current, zoomed: $zoomed) {
+                                withAnimation(.easeInOut(duration: 0.2)) { chrome.toggle() }
+                            }
+                            .containerRelativeFrame([.horizontal, .vertical])
+                            .id(item.id)
+                        }
+                    }
+                    .scrollTargetLayout()
+                }
+                .scrollTargetBehavior(.paging)
+                .scrollPosition(id: $current)
+                .scrollDisabled(zoomed)
+                .scrollIndicators(.hidden)
+                .ignoresSafeArea()
+                .onAppear { proxy.scrollTo(startID) }
+            }
+
+            if chrome {
+                bars
+                    .transition(.opacity)
+            }
+        }
+        .statusBarHidden(!chrome)
+        .preferredColorScheme(.dark)
+        .sheet(isPresented: $showInfo) {
+            if let item = currentItem {
+                InfoSheet(item: item)
+                    .presentationDetents([.medium, .large])
+            }
+        }
+        .sheet(item: $sharing) { file in
+            ShareSheet(url: file.url)
+        }
+    }
+
+    private var bars: some View {
+        VStack {
+            HStack {
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.title3.weight(.semibold))
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Close")
+                .accessibilityIdentifier("closeViewer")
+                Spacer()
+                if let item = currentItem {
+                    VStack(spacing: 2) {
+                        Text(Self.title(item))
+                            .font(.subheadline.weight(.semibold))
+                        Text(Self.subtitle(item))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                Color.clear.frame(width: 44, height: 44)
+            }
+            .padding(.horizontal, 8)
+            .background(.ultraThinMaterial.opacity(0.6))
+
+            Spacer()
+
+            HStack(spacing: 40) {
+                Button {
+                    share()
+                } label: {
+                    if preparingShare {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                }
+                .accessibilityLabel("Share")
+                .disabled(preparingShare)
+
+                Button {
+                    showInfo = true
+                } label: {
+                    Image(systemName: "info.circle")
+                }
+                .accessibilityLabel("Info")
+                .accessibilityIdentifier("info")
+            }
+            .font(.title3)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .background(.ultraThinMaterial.opacity(0.6))
+        }
+        .foregroundStyle(.white)
+    }
+
+    /// Shares the original (what the camera made, the development of MatPhoto is not in it), loaded into a temporary file first.
+    private func share() {
+        guard let item = currentItem else {
+            return
+        }
+
+        preparingShare = true
+        Task {
+            defer { preparingShare = false }
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Share", isDirectory: true)
+            try? FileManager.default.removeItem(at: folder)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let file = folder.appendingPathComponent(item.media.fileName)
+            guard let (temp, response) = try? await URLSession.shared.download(for: api.original(item.library, item.media.id)),
+                  (response as? HTTPURLResponse)?.statusCode == 200 else {
+                return
+            }
+
+            try? FileManager.default.moveItem(at: temp, to: file)
+            sharing = ShareFile(url: file)
+        }
+    }
+
+    static func title(_ item: PhotoItem) -> String {
+        guard let date = LibraryIndex.dayFormatter.date(from: item.media.day) else {
+            return item.media.day
+        }
+
+        return date.formatted(.dateTime.day().month(.wide).year())
+    }
+
+    static func subtitle(_ item: PhotoItem) -> String {
+        let time = item.media.takenDate.count >= 16 ? String(item.media.takenDate.dropFirst(11).prefix(5)) : ""
+        let album = item.media.albumPath.split(separator: "/").last.map(String.init) ?? ""
+        return [time, album].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+struct ShareFile: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+
+struct ShareSheet: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+/// One page of the viewer: a photo (the thumbnail at once, the preview over it) or a video.
+struct ViewerPage: View {
+    let item: PhotoItem
+    let api: PhotoAPI
+    let isCurrent: Bool
+    @Binding var zoomed: Bool
+    let tap: () -> Void
+
+    @State private var image: UIImage?
+    @State private var playing = false
+
+    var body: some View {
+        ZStack {
+            if item.media.isVideo && playing {
+                VideoPage(url: api.play(item.library, item.media.id), headers: api.authorizationHeaders, isCurrent: isCurrent)
+            } else {
+                ZoomableImage(image: image, zoomed: $zoomed, onTap: tap)
+                if item.media.isVideo {
+                    Button {
+                        playing = true
+                    } label: {
+                        Image(systemName: "play.circle.fill")
+                            .font(.system(size: 64))
+                            .foregroundStyle(.white.opacity(0.9))
+                            .shadow(radius: 6)
+                    }
+                    .accessibilityLabel("Play")
+                }
+            }
+        }
+        .task(id: item.id) {
+            let thumbKey = ImagePipeline.key(item, .thumb)
+            if image == nil {
+                image = ImagePipeline.shared.cached(thumbKey)
+            }
+
+            if image == nil {
+                image = await ImagePipeline.shared.image(api.picture(item.library, item.media.id, .thumb), key: thumbKey, maxPixel: 360)
+            }
+
+            if let preview = await ImagePipeline.shared.image(api.picture(item.library, item.media.id, .preview), key: ImagePipeline.key(item, .preview), maxPixel: 2400) {
+                image = preview
+            }
+        }
+        .onChange(of: isCurrent) { _, current in
+            if !current {
+                playing = false
+            }
+        }
+    }
+}
+
+/// A video of MatPhoto, played from the server (with the token in the header of the player).
+struct VideoPage: View {
+    let url: URL
+    let headers: [String: String]
+    let isCurrent: Bool
+    @State private var player: AVPlayer?
+
+    var body: some View {
+        VideoPlayer(player: player)
+            .onAppear {
+                let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+                let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+                self.player = player
+                player.play()
+            }
+            .onDisappear {
+                player?.pause()
+                player = nil
+            }
+            .onChange(of: isCurrent) { _, current in
+                if !current {
+                    player?.pause()
+                }
+            }
+    }
+}
+
+/// The facts of a photo: when, where, with what.
+struct InfoSheet: View {
+    let item: PhotoItem
+    @Environment(\.dismiss) private var dismiss
+
+    /// The date of the API is the local time of the camera without a zone: read as it is, shown in the words of the language.
+    private static let takenFormat: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm"
+        return formatter
+    }()
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    LabeledContent("Taken", value: takenText)
+                    LabeledContent("File", value: item.media.fileName)
+                    LabeledContent("Album", value: item.media.albumPath.isEmpty ? "–" : item.media.albumPath)
+                    if let width = item.media.width, let height = item.media.height, width > 0 {
+                        LabeledContent("Size", value: "\(width) × \(height)" + (item.media.size.map { " · " + ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? ""))
+                    }
+                }
+
+                if let camera = cameraText {
+                    Section("Camera") {
+                        Text(camera)
+                        if let lens = item.media.lensModel, !lens.isEmpty {
+                            Text(lens).foregroundStyle(.secondary)
+                        }
+                        if let exposure = exposureText {
+                            Text(exposure).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                if let keywords = item.media.marks?.keywords, !keywords.isEmpty {
+                    Section("Keywords") {
+                        Text(keywords.joined(separator: ", "))
+                    }
+                }
+
+                if let latitude = item.media.latitude, let longitude = item.media.longitude {
+                    Section("Place") {
+                        let place = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+                        Map(initialPosition: .region(MKCoordinateRegion(center: place, latitudinalMeters: 3000, longitudinalMeters: 3000))) {
+                            Marker(item.media.fileName, coordinate: place)
+                        }
+                        .frame(height: 220)
+                        .listRowInsets(EdgeInsets())
+                    }
+                }
+            }
+            .navigationTitle("Info")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .accessibilityLabel("Close")
+                    .accessibilityIdentifier("closeInfo")
+                }
+            }
+        }
+    }
+
+    private var takenText: String {
+        if let date = Self.takenFormat.date(from: String(item.media.takenDate.prefix(16))) {
+            return date.formatted(date: .long, time: .shortened)
+        }
+
+        return String(item.media.takenDate.replacingOccurrences(of: "T", with: " ").prefix(16))
+    }
+
+    private var cameraText: String? {
+        let parts = [item.media.cameraMake, item.media.cameraModel].compactMap { $0 }.filter { !$0.isEmpty }
+        guard !parts.isEmpty else {
+            return nil
+        }
+
+        // "Canon Canon EOS R6" → "Canon EOS R6"
+        if parts.count == 2, parts[1].lowercased().hasPrefix(parts[0].lowercased()) {
+            return parts[1]
+        }
+
+        return parts.joined(separator: " ")
+    }
+
+    private var exposureText: String? {
+        var parts: [String] = []
+        if let f = item.media.fNumber, f > 0 {
+            parts.append(String(format: "ƒ/%.1f", f))
+        }
+        if let t = item.media.exposureTime, t > 0 {
+            parts.append(t >= 1 ? String(format: "%.1f s", t) : "1/\(Int((1 / t).rounded())) s")
+        }
+        if let iso = item.media.iso, iso > 0 {
+            parts.append("ISO \(iso)")
+        }
+        if let focal = item.media.focalLength, focal > 0 {
+            parts.append("\(Int(focal.rounded())) mm")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: "  ")
+    }
+}
+
+/// A picture in a UIScrollView: pinch and double tap zoom it, a single tap calls `onTap`; `zoomed` tells the pages to stop swiping while it is.
+struct ZoomableImage: UIViewRepresentable {
+    let image: UIImage?
+    @Binding var zoomed: Bool
+    let onTap: () -> Void
+
+    func makeUIView(context: Context) -> ZoomScrollView {
+        ZoomScrollView()
+    }
+
+    func updateUIView(_ view: ZoomScrollView, context: Context) {
+        view.onZoom = { value in
+            if zoomed != value {
+                zoomed = value
+            }
+        }
+        view.onTap = onTap
+        view.setImage(image)
+    }
+}
+
+final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
+    private let imageView = UIImageView()
+    var onZoom: ((Bool) -> Void)?
+    var onTap: (() -> Void)?
+
+    init() {
+        super.init(frame: .zero)
+        delegate = self
+        minimumZoomScale = 1
+        maximumZoomScale = 6
+        bouncesZoom = true
+        showsHorizontalScrollIndicator = false
+        showsVerticalScrollIndicator = false
+        contentInsetAdjustmentBehavior = .never
+        backgroundColor = .clear
+        imageView.contentMode = .scaleAspectFit
+        addSubview(imageView)
+
+        let double = UITapGestureRecognizer(target: self, action: #selector(doubleTapped(_:)))
+        double.numberOfTapsRequired = 2
+        addGestureRecognizer(double)
+        let single = UITapGestureRecognizer(target: self, action: #selector(singleTapped))
+        single.require(toFail: double)
+        addGestureRecognizer(single)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("not used")
+    }
+
+    func setImage(_ image: UIImage?) {
+        guard imageView.image !== image else {
+            return
+        }
+
+        let sameShape = imageView.image.map { old in image.map { abs(old.size.width / old.size.height - $0.size.width / $0.size.height) < 0.01 } ?? false } ?? false
+        imageView.image = image
+        if !sameShape {
+            setZoomScale(1, animated: false)
+            fit()
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if zoomScale <= minimumZoomScale {
+            fit()
+        }
+        center()
+    }
+
+    /// The picture as large as it fits, in the middle.
+    private func fit() {
+        guard let image = imageView.image, image.size.width > 0, image.size.height > 0, bounds.width > 0 else {
+            return
+        }
+
+        let scale = min(bounds.width / image.size.width, bounds.height / image.size.height)
+        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        imageView.frame = CGRect(origin: .zero, size: size)
+        contentSize = size
+        center()
+    }
+
+    private func center() {
+        let x = max(0, (bounds.width - contentSize.width) / 2)
+        let y = max(0, (bounds.height - contentSize.height) / 2)
+        contentInset = UIEdgeInsets(top: y, left: x, bottom: y, right: x)
+    }
+
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? {
+        imageView
+    }
+
+    func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        center()
+        onZoom?(zoomScale > minimumZoomScale + 0.01)
+    }
+
+    @objc private func doubleTapped(_ gesture: UITapGestureRecognizer) {
+        if zoomScale > minimumZoomScale + 0.01 {
+            setZoomScale(minimumZoomScale, animated: true)
+            return
+        }
+
+        let point = gesture.location(in: imageView)
+        let scale: CGFloat = 2.5
+        let size = CGSize(width: bounds.width / scale, height: bounds.height / scale)
+        zoom(to: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height), animated: true)
+    }
+
+    @objc private func singleTapped() {
+        onTap?()
+    }
+}

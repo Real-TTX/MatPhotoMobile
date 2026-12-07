@@ -1,0 +1,104 @@
+/* MatPhoto für iOS – Deutsch (mit „du“, wie MatPhoto im Browser) */
+
+/* Reiter */
+"Photos" = "Fotos";
+"Albums" = "Alben";
+"Backup" = "Sichern";
+"Settings" = "Einstellungen";
+
+/* Verbinden */
+"Connect again" = "Neu verbinden";
+"Connect" = "Verbinden";
+"MatPhoto no longer accepts this device (it was disconnected under Connected apps). Please connect it again." = "MatPhoto nimmt dieses Gerät nicht mehr an (es wurde unter „Verbundene Apps“ getrennt). Bitte verbinde es neu.";
+"Your photos from your own server – and the photos of this iPhone backed up there." = "Deine Fotos von deinem eigenen Server – und die Fotos dieses iPhones dort gesichert.";
+"Address of your MatPhoto" = "Adresse deines MatPhoto";
+"You allow this iPhone in MatPhoto in the browser. The app never sees your password." = "Du erlaubst dieses iPhone in MatPhoto im Browser. Die App sieht dein Passwort nie.";
+"Your code" = "Dein Code";
+"Open MatPhoto, check that it shows this code and allow the iPhone. The app goes on by itself." = "Öffne MatPhoto, prüfe, dass dort dieser Code steht, und erlaube das iPhone. Die App macht dann von selbst weiter.";
+"Open MatPhoto" = "MatPhoto öffnen";
+"Cancel" = "Abbrechen";
+"MatPhoto on %@" = "MatPhoto auf %@";
+"The code expired. Please connect again." = "Der Code ist abgelaufen. Bitte verbinde neu.";
+"There is no MatPhoto at this address (or it is too old for the app)." = "Unter dieser Adresse gibt es kein MatPhoto (oder es ist zu alt für die App).";
+
+/* Zeitleiste */
+"Size" = "Größe";
+"Large" = "Groß";
+"Medium" = "Mittel";
+"Small" = "Klein";
+"Loading photos … %lld" = "Fotos werden geladen … %lld";
+"Loading photos …" = "Fotos werden geladen …";
+"Not reachable" = "Nicht erreichbar";
+"Try again" = "Erneut versuchen";
+"No photos yet" = "Noch keine Fotos";
+"The libraries of MatPhoto you may see are empty." = "Die Bibliotheken von MatPhoto, die du sehen darfst, sind leer.";
+"Today" = "Heute";
+"Yesterday" = "Gestern";
+
+/* Alben */
+"No albums" = "Keine Alben";
+"Every folder with photos is an album in MatPhoto." = "Jeder Ordner mit Fotos ist in MatPhoto ein Album.";
+"%lld photos" = "%lld Fotos";
+
+/* Ansicht */
+"Close" = "Schließen";
+"Share" = "Teilen";
+"Info" = "Info";
+"Play" = "Abspielen";
+"Taken" = "Aufgenommen";
+"File" = "Datei";
+"Album" = "Album";
+"Camera" = "Kamera";
+"Keywords" = "Stichwörter";
+"Place" = "Ort";
+
+/* Sichern */
+"Which photos?" = "Welche Fotos?";
+"All photos of this iPhone" = "Alle Fotos dieses iPhones";
+"Only new photos from now on" = "Nur neue Fotos ab jetzt";
+"MatPhoto leaves out what it has already, whichever you choose." = "Was MatPhoto schon hat, lässt es aus – egal, was du wählst.";
+"MatPhoto backs up the photos and videos of this iPhone into your library – originals, Live Photos with their video." = "MatPhoto sichert die Fotos und Videos dieses iPhones in deine Bibliothek – Originale, Live Photos mit ihrem Video.";
+"Allow access to photos" = "Zugriff auf Fotos erlauben";
+"MatPhoto may not read your photos. Allow it in the Settings of the iPhone." = "MatPhoto darf deine Fotos nicht lesen. Erlaube es in den Einstellungen des iPhones.";
+"Open Settings" = "Einstellungen öffnen";
+"Back up this iPhone" = "Dieses iPhone sichern";
+"Your account may not add photos to any library. An administrator makes you an Editor of one in MatPhoto." = "Dein Konto darf in keine Bibliothek Fotos hinzufügen. Eine Administratorin oder ein Administrator macht dich in MatPhoto zum Editor einer Bibliothek.";
+"You allowed only some photos: only those are backed up." = "Du hast nur einige Fotos erlaubt: Nur diese werden gesichert.";
+"Where" = "Wohin";
+"Library" = "Bibliothek";
+"Camera roll" = "Kamerarolle";
+"A folder per month" = "Ein Ordner pro Monat";
+"New photos go to %@. Sort them into albums later with the import of MatPhoto." = "Neue Fotos landen in %@. In Alben sortierst du sie später mit dem Import von MatPhoto.";
+"What" = "Was";
+"Videos too" = "Auch Videos";
+"Only over Wi-Fi" = "Nur über WLAN";
+"Photos from" = "Fotos ab";
+"Everything is backed up" = "Alles ist gesichert";
+"%lld still to back up" = "Noch %lld zu sichern";
+"Uploaded" = "Hochgeladen";
+"Were there already" = "Waren schon da";
+"Last" = "Zuletzt";
+"Back up now" = "Jetzt sichern";
+"Status" = "Stand";
+"Try them again" = "Erneut versuchen";
+"Left out (%lld)" = "Ausgelassen (%lld)";
+"A photo without a file" = "Ein Foto ohne Datei";
+"MatPhoto no longer accepts this device. Please connect it again." = "MatPhoto nimmt dieses Gerät nicht mehr an. Bitte verbinde es neu.";
+"Your account may not add photos to this library." = "Dein Konto darf in diese Bibliothek keine Fotos hinzufügen.";
+"The library is gone or you may no longer see it." = "Die Bibliothek ist weg oder du darfst sie nicht mehr sehen.";
+
+/* Einstellungen */
+"Connected to" = "Verbunden mit";
+"Account" = "Konto";
+"Libraries" = "Bibliotheken";
+"may add" = "darf hinzufügen";
+"view only" = "nur ansehen";
+"%lld · %@" = "%lld · %@";
+"Update now" = "Jetzt aktualisieren";
+"Clear pictures on this iPhone" = "Bilder auf diesem iPhone löschen";
+"Thumbnails and previews take %@; they are loaded again when needed." = "Miniaturen und Vorschauen belegen %@; sie werden bei Bedarf neu geladen.";
+"Disconnect" = "Trennen";
+"The device stays listed under Connected apps in MatPhoto until you remove it there." = "Das Gerät bleibt in MatPhoto unter „Verbundene Apps“ stehen, bis du es dort entfernst.";
+"Version" = "Version";
+"Disconnect this iPhone?" = "Dieses iPhone trennen?";
+"The backup stops and the photos kept on this iPhone for viewing are removed. Your photos in MatPhoto stay." = "Die Sicherung stoppt und die zum Ansehen gespeicherten Bilder werden von diesem iPhone entfernt. Deine Fotos in MatPhoto bleiben.";

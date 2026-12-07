@@ -31,11 +31,26 @@ struct AlbumEntry: Identifiable, Hashable, Sendable {
     }
 }
 
-/// What the app keeps of a library between starts: every photo and album and the revision of the change feed they are from.
+/// A list of a library.
+struct ListEntry: Identifiable, Hashable, Sendable {
+    let library: String
+    let list: PhotoList
+
+    var id: String { "\(library)/\(list.id)" }
+}
+
+/// What the app keeps of a library between starts: every photo, album and list and the revision of the change feed they are from.
 struct LibrarySnapshot: Codable, Sendable {
     var revision: Int64 = 0
     var media: [String: Media] = [:]
     var albums: [Album] = []
+    var lists: [PhotoList] = []
+    /// The lists were read once (a snapshot of an older version of the app has none yet).
+    var listsLoaded = false
+    /// What the app kept of each photo: a snapshot of an older version (without the heart of the account) is loaded again once.
+    var schema = LibrarySnapshot.currentSchema
+
+    static let currentSchema = 2
 
     /// Takes the changes of the feed: changed and moved photos replace theirs, deleted ones go.
     mutating func apply(_ changes: Changes) {
@@ -51,28 +66,61 @@ struct LibrarySnapshot: Codable, Sendable {
     }
 }
 
+extension LibrarySnapshot {
+    /// Reads a snapshot – also one an older version of the app kept, without lists.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(revision: try container.decode(Int64.self, forKey: .revision),
+                  media: try container.decode([String: Media].self, forKey: .media),
+                  albums: try container.decode([Album].self, forKey: .albums),
+                  lists: try container.decodeIfPresent([PhotoList].self, forKey: .lists) ?? [],
+                  listsLoaded: try container.decodeIfPresent(Bool.self, forKey: .listsLoaded) ?? false,
+                  schema: try container.decodeIfPresent(Int.self, forKey: .schema) ?? 1)
+    }
+}
+
 /// What the views show, built from the snapshots off the main thread.
 struct LibraryIndex: Sendable {
     var items: [PhotoItem] = []
     var sections: [DaySection] = []
     var albums: [AlbumEntry] = []
     var byAlbum: [String: [PhotoItem]] = [:]
+    var byID: [String: PhotoItem] = [:]
+    var lists: [ListEntry] = []
 
     static func build(_ snapshots: [(library: String, snapshot: LibrarySnapshot)]) -> LibraryIndex {
         var items: [PhotoItem] = []
         var albums: [AlbumEntry] = []
+        var lists: [ListEntry] = []
         for (library, snapshot) in snapshots {
             items.append(contentsOf: snapshot.media.values.map { PhotoItem(library: library, media: $0) })
             albums.append(contentsOf: folders(of: library, albums: snapshot.albums))
+            lists.append(contentsOf: snapshot.lists.map { ListEntry(library: library, list: $0) })
         }
 
-        // newest first; the same moment by file name, so the order never jumps
+        sort(&items)
+        var byAlbum: [String: [PhotoItem]] = [:]
+        var byID: [String: PhotoItem] = [:]
+        for item in items {
+            byAlbum["\(item.library)/\(item.media.albumPath)", default: []].append(item)
+            byID[item.id] = item
+        }
+
+        albums.sort { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+        lists.sort { $0.list.name.localizedStandardCompare($1.list.name) == .orderedAscending }
+        return LibraryIndex(items: items, sections: sections(of: items), albums: albums, byAlbum: byAlbum, byID: byID, lists: lists)
+    }
+
+    /// Newest first; the same moment by file name, so the order never jumps.
+    static func sort(_ items: inout [PhotoItem]) {
         items.sort { a, b in
             a.media.takenDate != b.media.takenDate ? a.media.takenDate > b.media.takenDate : a.media.fileName < b.media.fileName
         }
+    }
 
+    /// The days of photos sorted newest first.
+    static func sections(of items: [PhotoItem]) -> [DaySection] {
         var sections: [DaySection] = []
-        var byAlbum: [String: [PhotoItem]] = [:]
         var start = 0
         while start < items.count {
             let day = items[start].media.day
@@ -85,12 +133,7 @@ struct LibraryIndex: Sendable {
             start = end
         }
 
-        for item in items {
-            byAlbum["\(item.library)/\(item.media.albumPath)", default: []].append(item)
-        }
-
-        albums.sort { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
-        return LibraryIndex(items: items, sections: sections, albums: albums, byAlbum: byAlbum)
+        return sections
     }
 
     /// Every album and every folder above one (a folder `2024` holding albums is shown even when it has no photos itself), with the photos below counted in.
@@ -129,7 +172,7 @@ final class PhotoLibrary {
     /// Set when the server no longer accepts the token (the app was disconnected in MatPhoto).
     private(set) var needsSignIn = false
 
-    @ObservationIgnored private let api: PhotoAPI
+    @ObservationIgnored let api: PhotoAPI
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private var snapshots: [String: LibrarySnapshot] = [:]
     @ObservationIgnored private var syncTask: Task<Void, Never>?
@@ -138,8 +181,8 @@ final class PhotoLibrary {
     init(account: Account) {
         api = account.api
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        // one folder per server, named by its address (hashValue changes with every start)
-        let name = String(account.server.absoluteString.map { $0.isLetter || $0.isNumber ? $0 : "-" })
+        // one folder per connection (two accounts of one server see different photos)
+        let name = String(account.connectionID.map { $0.isLetter || $0.isNumber ? $0 : "-" })
         let folder = support.appendingPathComponent("Libraries").appendingPathComponent(name)
         self.folder = folder
         restoreTask = Task { [weak self] in
@@ -148,8 +191,200 @@ final class PhotoLibrary {
         }
     }
 
+    /// The library the app shows (`nil`: all of them together). Kept between starts.
+    private(set) var filter: String? = UserDefaults.standard.string(forKey: PhotoLibrary.filterKey)
+
+    nonisolated static let filterKey = "library.filter"
+
+    /// The libraries the views show: the chosen one, or all.
+    var shownLibraries: [Library] {
+        libraries.filter { filter == nil || $0.id == filter }
+    }
+
+    /// The name the views put in their title for the chosen library (nil: all are shown).
+    var filterName: String? {
+        filter.flatMap { id in libraries.first { $0.id == id }?.name }
+    }
+
+    func choose(_ library: String?) {
+        guard library != filter else { return }
+        filter = library
+        UserDefaults.standard.set(library, forKey: Self.filterKey)
+        Task { await rebuild() }
+    }
+
+    func canWrite(_ library: String) -> Bool {
+        libraries.first { $0.id == library }?.canWrite ?? false
+    }
+
+    /// The photo as the library has it now (after a change of its marks, a move …); nil when it is gone.
+    func current(_ item: PhotoItem) -> PhotoItem? {
+        index.byID[item.id]
+    }
+
     func items(inAlbum album: AlbumEntry) -> [PhotoItem] {
         index.byAlbum[album.id] ?? []
+    }
+
+    /// The photos of a list: a plain list in its order, a smart list by its filter.
+    func items(inList entry: ListEntry) -> [PhotoItem] {
+        if let filter = entry.list.smartFilter {
+            return index.items.filter { $0.library == entry.library && filter.matches($0.media) }
+        }
+
+        return entry.list.mediaIds.compactMap { index.byID["\(entry.library)/\($0)"] }
+    }
+
+    /// The photos of an answer of explore or of a person, as the library has them (those of a library not shown are left out).
+    func items(_ refs: [MediaRef]) -> [PhotoItem] {
+        refs.compactMap { index.byID[$0.key] }
+    }
+
+    /// The photos with the heart of the account, newest first.
+    var favorites: [PhotoItem] {
+        index.items.filter { $0.media.favorite == true }
+    }
+
+    /// Whether the MatPhoto knows hearts (a photo of an older one has no `favorite`).
+    var hasFavorites: Bool {
+        index.items.first?.media.favorite != nil
+    }
+
+    /// The list as the library has it now (after a change).
+    func current(_ entry: ListEntry) -> ListEntry? {
+        index.lists.first { $0.id == entry.id }
+    }
+
+    // ---- changes ----
+
+    func setMarks(_ item: PhotoItem, _ marks: Marks) async throws {
+        let media = try await api.setMarks(item.library, item.media.id, marks)
+        await take([media], in: item.library)
+    }
+
+    func setFavorite(_ item: PhotoItem, _ favorite: Bool) async throws {
+        let media = try await api.setFavorite(item.library, item.media.id, favorite)
+        await take([media], in: item.library)
+    }
+
+    /// Moves photos into an album of their library (photos of several libraries each into the album of that path in theirs).
+    func move(_ items: [PhotoItem], to albumPath: String) async throws {
+        for (library, group) in Dictionary(grouping: items, by: \.library) {
+            let moved = try await api.move(library, ids: group.map(\.media.id), to: albumPath)
+            await take(moved, in: library)
+        }
+
+        await sync()
+    }
+
+    /// Moves photos of one library into an album of it – made first when it is not there (a new name typed in the picker).
+    func move(_ items: [PhotoItem], toAlbum path: String, in library: String) async throws {
+        if !index.albums.contains(where: { $0.library == library && $0.path == path }) {
+            do {
+                try await api.createAlbum(library, path: path)
+            } catch let failure as MatAPIError where failure.status == 409 {
+                // made meanwhile (by another device): it is there
+            }
+        }
+
+        try await move(items, to: path)
+        try await refreshAlbums(library)
+    }
+
+    func trash(_ items: [PhotoItem]) async throws {
+        for (library, group) in Dictionary(grouping: items, by: \.library) {
+            try await api.trash(library, ids: group.map(\.media.id))
+            for item in group {
+                snapshots[library]?.media.removeValue(forKey: item.media.id)
+            }
+        }
+
+        await rebuild()
+        save()
+        await sync()
+    }
+
+    func createAlbum(in library: String, path: String) async throws {
+        try await api.createAlbum(library, path: path)
+        try await refreshAlbums(library)
+    }
+
+    func renameAlbum(_ album: AlbumEntry, to newPath: String) async throws {
+        try await api.renameAlbum(album.library, path: album.path, to: newPath)
+        await sync()
+        try await refreshAlbums(album.library)
+    }
+
+    func trashAlbum(_ album: AlbumEntry) async throws {
+        try await api.trashAlbum(album.library, path: album.path)
+        await sync()
+        try await refreshAlbums(album.library)
+    }
+
+    /// Makes a list or saves a changed one.
+    func saveList(_ list: PhotoList, in library: String) async throws {
+        try await api.saveList(library, list)
+        var lists = snapshots[library]?.lists ?? []
+        if let index = lists.firstIndex(where: { $0.id == list.id }) {
+            lists[index] = list
+        } else {
+            lists.append(list)
+        }
+
+        snapshots[library]?.lists = lists
+        await rebuild()
+        save()
+    }
+
+    func deleteList(_ entry: ListEntry) async throws {
+        try await api.deleteList(entry.library, id: entry.list.id)
+        snapshots[entry.library]?.lists.removeAll { $0.id == entry.list.id }
+        await rebuild()
+        save()
+    }
+
+    /// Puts photos on a plain list (those it has already stay where they are).
+    func add(_ items: [PhotoItem], to entry: ListEntry) async throws {
+        var list = entry.list
+        let ids = items.filter { $0.library == entry.library }.map(\.media.id)
+        list.mediaIds += ids.filter { !list.mediaIds.contains($0) }
+        try await saveList(list, in: entry.library)
+    }
+
+    func remove(_ items: [PhotoItem], from entry: ListEntry) async throws {
+        var list = entry.list
+        let ids = Set(items.map(\.media.id))
+        list.mediaIds.removeAll { ids.contains($0) }
+        try await saveList(list, in: entry.library)
+    }
+
+    func trashItems(of library: String) async throws -> [TrashItem] {
+        try await api.trashItems(library)
+    }
+
+    func restore(_ ids: [String], in library: String) async throws {
+        let restored = try await api.restore(library, ids: ids)
+        await take(restored, in: library)
+        await sync()
+    }
+
+    func emptyTrash(of library: String) async throws {
+        try await api.emptyTrash(library)
+    }
+
+    private func take(_ media: [Media], in library: String) async {
+        for item in media {
+            snapshots[library]?.media[item.id] = item
+        }
+
+        await rebuild()
+        save()
+    }
+
+    private func refreshAlbums(_ library: String) async throws {
+        snapshots[library]?.albums = try await api.albums(library)
+        await rebuild()
+        save()
     }
 
     /// The albums right below a folder ("" = the top) of a library.
@@ -187,14 +422,36 @@ final class PhotoLibrary {
             self.libraries = libraries
             for library in libraries {
                 var snapshot = snapshots[library.id] ?? LibrarySnapshot()
+                if snapshot.schema < LibrarySnapshot.currentSchema {
+                    snapshot = LibrarySnapshot()
+                }
+                var listsChanged = !snapshot.listsLoaded
                 if snapshot.revision == 0 {
                     snapshot = try await loadAll(library.id)
                     snapshot.albums = try await api.albums(library.id)
+                    listsChanged = true
                 } else {
                     let changes = try await api.changes(library.id, since: snapshot.revision)
                     snapshot.apply(changes)
-                    if !changes.albums.isEmpty {
+                    // the feed names albums new, renamed, moved or counted again; deleted photos may have emptied one
+                    if !changes.albums.isEmpty || !changes.deleted.isEmpty {
                         snapshot.albums = try await api.albums(library.id)
+                    }
+
+                    listsChanged = listsChanged || changes.collectionsChanged == true
+                }
+
+                if listsChanged {
+                    do {
+                        snapshot.lists = try await api.lists(library.id)
+                        snapshot.listsLoaded = true
+                    } catch let failure as MatAPIError where failure.needsSignIn {
+                        throw failure
+                    } catch let failure as MatAPIError where failure.status == 404 {
+                        // a MatPhoto without lists in its API
+                        snapshot.listsLoaded = true
+                    } catch {
+                        // the photos count more than the lists: they are asked for again at the next sync
                     }
                 }
 
@@ -244,7 +501,13 @@ final class PhotoLibrary {
     }
 
     private func rebuild() async {
-        let order = libraries.map(\.id)
+        if let filter, !libraries.isEmpty, !libraries.contains(where: { $0.id == filter }) {
+            // the chosen library is gone (or may no longer be seen): all again
+            self.filter = nil
+            UserDefaults.standard.removeObject(forKey: Self.filterKey)
+        }
+
+        let order = shownLibraries.map(\.id)
         let input = order.compactMap { id in snapshots[id].map { (library: id, snapshot: $0) } }
         index = await Task.detached(priority: .userInitiated) { LibraryIndex.build(input) }.value
         loadedCount = index.items.count
@@ -276,7 +539,9 @@ final class PhotoLibrary {
         }
 
         let snapshots = restored.snapshots
-        restored.index = LibraryIndex.build(restored.libraries.compactMap { library in
+        let filter = UserDefaults.standard.string(forKey: filterKey)
+        let shown = restored.libraries.filter { filter == nil || $0.id == filter }
+        restored.index = LibraryIndex.build((shown.isEmpty ? restored.libraries : shown).compactMap { library in
             snapshots[library.id].map { (library: library.id, snapshot: $0) }
         })
         return restored

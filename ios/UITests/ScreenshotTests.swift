@@ -1,7 +1,8 @@
 import XCTest
 
-/// Walks through the app against a real MatPhoto and keeps a screenshot of every screen. The server and a token of the device sign-in come from the
-/// environment of xcodebuild (`TEST_RUNNER_MATPHOTO_SERVER`, `TEST_RUNNER_MATPHOTO_TOKEN`); `TEST_RUNNER_SCREENSHOT_DIR` is where the PNGs go.
+/// Walks through the app against a real MatPhoto (and a NAS) and keeps a screenshot of every screen. Every `MATPHOTO_*` of the environment of xcodebuild
+/// (`TEST_RUNNER_MATPHOTO_…`: the server and a token of the device sign-in, the test NAS, the targets of the backup) goes to the app; `SCREENSHOT_DIR` is
+/// where the PNGs go. It writes too: three stars, three photos onto the list "Fotobuch Gardasee" (`SCREENSHOT_LIST` names another), an import that waits.
 final class ScreenshotTests: XCTestCase {
     private var environment: [String: String] { ProcessInfo.processInfo.environment }
 
@@ -13,9 +14,13 @@ final class ScreenshotTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(\(environment["SCREENSHOT_LANGUAGE"] ?? "de"))", "-AppleLocale", environment["SCREENSHOT_LOCALE"] ?? "de_DE"]
         if signedIn {
-            app.launchEnvironment["MATPHOTO_SERVER"] = environment["MATPHOTO_SERVER"]
-            app.launchEnvironment["MATPHOTO_TOKEN"] = environment["MATPHOTO_TOKEN"]
+            for (name, value) in environment where name.hasPrefix("MATPHOTO_") {
+                app.launchEnvironment[name] = value
+            }
+        } else {
+            app.launchEnvironment["MATPHOTO_RESET"] = "1"
         }
+
         app.launch()
         return app
     }
@@ -27,23 +32,56 @@ final class ScreenshotTests: XCTestCase {
     }
 
     func test2Tour() throws {
-        try XCTSkipIf(environment["MATPHOTO_SERVER"] == nil || environment["MATPHOTO_TOKEN"] == nil, "no MatPhoto to walk through")
+        // build.sh hands both on as empty texts when there is no MatPhoto to walk through
+        try XCTSkipIf((environment["MATPHOTO_SERVER"] ?? "").isEmpty || (environment["MATPHOTO_TOKEN"] ?? "").isEmpty, "no MatPhoto to walk through")
         let app = launch(signedIn: true)
+        let tabs = app.tabBars.buttons
 
         let tile = app.descendants(matching: .any).matching(identifier: "tile").firstMatch
         expect(tile, in: app, "02-timeline", timeout: 60)
         sleep(3) // the thumbnails
         shot(app, "02-timeline")
 
+        // choosing photos: the bar of what they may get, and three of them onto the list
+        let select = app.buttons["select"]
+        if select.waitForExistence(timeout: 5) {
+            select.tap()
+            for index in [1, 2, 5] {
+                app.descendants(matching: .any).matching(identifier: "tile").element(boundBy: index).tap()
+            }
+            sleep(1)
+            shot(app, "03-select")
+            let addToList = app.buttons["addToList"]
+            if addToList.waitForExistence(timeout: 3) {
+                addToList.tap()
+                let list = app.buttons.matching(NSPredicate(format: "label == %@", environment["SCREENSHOT_LIST"] ?? "Fotobuch Gardasee")).firstMatch
+                if list.waitForExistence(timeout: 3) {
+                    list.tap()
+                    XCTAssertTrue(addToList.waitForNonExistence(timeout: 10), "the photos did not go onto the list")
+                } else {
+                    app.tap()
+                    select.tap()
+                }
+            } else {
+                select.tap()
+            }
+            sleep(1)
+        }
+
         // the second photo: the newest of the samples is a nearly empty screenshot
         app.descendants(matching: .any).matching(identifier: "tile").element(boundBy: 1).tap()
         sleep(3) // the preview
-        shot(app, "03-viewer")
+        shot(app, "04-viewer")
         let info = app.buttons["info"]
         if info.waitForExistence(timeout: 5) {
             info.tap()
             sleep(2)
-            shot(app, "04-info")
+            let star = app.buttons["star3"]
+            if star.waitForExistence(timeout: 3) {
+                star.tap()
+                sleep(2)
+            }
+            shot(app, "05-info")
             let closeInfo = app.buttons["closeInfo"]
             closeInfo.tap()
             XCTAssertTrue(closeInfo.waitForNonExistence(timeout: 5), "the info did not close")
@@ -53,22 +91,101 @@ final class ScreenshotTests: XCTestCase {
         closeViewer.tap()
         XCTAssertTrue(closeViewer.waitForNonExistence(timeout: 5), "the viewer did not close")
 
-        app.tabBars.buttons.element(boundBy: 1).tap()
+        // albums, an album, the lists, a list
+        tabs.element(boundBy: 1).tap()
+        // the tab remembers albums or lists: albums first
+        if app.segmentedControls["collectionsSwitch"].waitForExistence(timeout: 5) {
+            app.segmentedControls["collectionsSwitch"].buttons.element(boundBy: 0).tap()
+        }
         let album = app.descendants(matching: .any).matching(identifier: "album").firstMatch
-        expect(album, in: app, "05-albums")
+        expect(album, in: app, "06-albums")
         sleep(2)
-        shot(app, "05-albums")
+        shot(app, "06-albums")
         album.tap()
         sleep(3)
-        shot(app, "06-album")
-
-        app.tabBars.buttons.element(boundBy: 2).tap()
-        sleep(2)
-        shot(app, "07-backup")
-
-        app.tabBars.buttons.element(boundBy: 3).tap()
+        shot(app, "07-album")
+        tabs.element(boundBy: 1).tap() // back to the albums
         sleep(1)
-        shot(app, "08-settings")
+        let switcher = app.segmentedControls["collectionsSwitch"]
+        if switcher.waitForExistence(timeout: 5) {
+            switcher.buttons.element(boundBy: 1).tap()
+            sleep(2)
+            shot(app, "08-lists")
+            let list = app.descendants(matching: .any).matching(identifier: "list").firstMatch
+            if list.waitForExistence(timeout: 3) {
+                list.tap()
+                sleep(3)
+                shot(app, "09-list")
+                tabs.element(boundBy: 1).tap()
+                sleep(1)
+            }
+            app.segmentedControls["collectionsSwitch"].buttons.element(boundBy: 0).tap()
+            sleep(1)
+        }
+
+        // the import of the albums
+        let importButton = app.buttons["import"]
+        if importButton.waitForExistence(timeout: 3) {
+            importButton.tap()
+            sleep(3)
+            shot(app, "10-import")
+            // MatPhoto reads the folder and suggests albums (nothing is imported: the import waits in its review)
+            let analyse = app.buttons["importStart"]
+            if analyse.waitForExistence(timeout: 3) && analyse.isEnabled {
+                analyse.tap()
+                if app.textFields["importGroupName"].firstMatch.waitForExistence(timeout: 90) || app.buttons["importNow"].exists {
+                    sleep(3)
+                    shot(app, "10b-import-review")
+                }
+                app.navigationBars.buttons.firstMatch.tap() // back to the start of the import
+                sleep(1)
+            }
+            app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "Schließen", "Close")).firstMatch.tap()
+            sleep(1)
+        }
+
+        // explore and a place
+        tabs.element(boundBy: 2).tap()
+        let card = app.descendants(matching: .any).matching(identifier: "exploreCard").firstMatch
+        expect(card, in: app, "11-explore", timeout: 15)
+        sleep(3)
+        shot(app, "11-explore")
+        card.tap()
+        sleep(3)
+        shot(app, "12-place")
+
+        // the backup: targets, history
+        tabs.element(boundBy: 3).tap()
+        sleep(3)
+        shot(app, "13-backup")
+        let history = app.buttons["history"]
+        if history.waitForExistence(timeout: 3) {
+            history.tap()
+            sleep(2)
+            shot(app, "14-history")
+            tabs.element(boundBy: 3).tap()
+            sleep(1)
+        }
+
+        let target = app.descendants(matching: .any).matching(identifier: "target").firstMatch
+        if target.waitForExistence(timeout: 3) {
+            target.tap()
+            sleep(2)
+            shot(app, "15-target")
+            tabs.element(boundBy: 3).tap()
+            sleep(1)
+        }
+
+        // the settings: connections, the setup of a NAS
+        tabs.element(boundBy: 4).tap()
+        sleep(2)
+        shot(app, "16-settings")
+        let addNAS = app.buttons["addNAS"]
+        if addNAS.waitForExistence(timeout: 3) {
+            addNAS.tap()
+            sleep(2)
+            shot(app, "17-nas-setup")
+        }
     }
 
     /// Waits for the element; when it does not come, keeps what the screen showed and its tree of elements (`<name>-failed.png/.txt`).

@@ -2,11 +2,15 @@ import AVKit
 import MapKit
 import SwiftUI
 
-/// Full screen on black: swiping between photos, pinching and double tapping to zoom, a tap shows and hides the bars, videos play.
+/// Full screen on black: swiping between photos, pinching and double tapping to zoom, a tap shows and hides the bars, videos play. An Editor of the library
+/// gives the photo shown its marks (Info), moves it, puts it on a list or into the trash; the heart belongs to the account.
 struct ViewerView: View {
+    let library: PhotoLibrary
     let api: PhotoAPI
+    /// The list the photos were opened from: a photo may be taken off it here.
+    let list: ListEntry?
     /// The photos around the one opened: a viewer of a few hundred pages stays light however large the library is.
-    private let items: [PhotoItem]
+    @State private var items: [PhotoItem]
     private let startID: String
 
     @Environment(\.dismiss) private var dismiss
@@ -16,19 +20,27 @@ struct ViewerView: View {
     @State private var showInfo = false
     @State private var sharing: ShareFile?
     @State private var preparingShare = false
+    @State private var moving: MoveRequest?
+    @State private var confirmTrash = false
+    @State private var naming: PhotoItem?
+    @State private var listName = ""
+    @State private var failure: String?
 
-    init(items: [PhotoItem], start: PhotoItem, api: PhotoAPI) {
+    init(library: PhotoLibrary, items: [PhotoItem], start: PhotoItem, api: PhotoAPI, list: ListEntry? = nil) {
+        self.library = library
         self.api = api
-        let index = items.firstIndex(of: start) ?? 0
+        self.list = list
+        let index = items.firstIndex { $0.id == start.id } ?? 0
         let lower = max(0, index - 300)
         let upper = min(items.count, index + 301)
-        self.items = items.isEmpty ? [start] : Array(items[lower..<upper])
+        _items = State(initialValue: items.isEmpty ? [start] : Array(items[lower..<upper]))
         startID = start.id
         _current = State(initialValue: start.id)
     }
 
+    /// The photo shown, as the library has it now (its marks and heart after a change).
     private var currentItem: PhotoItem? {
-        items.first { $0.id == current }
+        items.first { $0.id == current }.map { library.current($0) ?? $0 }
     }
 
     var body: some View {
@@ -66,12 +78,47 @@ struct ViewerView: View {
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showInfo) {
             if let item = currentItem {
-                InfoSheet(item: item)
+                InfoSheet(library: library, item: item)
                     .presentationDetents([.medium, .large])
             }
         }
         .sheet(item: $sharing) { file in
             ShareSheet(url: file.url)
+        }
+        .sheet(item: $moving) { request in
+            AlbumPicker(albums: library.index.albums.filter { $0.library == request.library }) { path in
+                run { try await library.move(request.items, toAlbum: path, in: request.library) }
+            }
+        }
+        .confirmationDialog("Move this photo to the trash?", isPresented: $confirmTrash, titleVisibility: .visible) {
+            Button("Move to trash", role: .destructive) {
+                guard let item = currentItem else { return }
+                run {
+                    try await library.trash([item])
+                    drop(item)
+                }
+            }
+        } message: {
+            Text("They go into the trash folder of their storage. You get them back under Settings › Trash.")
+        }
+        .alert("New list", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
+            TextField("Name", text: $listName)
+            Button("Create") {
+                guard let item = naming else { return }
+                naming = nil
+                let name = listName.trimmingCharacters(in: .whitespaces)
+                guard !name.isEmpty else { return }
+                run {
+                    try await library.saveList(PhotoList(id: UUID().uuidString.lowercased(), name: name, description: nil, mediaIds: [item.media.id], smartFilter: nil, updateDate: nil),
+                                               in: item.library)
+                }
+            }
+            Button("Cancel", role: .cancel) { naming = nil }
+        }
+        .alert("That did not work", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(failure ?? "")
         }
     }
 
@@ -105,7 +152,7 @@ struct ViewerView: View {
 
             Spacer()
 
-            HStack(spacing: 40) {
+            HStack(spacing: 36) {
                 Button {
                     share()
                 } label: {
@@ -118,6 +165,17 @@ struct ViewerView: View {
                 .accessibilityLabel("Share")
                 .disabled(preparingShare)
 
+                // the heart: only from a MatPhoto that has favorites in its API
+                if let item = currentItem, let favorite = item.media.favorite {
+                    Button {
+                        run { try await library.setFavorite(item, !favorite) }
+                    } label: {
+                        Image(systemName: favorite ? "heart.fill" : "heart")
+                    }
+                    .accessibilityLabel(favorite ? "Favorite" : "Not a favorite")
+                    .accessibilityIdentifier("favorite")
+                }
+
                 Button {
                     showInfo = true
                 } label: {
@@ -125,6 +183,10 @@ struct ViewerView: View {
                 }
                 .accessibilityLabel("Info")
                 .accessibilityIdentifier("info")
+
+                if let item = currentItem, library.canWrite(item.library) {
+                    more(item)
+                }
             }
             .font(.title3)
             .frame(maxWidth: .infinity)
@@ -132,6 +194,66 @@ struct ViewerView: View {
             .background(.ultraThinMaterial.opacity(0.6))
         }
         .foregroundStyle(.white)
+    }
+
+    private func more(_ item: PhotoItem) -> some View {
+        Menu {
+            Button("Move to album …", systemImage: "folder") {
+                moving = MoveRequest(library: item.library, items: [item])
+            }
+
+            Menu("Add to a list", systemImage: "text.badge.plus") {
+                ForEach(library.index.lists.filter { $0.library == item.library && !$0.list.isSmart }) { entry in
+                    Button(entry.list.name) {
+                        run { try await library.add([item], to: entry) }
+                    }
+                }
+
+                Button("New list …", systemImage: "plus") {
+                    listName = ""
+                    naming = item
+                }
+            }
+
+            if let list, !list.list.isSmart {
+                Button("Remove from this list", systemImage: "minus.circle") {
+                    run {
+                        try await library.remove([item], from: library.current(list) ?? list)
+                        drop(item)
+                    }
+                }
+            }
+
+            Button("Move to trash", systemImage: "trash", role: .destructive) {
+                confirmTrash = true
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .accessibilityLabel("More")
+        .accessibilityIdentifier("more")
+    }
+
+    /// A photo that left what the viewer shows (into the trash, off the list): the next one comes, the viewer closes after the last.
+    private func drop(_ item: PhotoItem) {
+        guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
+        items.remove(at: index)
+        guard !items.isEmpty else {
+            dismiss()
+            return
+        }
+
+        current = items[min(index, items.count - 1)].id
+    }
+
+    private func run(_ work: @escaping @MainActor () async throws -> Void) {
+        Task { @MainActor in
+            do {
+                try await work()
+            } catch {
+                failure = error.localizedDescription
+            }
+        }
     }
 
     /// Shares the original (what the camera made, the development of MatPhoto is not in it), loaded into a temporary file first.
@@ -266,10 +388,26 @@ struct VideoPage: View {
     }
 }
 
-/// The facts of a photo: when, where, with what.
+/// The facts of a photo: its marks (set here by an Editor of its library), when, where, with what.
 struct InfoSheet: View {
-    let item: PhotoItem
+    let library: PhotoLibrary
+    let opened: PhotoItem
     @Environment(\.dismiss) private var dismiss
+    @State private var failure: String?
+
+    init(library: PhotoLibrary, item: PhotoItem) {
+        self.library = library
+        opened = item
+    }
+
+    /// The photo as the library has it now: a mark set here shows at once.
+    private var item: PhotoItem {
+        library.current(opened) ?? opened
+    }
+
+    private var marks: Marks {
+        item.media.marks ?? Marks()
+    }
 
     /// The date of the API is the local time of the camera without a zone: read as it is, shown in the words of the language.
     private static let takenFormat: DateFormatter = {
@@ -282,6 +420,19 @@ struct InfoSheet: View {
     var body: some View {
         NavigationStack {
             List {
+                MarksSection(marks: marks, editable: library.canWrite(item.library)) { changed in
+                    let item = item
+                    Task { @MainActor in
+                        do {
+                            try await library.setMarks(item, changed)
+                        } catch {
+                            failure = error.localizedDescription
+                        }
+                    }
+                }
+
+                FacesSection(item: item, library: library)
+
                 Section {
                     LabeledContent("Taken", value: takenText)
                     LabeledContent("File", value: item.media.fileName)
@@ -332,6 +483,11 @@ struct InfoSheet: View {
                     .accessibilityLabel("Close")
                     .accessibilityIdentifier("closeInfo")
                 }
+            }
+            .alert("That did not work", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(failure ?? "")
             }
         }
     }

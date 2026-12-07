@@ -2,12 +2,23 @@ import MatKit
 import SafariServices
 import SwiftUI
 
-/// Connecting the app: the address of MatPhoto, then the code the person allows in the browser (signed in there as always, also through MatIdentity).
-struct SignInView: View {
+/// Connecting a MatPhoto: its address, then the code the person allows in the browser (signed in there as always, also through MatIdentity). The first
+/// screen of the app (with `extra` below: the NAS), and a sheet for another MatPhoto or to connect one again (`server` filled in, `onDone` closes it).
+struct SignInView<Extra: View>: View {
     @Environment(AppModel.self) private var model
     @AppStorage("signIn.lastServer") private var address = ""
+    let server: URL?
+    let onDone: (() -> Void)?
+    @ViewBuilder let extra: () -> Extra
+
+    init(server: URL?, onDone: (() -> Void)?, @ViewBuilder extra: @escaping () -> Extra = { EmptyView() }) {
+        self.server = server
+        self.onDone = onDone
+        self.extra = extra
+    }
+
     @State private var start: DeviceStart?
-    @State private var server: URL?
+    @State private var connecting: URL?
     @State private var busy = false
     @State private var error: String?
     @State private var showPage = false
@@ -37,6 +48,7 @@ struct SignInView: View {
                     codeSection(start)
                 } else {
                     addressSection
+                    extra()
                 }
 
                 if let error {
@@ -47,6 +59,21 @@ struct SignInView: View {
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if let onDone {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") {
+                            waiting?.cancel()
+                            onDone()
+                        }
+                    }
+                }
+            }
+            .onAppear {
+                if let server {
+                    address = MatServer.display(server)
+                }
+            }
             .sheet(isPresented: $showPage) {
                 if let start, let url = URL(string: start.verificationUrl) {
                     SafariView(url: url)
@@ -116,7 +143,7 @@ struct SignInView: View {
                 self.start = nil
             }
         } header: {
-            Text(server.map(MatServer.display) ?? "")
+            Text(connecting.map(MatServer.display) ?? "")
         }
     }
 
@@ -135,13 +162,14 @@ struct SignInView: View {
                 let deviceName = String(localized: "MatPhoto on \(UIDevice.current.model)")
                 let start = try await DeviceSignIn.start(client, app: Account.client, deviceName: deviceName)
                 address = MatServer.display(server)
-                self.server = server
+                connecting = server
                 self.start = start
                 busy = false
                 showPage = true
                 let token = try await DeviceSignIn.waitForToken(client, start: start)
                 showPage = false
-                model.signedIn(Account(server: server, token: token.token, accountName: token.accountName ?? ""))
+                model.connected(server: server, token: token.token, accountName: token.accountName ?? "")
+                onDone?()
             } catch is CancellationError {
                 return
             } catch DeviceSignInError.expired {

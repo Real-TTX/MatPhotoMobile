@@ -20,6 +20,14 @@ struct MatPhotoApp: App {
                 model.becameActive()
             case .background:
                 BackupScheduler.schedule()
+                // the half minute iOS gives on request: what is being read goes into the upload session, the file going to the NAS is finished
+                let task = Box(UIBackgroundTaskIdentifier.invalid)
+                task.value = UIApplication.shared.beginBackgroundTask(withName: "backup") {
+                    UIApplication.shared.endBackgroundTask(task.value)
+                }
+                BackupService.shared.appEnteredBackground {
+                    DispatchQueue.main.async { UIApplication.shared.endBackgroundTask(task.value) }
+                }
             default:
                 break
             }
@@ -32,6 +40,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         BackupScheduler.register()
         BackupService.shared.resume()
+        #if DEBUG
+        // tests (the simulator has no BGTaskScheduler): `-SimulateBackground refresh|processing` – nothing is backed up while the app is open; once it is
+        // left, the handler of that background task runs as iOS would call it
+        if let index = ProcessInfo.processInfo.arguments.firstIndex(of: "-SimulateBackground"), index + 1 < ProcessInfo.processInfo.arguments.count,
+           let trigger = BackupTrigger(rawValue: ProcessInfo.processInfo.arguments[index + 1]) {
+            BackupService.shared.simulating = trigger
+        }
+        #endif
         return true
     }
 
@@ -45,46 +61,111 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     }
 }
 
-/// The state of the app: the connection to a MatPhoto and its photos.
+/// The state of the app: its connections (MatPhotos and NAS), the MatPhoto shown and its photos.
 @MainActor
 @Observable
 final class AppModel {
+    private(set) var connections: [Connection] = []
+    /// The MatPhoto whose photos, albums and lists are shown.
+    private(set) var current: Connection?
     private(set) var account: Account?
     private(set) var library: PhotoLibrary?
 
     init() {
-        if let account = Account.load() {
-            self.account = account
-            library = PhotoLibrary(account: account)
-        }
+        reload()
     }
 
-    func signedIn(_ account: Account) {
-        account.save()
-        self.account = account
-        let library = PhotoLibrary(account: account)
-        self.library = library
-        Task { await library.sync() }
-        BackupService.shared.resume()
+    var matphotos: [Connection] { connections.filter { $0.kind == .matphoto } }
+    var nases: [Connection] { connections.filter { $0.kind == .nas } }
+
+    func reload() {
+        connections = Connections.all()
+        let wanted = Connections.currentID.flatMap { id in matphotos.first { $0.id == id } } ?? matphotos.first
+        show(wanted, force: library == nil)
     }
 
-    func signOut() {
-        BackupService.shared.stop()
-        BackupSettings.reset()
-        library?.forget()
-        Account.clear()
-        Task { await ImagePipeline.shared.clear() }
-        account = nil
-        library = nil
-    }
-
-    func becameActive() {
-        guard let library else {
+    /// Shows the photos of another MatPhoto.
+    func show(_ connection: Connection?, force: Bool = false) {
+        guard force || connection?.id != current?.id else {
+            current = connection
             return
         }
 
-        Task { await library.sync() }
+        current = connection
+        Connections.currentID = connection?.id
+        if let connection, let account = Connections.account(connection) {
+            self.account = account
+            ImagePipeline.namespace = connection.id
+            let library = PhotoLibrary(account: account)
+            self.library = library
+            Task { await library.sync() }
+        } else {
+            account = nil
+            library = nil
+        }
+    }
+
+    /// A MatPhoto allowed this device: a new connection – or the one of that server and account again, with the new token (connected again after it was
+    /// disconnected in MatPhoto).
+    @discardableResult
+    func connected(server: URL, token: String, accountName: String) -> Connection {
+        var connection: Connection
+        if let existing = matphotos.first(where: { $0.serverURL == server && ($0.accountName ?? "") == accountName }) {
+            connection = existing
+        } else {
+            connection = Connection(id: UUID().uuidString.lowercased(), kind: .matphoto, name: Connections.suggestedName(for: server), server: server.absoluteString,
+                                    accountName: accountName)
+            if matphotos.contains(where: { $0.name == connection.name }) {
+                connection.name = "\(connection.name) (\(accountName))"
+            }
+        }
+
+        Connections.setToken(token, for: connection.id)
+        Connections.put(connection)
+        connections = Connections.all()
+        show(connection, force: true)
         BackupService.shared.resume()
+        return connection
+    }
+
+    /// A connection changed (its name, the folder of a NAS) or was added (a NAS).
+    func saved(_ connection: Connection) {
+        Connections.put(connection)
+        connections = Connections.all()
+        if connection.id == current?.id {
+            current = connection
+        }
+
+        BackupService.shared.resume()
+    }
+
+    /// Removes a connection with its backup targets and what is kept of it on the iPhone.
+    func remove(_ connection: Connection) {
+        for target in BackupTargets.all() where target.connectionID == connection.id {
+            BackupService.shared.stop(target: target.id)
+        }
+
+        BackupTargets.removeAll(of: connection.id)
+        if connection.id == current?.id {
+            library?.forget()
+            account = nil
+            library = nil
+            current = nil
+        }
+
+        Connections.remove(connection.id)
+        reload()
+        if matphotos.isEmpty {
+            Task { await ImagePipeline.shared.clear() }
+        }
+    }
+
+    func becameActive() {
+        if let library {
+            Task { await library.sync() }
+        }
+
+        BackupService.shared.appBecameActive()
     }
 }
 
@@ -92,34 +173,78 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        if let library = model.library, let account = model.account {
-            MainView(library: library, account: account)
+        if model.connections.isEmpty {
+            WelcomeView()
         } else {
-            SignInView()
+            MainView()
         }
     }
 }
 
 struct MainView: View {
-    let library: PhotoLibrary
-    let account: Account
     @Environment(AppModel.self) private var model
+    @State private var reconnecting = false
+    /// The tab shown, kept while the content of a tab changes (albums ↔ lists).
+    @State private var tab = "photos"
 
     var body: some View {
-        TabView {
-            TimelineView(library: library, api: account.api)
-                .tabItem { Label("Photos", systemImage: "photo.on.rectangle") }
-            AlbumsView(library: library, api: account.api)
-                .tabItem { Label("Albums", systemImage: "rectangle.stack") }
-            BackupView(library: library)
+        TabView(selection: $tab) {
+            if let library = model.library, let account = model.account {
+                TimelineView(library: library, api: account.api)
+                    .tabItem { Label("Photos", systemImage: "photo.on.rectangle") }
+                    .tag("photos")
+                CollectionsView(library: library, api: account.api)
+                    .tabItem { Label("Albums", systemImage: "rectangle.stack") }
+                    .tag("albums")
+                ExploreView(library: library, api: account.api)
+                    .tabItem { Label("Explore", systemImage: "sparkles") }
+                    .tag("explore")
+            }
+            BackupView()
                 .tabItem { Label("Backup", systemImage: "icloud.and.arrow.up") }
-            SettingsView(library: library, account: account)
+                .tag("backup")
+            SettingsView()
                 .tabItem { Label("Settings", systemImage: "gearshape") }
+                .tag("settings")
         }
-        .alert("Connect again", isPresented: .constant(library.needsSignIn)) {
-            Button("Connect") { model.signOut() }
+        .id(model.current?.id ?? "none")
+        .onAppear {
+            // only a NAS: there are no photos to show
+            if model.library == nil && ["photos", "albums", "explore"].contains(tab) {
+                tab = "backup"
+            }
+        }
+        .alert("Connect again", isPresented: Binding(get: { model.library?.needsSignIn == true && !reconnecting }, set: { _ in })) {
+            Button("Connect") { reconnecting = true }
+            Button("Later", role: .cancel) {}
         } message: {
             Text("MatPhoto no longer accepts this device (it was disconnected under Connected apps). Please connect it again.")
+        }
+        .sheet(isPresented: $reconnecting) {
+            SignInView(server: model.current?.serverURL) { reconnecting = false }
+        }
+    }
+}
+
+/// The first start: a MatPhoto, or a NAS without a server.
+struct WelcomeView: View {
+    @State private var addingNAS = false
+
+    var body: some View {
+        SignInView(server: nil, onDone: nil) {
+            Section {
+                Button {
+                    addingNAS = true
+                } label: {
+                    Label("Back up onto a NAS (without MatPhoto)", systemImage: "externaldrive.connected.to.line.below")
+                }
+                .accessibilityIdentifier("setUpNAS")
+            } footer: {
+                Text("MatPhoto Light: the photos of this iPhone go into a folder of your NAS over SMB, sorted by month. MatPhoto or ThixPhoto can open the folder as a library later.")
+            }
+        }
+        .sheet(isPresented: $addingNAS) {
+            NASSetupView(connection: nil) { addingNAS = false }
         }
     }
 }

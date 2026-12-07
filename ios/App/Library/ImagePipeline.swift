@@ -27,8 +27,11 @@ actor ImagePipeline {
         session = URLSession(configuration: configuration)
     }
 
+    /// The connection whose pictures are shown: two MatPhotos may both have a library "1" with a photo "47".
+    nonisolated(unsafe) static var namespace = ""
+
     static func key(_ item: PhotoItem, _ kind: PictureKind) -> String {
-        "\(item.library)/\(item.media.id)/\(kind.rawValue)/\(item.media.pictureVersion ?? "")"
+        "\(namespace)/\(item.library)/\(item.media.id)/\(kind.rawValue)/\(item.media.pictureVersion ?? "")"
     }
 
     /// A picture already in memory (shown at once, no flicker).

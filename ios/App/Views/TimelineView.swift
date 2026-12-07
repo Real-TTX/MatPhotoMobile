@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// Every photo and video of the account, day by day, newest first.
+/// Every photo and video of the account (or of the library chosen), day by day, newest first.
 struct TimelineView: View {
     let library: PhotoLibrary
     let api: PhotoAPI
+    @Environment(AppModel.self) private var model
     @AppStorage("timeline.columns") private var columns = 4
-    @State private var opened: PhotoItem?
 
     var body: some View {
         NavigationStack {
@@ -13,14 +13,20 @@ struct TimelineView: View {
                 if library.index.items.isEmpty {
                     empty
                 } else {
-                    PhotoGrid(sections: library.index.sections, columns: columns, api: api) { opened = $0 }
+                    PhotoBrowser(library: library, api: api, sections: library.index.sections)
                 }
             }
-            .navigationTitle("Photos")
+            .navigationTitle(library.filterName ?? String(localized: "Photos"))
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    if library.isSyncing {
-                        ProgressView()
+                // only when there is something to show: an empty item still draws its round button
+                if LibrarySwitcher.useful(library, model) || library.isSyncing {
+                    ToolbarItem(placement: .topBarLeading) {
+                        HStack {
+                            LibrarySwitcher(library: library)
+                            if library.isSyncing {
+                                ProgressView()
+                            }
+                        }
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -37,9 +43,6 @@ struct TimelineView: View {
                 }
             }
             .refreshable { await library.sync() }
-            .fullScreenCover(item: $opened) { item in
-                ViewerView(items: library.index.items, start: item, api: api)
-            }
         }
     }
 
@@ -62,32 +65,6 @@ struct TimelineView: View {
         } else {
             ContentUnavailableView("No photos yet", systemImage: "photo.on.rectangle",
                                    description: Text("The libraries of MatPhoto you may see are empty."))
-        }
-    }
-}
-
-/// A grid of square tiles in sections of days with a sticky date.
-struct PhotoGrid: View {
-    let sections: [DaySection]
-    let columns: Int
-    let api: PhotoAPI
-    let open: (PhotoItem) -> Void
-
-    var body: some View {
-        ScrollView {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: columns), spacing: 2, pinnedViews: [.sectionHeaders]) {
-                ForEach(sections) { section in
-                    Section {
-                        ForEach(section.items) { item in
-                            ThumbnailTile(item: item, api: api)
-                                .onTapGesture { open(item) }
-                                .accessibilityIdentifier("tile")
-                        }
-                    } header: {
-                        DayHeader(section: section)
-                    }
-                }
-            }
         }
     }
 }
@@ -124,5 +101,45 @@ struct DayHeader: View {
         return sameYear
             ? date.formatted(.dateTime.weekday(.abbreviated).day().month(.wide))
             : date.formatted(.dateTime.weekday(.abbreviated).day().month(.wide).year())
+    }
+}
+
+/// The library the app shows: all together or one of them. Only there when the account sees more than one.
+struct LibrarySwitcher: View {
+    let library: PhotoLibrary
+    @Environment(AppModel.self) private var model
+
+    /// Whether there is anything to choose: two or more MatPhotos, or two or more libraries.
+    static func useful(_ library: PhotoLibrary, _ model: AppModel) -> Bool {
+        library.libraries.count > 1 || model.matphotos.count > 1
+    }
+
+    var body: some View {
+        if Self.useful(library, model) {
+            Menu {
+                if model.matphotos.count > 1 {
+                    Picker("MatPhoto", selection: Binding(get: { model.current?.id ?? "" }, set: { id in
+                        model.show(model.matphotos.first { $0.id == id })
+                    })) {
+                        ForEach(model.matphotos) { connection in
+                            Label(connection.name, systemImage: "photo.stack").tag(connection.id)
+                        }
+                    }
+                }
+
+                if library.libraries.count > 1 {
+                    Picker("Library", selection: Binding(get: { library.filter }, set: { library.choose($0) })) {
+                        Label("All libraries", systemImage: "books.vertical").tag(String?.none)
+                        ForEach(library.libraries) { lib in
+                            Text(lib.name).tag(String?.some(lib.id))
+                        }
+                    }
+                }
+            } label: {
+                Image(systemName: library.filter == nil ? "books.vertical" : "books.vertical.fill")
+            }
+            .accessibilityLabel("Library")
+            .accessibilityIdentifier("librarySwitcher")
+        }
     }
 }

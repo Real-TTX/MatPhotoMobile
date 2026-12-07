@@ -1,9 +1,12 @@
+import MatKit
 import SwiftUI
 
-/// The albums – the folders of the libraries – as cards, a folder opening the albums in it and its own photos.
+/// The albums – the folders of the libraries – as cards, a folder opening the albums in it and its own photos. An Editor makes, renames and trashes albums here.
 struct AlbumsView: View {
     let library: PhotoLibrary
     let api: PhotoAPI
+    @Environment(AppModel.self) private var model
+    @State private var importing = false
 
     var body: some View {
         NavigationStack {
@@ -14,11 +17,11 @@ struct AlbumsView: View {
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 24) {
-                            ForEach(library.libraries) { lib in
+                            ForEach(library.shownLibraries) { lib in
                                 let top = library.albums(in: lib.id, below: "")
                                 if !top.isEmpty {
                                     VStack(alignment: .leading, spacing: 8) {
-                                        if library.libraries.count > 1 {
+                                        if library.shownLibraries.count > 1 {
                                             Text(lib.name)
                                                 .font(.title3.weight(.semibold))
                                                 .padding(.horizontal)
@@ -33,11 +36,37 @@ struct AlbumsView: View {
                     }
                 }
             }
-            .navigationTitle("Albums")
+            .navigationTitle(library.filterName ?? String(localized: "Albums"))
+            .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: AlbumEntry.self) { album in
                 FolderView(album: album, library: library, api: api)
             }
+            .toolbar {
+                if LibrarySwitcher.useful(library, model) {
+                    ToolbarItem(placement: .topBarLeading) {
+                        LibrarySwitcher(library: library)
+                    }
+                }
+                ToolbarItem(placement: .principal) {
+                    CollectionsSwitch()
+                }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if library.libraries.contains(where: \.canWrite) {
+                        Button {
+                            importing = true
+                        } label: {
+                            Image(systemName: "tray.and.arrow.down")
+                        }
+                        .accessibilityLabel("Import")
+                        .accessibilityIdentifier("import")
+                    }
+                    NewAlbumButton(library: library, parent: nil)
+                }
+            }
             .refreshable { await library.sync() }
+            .sheet(isPresented: $importing) {
+                ImportStartView(library: library, api: api) { importing = false }
+            }
         }
     }
 }
@@ -46,6 +75,12 @@ struct AlbumCards: View {
     let albums: [AlbumEntry]
     let library: PhotoLibrary
     let api: PhotoAPI
+
+    @State private var renaming: AlbumEntry?
+    @State private var newName = ""
+    @State private var trashing: AlbumEntry?
+    @State private var working = false
+    @State private var failure: String?
 
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 14)], spacing: 18) {
@@ -75,9 +110,63 @@ struct AlbumCards: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("album")
+                .contextMenu {
+                    if library.canWrite(album.library) {
+                        Button("Rename", systemImage: "pencil") {
+                            newName = album.name
+                            renaming = album
+                        }
+                        Button("Move to trash", systemImage: "trash", role: .destructive) {
+                            trashing = album
+                        }
+                    }
+                }
             }
         }
         .padding(.horizontal)
+        .overlay {
+            if working {
+                ProgressView()
+            }
+        }
+        .alert("Rename album", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: $newName)
+            Button("Rename") {
+                guard let album = renaming else { return }
+                let path = AlbumPath.sibling(of: album, named: newName)
+                renaming = nil
+                guard !AlbumPath.clean(newName).isEmpty, path != album.path else { return }
+                run { try await library.renameAlbum(album, to: path) }
+            }
+            Button("Cancel", role: .cancel) { renaming = nil }
+        }
+        .confirmationDialog(String(localized: "Move “\(trashing?.name ?? "")” to the trash?"), isPresented: Binding(get: { trashing != nil }, set: { if !$0 { trashing = nil } }),
+                            titleVisibility: .visible) {
+            Button("Move to trash", role: .destructive) {
+                guard let album = trashing else { return }
+                trashing = nil
+                run { try await library.trashAlbum(album) }
+            }
+        } message: {
+            Text("The folder goes with all its photos and the albums in it into the trash folder of its storage.")
+        }
+        .alert("That did not work", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(failure ?? "")
+        }
+    }
+
+    private func run(_ work: @escaping @MainActor () async throws -> Void) {
+        working = true
+        Task { @MainActor in
+            defer { working = false }
+            do {
+                try await work()
+            } catch {
+                failure = error.localizedDescription
+            }
+        }
     }
 
     /// The newest photo of the album, else of the first album below it that has one.
@@ -94,38 +183,135 @@ struct AlbumCards: View {
     }
 }
 
-/// A folder: the albums in it, then its own photos.
+/// "+": a new album at the top of a library (which one, when several may get one) or inside the folder open.
+struct NewAlbumButton: View {
+    let library: PhotoLibrary
+    let parent: AlbumEntry?
+
+    @State private var target: String?
+    @State private var name = ""
+    @State private var failure: String?
+
+    private var writable: [Library] {
+        if let parent {
+            return library.libraries.filter { $0.id == parent.library && $0.canWrite }
+        }
+
+        return library.shownLibraries.filter(\.canWrite)
+    }
+
+    var body: some View {
+        Group {
+            if writable.count > 1 {
+                Menu {
+                    ForEach(writable) { lib in
+                        Button(lib.name) { start(lib.id) }
+                    }
+                } label: {
+                    Image(systemName: "plus")
+                }
+            } else if let only = writable.first {
+                Button {
+                    start(only.id)
+                } label: {
+                    Image(systemName: "plus")
+                }
+            }
+        }
+        .accessibilityLabel("New album")
+        .alert("New album", isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } })) {
+            TextField("Name", text: $name)
+            Button("Create") {
+                guard let libraryID = target else { return }
+                target = nil
+                let clean = AlbumPath.clean(name)
+                guard !clean.isEmpty else { return }
+                let path = parent.map { "\($0.path)/\(clean)" } ?? clean
+                Task { @MainActor in
+                    do {
+                        try await library.createAlbum(in: libraryID, path: path)
+                    } catch {
+                        failure = error.localizedDescription
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) { target = nil }
+        } message: {
+            if let parent {
+                Text("Inside “\(parent.name)”.")
+            }
+        }
+        .alert("That did not work", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(failure ?? "")
+        }
+    }
+
+    private func start(_ library: String) {
+        name = ""
+        target = library
+    }
+}
+
+/// A folder: the albums in it, then its own photos (with "Select").
 struct FolderView: View {
     let album: AlbumEntry
     let library: PhotoLibrary
     let api: PhotoAPI
-    @AppStorage("timeline.columns") private var columns = 4
-    @State private var opened: PhotoItem?
 
     var body: some View {
         let children = library.albums(in: album.library, below: album.path)
         let items = library.items(inAlbum: album)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if !children.isEmpty {
-                    AlbumCards(albums: children, library: library, api: api)
-                }
-
-                if !items.isEmpty {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: columns), spacing: 2) {
-                        ForEach(items) { item in
-                            ThumbnailTile(item: item, api: api)
-                                .onTapGesture { opened = item }
-                        }
+        Group {
+            if children.isEmpty && items.isEmpty {
+                ContentUnavailableView("This album is empty", systemImage: "photo.on.rectangle",
+                                       description: Text("Move photos here: choose them in any grid and tap Move."))
+            } else {
+                PhotoBrowser(library: library, api: api, sections: LibraryIndex.sections(of: items)) {
+                    if !children.isEmpty {
+                        AlbumCards(albums: children, library: library, api: api)
+                            .padding(.vertical, 12)
                     }
                 }
             }
-            .padding(.vertical, children.isEmpty ? 0 : 12)
         }
         .navigationTitle(album.name)
         .navigationBarTitleDisplayMode(.inline)
-        .fullScreenCover(item: $opened) { item in
-            ViewerView(items: items, start: item, api: api)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NewAlbumButton(library: library, parent: album)
+            }
         }
+    }
+}
+
+/// The tab Albums: the albums of the libraries or MatPhoto's lists, switched at the top.
+struct CollectionsView: View {
+    let library: PhotoLibrary
+    let api: PhotoAPI
+    @AppStorage("albums.segment") private var segment = "albums"
+
+    var body: some View {
+        if segment == "lists" {
+            ListsView(library: library, api: api)
+        } else {
+            AlbumsView(library: library, api: api)
+        }
+    }
+}
+
+/// "Albums | Lists" at the top of the tab Albums.
+struct CollectionsSwitch: View {
+    @AppStorage("albums.segment") private var segment = "albums"
+
+    var body: some View {
+        Picker("Show", selection: $segment) {
+            Text("Albums").tag("albums")
+            Text("Lists").tag("lists")
+        }
+        .pickerStyle(.segmented)
+        .frame(width: 200)
+        .accessibilityIdentifier("collectionsSwitch")
     }
 }

@@ -33,7 +33,14 @@ final class ShareModel {
     private static let libraryKey = "share.library"
 
     @ObservationIgnored let context: NSExtensionContext?
-    @ObservationIgnored let account = Account.load()
+    /// The MatPhotos of the app (a NAS takes no shared photos yet) and the one chosen.
+    @ObservationIgnored let connections = Connections.all().filter { $0.kind == .matphoto }
+    var connectionID: String? = Connections.currentID
+
+    var account: Account? {
+        let connection = connections.first { $0.id == connectionID } ?? connections.first
+        return connection.flatMap(Connections.account)
+    }
     @ObservationIgnored let providers: [NSItemProvider]
 
     var phase = Phase.loading
@@ -61,6 +68,10 @@ final class ShareModel {
         guard !providers.isEmpty else {
             phase = .failed(String(localized: "There is no photo or video to save."))
             return
+        }
+
+        if connectionID == nil || !connections.contains(where: { $0.id == connectionID }) {
+            connectionID = connections.first?.id
         }
 
         do {
@@ -228,6 +239,17 @@ struct ShareView: View {
                             .font(.headline)
                     }
                     Section("Where") {
+                        if model.connections.count > 1 {
+                            Picker("MatPhoto", selection: Binding(get: { model.connectionID ?? "" }, set: { id in
+                                model.connectionID = id
+                                model.library = nil
+                                Task { await model.load() }
+                            })) {
+                                ForEach(model.connections) { connection in
+                                    Text(connection.name).tag(connection.id)
+                                }
+                            }
+                        }
                         if model.libraries.count > 1 {
                             Picker("Library", selection: Binding(get: { model.library ?? "" }, set: { model.library = $0 })) {
                                 ForEach(model.libraries) { lib in

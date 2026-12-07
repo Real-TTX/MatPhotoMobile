@@ -53,6 +53,15 @@ struct ThumbnailTile: View {
                 RemoteImage(item: item, kind: .thumb, api: api)
             }
             .clipped()
+            .overlay(alignment: .topTrailing) {
+                if item.media.favorite == true {
+                    Image(systemName: "heart.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.white)
+                        .shadow(radius: 2)
+                        .padding(4)
+                }
+            }
             .overlay(alignment: .bottomTrailing) {
                 if item.media.isVideo {
                     HStack(spacing: 3) {
@@ -68,5 +77,56 @@ struct ThumbnailTile: View {
                 }
             }
             .contentShape(Rectangle())
+    }
+}
+
+/// A picture of the API that is no photo of the library (the face of a person, a file of an import), through the same cache.
+struct AuthImage: View {
+    let request: URLRequest
+    let key: String
+    var maxPixel: CGFloat = 360
+
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+            } else {
+                Rectangle()
+                    .fill(Color(.secondarySystemFill))
+            }
+        }
+        .task(id: key) {
+            if let cached = ImagePipeline.shared.cached(ImagePipeline.namespace + "/" + key) {
+                image = cached
+                return
+            }
+
+            image = await ImagePipeline.shared.image(request, key: ImagePipeline.namespace + "/" + key, maxPixel: maxPixel)
+        }
+    }
+}
+
+/// The face of a person, round.
+struct FaceImage: View {
+    let faceId: String?
+    let api: PhotoAPI
+    var size: CGFloat = 64
+
+    var body: some View {
+        Group {
+            if let faceId {
+                AuthImage(request: api.facePicture(faceId), key: "face/\(faceId)", maxPixel: 192)
+            } else {
+                Image(systemName: "person.crop.circle.fill")
+                    .resizable()
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
     }
 }

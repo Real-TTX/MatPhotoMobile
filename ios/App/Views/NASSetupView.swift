@@ -144,7 +144,7 @@ struct NASSetupView: View {
     }
 
     private var example: String {
-        let parts = [share, AlbumPath.clean(folder), UploadBody.albumPath(base: String(localized: "Camera roll"), monthly: true, date: Date())]
+        let parts = [share, AlbumPath.clean(folder), BackupTarget(connectionID: "").nasPath(for: Date())]
         return parts.filter { !$0.isEmpty }.joined(separator: "/")
     }
 

@@ -212,15 +212,68 @@ final class ConnectionAndBackupTests: XCTestCase {
         XCTAssertEqual(NASSession.numbered("README", 3), "README (3)")
     }
 
-    func testATargetPutsPhotosIntoAFolderPerMonth() throws {
-        var target = BackupTarget(connectionID: "c")
-        target.album = "Kamerarolle"
+    /// The NAS gets the layout of MatPhoto's import folders: `Imports/Backup <device>/<YYYY>/<YYYY.MM>`.
+    func testANASTargetPutsPhotosIntoTheImportFolderOfTheDevice() throws {
+        let target = BackupTarget(connectionID: "c")
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/Berlin"))
         let date = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 3, day: 9)))
-        XCTAssertEqual(target.albumPath(for: date, calendar: calendar), "Kamerarolle/2026.03")
-        target.monthly = false
-        XCTAssertEqual(target.albumPath(for: date, calendar: calendar), "Kamerarolle")
+        XCTAssertEqual(target.nasPath(for: date, device: "iPhone von Anna", calendar: calendar), "Imports/Backup iPhone von Anna/2026/2026.03")
+        XCTAssertEqual(target.nasPath(for: nil, device: "iPhone", calendar: calendar), "Imports/Backup iPhone")
+        XCTAssertEqual(target.nasPath(for: date, device: "Anna's 15/Pro: neu?", calendar: calendar), "Imports/Backup Anna's 15 Pro neu/2026/2026.03")
+    }
+
+    func testANameBecomesAFolderANASTakes() {
+        XCTAssertEqual(DeviceIdentity.folderName("Backup  iPhone "), "Backup iPhone")
+        XCTAssertEqual(DeviceIdentity.folderName("a/b\\c:d*e?f\"g<h>i|j"), "a b c d e f g h i j")
+        XCTAssertEqual(DeviceIdentity.folderName("iPad..."), "iPad")
+        XCTAssertEqual(DeviceIdentity.folderName(" / "), "Backup")
+    }
+
+    /// A target kept by version 0.2 (album, a folder per month, no choice of albums) is read with everything of today.
+    func testATargetOfAnOlderVersionIsRead() throws {
+        let json = #"{"id":"t","connectionID":"c","enabled":false,"library":"1","album":"Kamerarolle","monthly":true,"includeVideos":false,"wifiOnly":true}"#
+        let target = try JSONDecoder().decode(BackupTarget.self, from: Data(json.utf8))
+        XCTAssertFalse(target.enabled)
+        XCTAssertEqual(target.library, "1")
+        XCTAssertEqual(target.albums, [])
+        XCTAssertTrue(target.includeScreenshots)
+        XCTAssertFalse(target.includeVideos)
+        let back = try JSONDecoder().decode(BackupTarget.self, from: JSONEncoder().encode(target))
+        XCTAssertEqual(back, target)
+    }
+
+    /// The device as MatPhoto's backup answers it (ids as numbers or strings), and what the app sends.
+    func testTheDeviceOfMatPhotosBackupIsRead() throws {
+        let json = #"{"id":7,"name":"iPhone","library":"1","folder":"Imports/Backup Matthias iPhone","counts":{"backedUp":12,"waiting":5,"imported":7},"lastBackup":"2026-12-07T22:01:00Z","autoSort":true,"other":1}"#
+        let device = try JSONDecoder().decode(BackupDevice.self, from: Data(json.utf8))
+        XCTAssertEqual(device.id, "7")
+        XCTAssertEqual(device.counts.waiting, 5)
+        XCTAssertEqual(device.folder, "Imports/Backup Matthias iPhone")
+        XCTAssertTrue(device.autoSort)
+
+        let known = try JSONDecoder().decode([BackupKnown].self, from: Data(#"[{"asset":"A/L0/001","resource":"photo","state":"imported","mediaId":42},{"asset":"B","resource":"video","state":"unknown"}]"#.utf8))
+        XCTAssertTrue(known[0].isKnown)
+        XCTAssertEqual(known[0].mediaId, "42")
+        XCTAssertFalse(known[1].isKnown)
+        let sent = String(decoding: try JSONEncoder().encode(known[0]), as: UTF8.self)
+        XCTAssertFalse(sent.contains("state"), "the question names the file only")
+
+        var target = BackupTarget(connectionID: "c", library: "1")
+        target.includeScreenshots = false
+        target.since = Date(timeIntervalSince1970: 0)
+        let body = target.deviceBody(albumNames: ["Urlaub"])
+        XCTAssertEqual(body.library, "1")
+        XCTAssertEqual(body.selection.albums, ["Urlaub"])
+        let all = String(decoding: try JSONEncoder().encode(BackupTarget(connectionID: "c", library: "1").deviceBody(albumNames: [])), as: UTF8.self)
+        XCTAssertTrue(all.contains(#""albums":null"#), "every photo is albums: null")
+
+        let waiting = try JSONDecoder().decode([ImportWaiting].self, from: Data(#"[{"library":"1","libraryName":"Familie","path":"Imports/Backup Anna iPhone","name":"Backup Anna iPhone","kind":"device","device":"7","deviceName":"iPhone","count":128,"bytes":5,"owned":true}]"#.utf8))
+        XCTAssertEqual(waiting.first?.folder, "Imports/Backup Anna iPhone")
+        XCTAssertEqual(waiting.first?.device, "7")
+        XCTAssertEqual(waiting.first?.count, 128)
+        XCTAssertFalse(body.selection.screenshots)
+        XCTAssertEqual(body.selection.since, "1970-01-01T00:00:00Z")
     }
 
     func testARunCountsWhatItDidPerTarget() {
@@ -263,5 +316,29 @@ final class ConnectionAndBackupTests: XCTestCase {
         let photo = Connection(id: "m", kind: .matphoto, name: "Zuhause", server: "https://photo.example.com", accountName: "anna@example.com")
         XCTAssertEqual(photo.serverURL?.host(), "photo.example.com")
         XCTAssertEqual(Connections.suggestedName(for: URL(string: "https://photo.example.com")!), "photo.example.com")
+    }
+}
+
+final class LanguageTests: XCTestCase {
+    private func text(_ key: String, _ count: Int, in language: String) throws -> String {
+        let path = try XCTUnwrap(Bundle.main.path(forResource: language, ofType: "lproj"), "\(language).lproj is missing")
+        let bundle = try XCTUnwrap(Bundle(path: path))
+        return String.localizedStringWithFormat(bundle.localizedString(forKey: key, value: nil, table: nil), count)
+    }
+
+    /// English is a language of its own (the fallback for every other one), with its plurals; German says one photo as "1 Foto".
+    func testCountsSayOneAndMany() throws {
+        XCTAssertEqual(try text("%lld photos", 1, in: "en"), "1 photo")
+        XCTAssertEqual(try text("%lld photos", 3, in: "en"), "3 photos")
+        XCTAssertEqual(try text("%lld photos", 1, in: "de"), "1 Foto")
+        XCTAssertEqual(try text("%lld photos", 3, in: "de"), "3 Fotos")
+        XCTAssertEqual(try text("%lld stars", 1, in: "de"), "1 Stern")
+        XCTAssertEqual(try text("Move %lld photos to the trash?", 1, in: "de"), "1 Foto in den Papierkorb legen?")
+    }
+
+    func testDevelopmentLanguageIsEnglish() {
+        XCTAssertEqual(Bundle.main.developmentLocalization, "en")
+        XCTAssertTrue(Bundle.main.localizations.contains("en"))
+        XCTAssertTrue(Bundle.main.localizations.contains("de"))
     }
 }

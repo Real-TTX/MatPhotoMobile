@@ -1,18 +1,21 @@
 import Foundation
+import Photos
 
-/// Where the camera roll goes: a library of a MatPhoto, or the folder of a NAS. Several targets may run side by side (MatPhoto and the NAS), each with its own
-/// settings, its own record of what is done (`BackupLedger`) and its own status.
+/// Where the photos of this iPhone go: this device in a library of a MatPhoto (its import folder: MatPhoto's backup of devices), or the folder of a NAS.
+/// Several targets may run side by side, each with its own choice of what is backed up, its own record of what is done (`BackupLedger`) and its own status.
 struct BackupTarget: Codable, Identifiable, Hashable, Sendable {
     let id: String
     var connectionID: String
     var enabled = true
-    /// The library of a MatPhoto (nil for a NAS).
+    /// The library of a MatPhoto whose import folder takes the photos (nil for a NAS).
     var library: String?
-    /// The album (MatPhoto) or folder (NAS) below which the photos go: `Kamerarolle`.
+    /// Version 0.2 put the photos into an album (`Kamerarolle`, a folder per month); kept only to read older settings.
     var album = String(localized: "Camera roll")
-    /// A folder per month below it (`Kamerarolle/2026.12`).
     var monthly = true
+    /// The albums of the iPhone that are backed up (their local identifiers); empty = every photo and video.
+    var albums: [String] = []
     var includeVideos = true
+    var includeScreenshots = true
     var wifiOnly = true
     /// Only what was taken from this moment on; nil = every photo of the iPhone.
     var since: Date?
@@ -23,9 +26,53 @@ struct BackupTarget: Codable, Identifiable, Hashable, Sendable {
         self.library = library
     }
 
-    /// The folder of a photo taken at `date`, below the library or the folder of the NAS.
-    func albumPath(for date: Date?, calendar: Calendar = .current) -> String {
-        UploadBody.albumPath(base: album, monthly: monthly, date: date, calendar: calendar)
+    /// The folder of a photo taken at `date` below the folder of a NAS: `Imports/Backup iPhone/2026/2026.12` – the layout of MatPhoto's import folders, so
+    /// the folder of the NAS can become a library of MatPhoto (or ThixPhoto) whose import sorts it.
+    func nasPath(for date: Date?, device: String = DeviceIdentity.name, calendar: Calendar = .current) -> String {
+        let root = "Imports/" + DeviceIdentity.folderName("Backup \(device)")
+        guard let date else {
+            return root
+        }
+
+        let parts = calendar.dateComponents([.year, .month], from: date)
+        let year = String(format: "%04d", parts.year ?? 0)
+        return "\(root)/\(year)/\(year).\(String(format: "%02d", parts.month ?? 0))"
+    }
+
+    /// What MatPhoto keeps of this device: its name, the library, what it backs up (the albums by their names in Photos).
+    func deviceBody(albumNames: [String]) -> BackupDeviceBody {
+        BackupDeviceBody(name: DeviceIdentity.name, library: library ?? "",
+                         selection: .init(albums: albumNames, videos: includeVideos, screenshots: includeScreenshots,
+                                          since: since.map { ISO8601DateFormatter().string(from: $0) }, wifiOnly: wifiOnly))
+    }
+
+    /// The names of the albums chosen, as Photos shows them.
+    func albumNames() -> [String] {
+        guard !albums.isEmpty else { return [] }
+        var names: [String] = []
+        PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: albums, options: nil).enumerateObjects { collection, _, _ in
+            names.append(collection.localizedTitle ?? "")
+        }
+
+        return names
+    }
+}
+
+extension BackupTarget {
+    /// Every field may be missing in a setting of an older version.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        connectionID = try container.decode(String.self, forKey: .connectionID)
+        enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        library = try container.decodeIfPresent(String.self, forKey: .library)
+        album = try container.decodeIfPresent(String.self, forKey: .album) ?? String(localized: "Camera roll")
+        monthly = try container.decodeIfPresent(Bool.self, forKey: .monthly) ?? true
+        albums = try container.decodeIfPresent([String].self, forKey: .albums) ?? []
+        includeVideos = try container.decodeIfPresent(Bool.self, forKey: .includeVideos) ?? true
+        includeScreenshots = try container.decodeIfPresent(Bool.self, forKey: .includeScreenshots) ?? true
+        wifiOnly = try container.decodeIfPresent(Bool.self, forKey: .wifiOnly) ?? true
+        since = try container.decodeIfPresent(Date.self, forKey: .since)
     }
 }
 
@@ -177,6 +224,19 @@ final class BackupLedger: @unchecked Sendable {
     var numbers: Numbers { lock.withLock { counted } }
     var skipped: [String: String] { lock.withLock { skippedAssets } }
     var doneAssets: Int { lock.withLock { assets.count } }
+
+    /// MatPhoto was asked once what it has of the files of this iPhone (`backup/known`): a new installation of the app uploads nothing twice.
+    var knownChecked: Bool {
+        get { FileManager.default.fileExists(atPath: folder.appendingPathComponent("known").path) }
+        set {
+            let file = folder.appendingPathComponent("known")
+            if newValue {
+                try? Data().write(to: file)
+            } else {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+    }
 
     func isDone(asset: String) -> Bool { lock.withLock { assets.contains(asset) } }
     func isDone(unit: String) -> Bool { lock.withLock { units.contains(unit) } }

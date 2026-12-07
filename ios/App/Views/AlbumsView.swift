@@ -6,7 +6,6 @@ struct AlbumsView: View {
     let library: PhotoLibrary
     let api: PhotoAPI
     @Environment(AppModel.self) private var model
-    @State private var importing = false
 
     var body: some View {
         NavigationStack {
@@ -50,22 +49,114 @@ struct AlbumsView: View {
                 ToolbarItem(placement: .principal) {
                     CollectionsSwitch()
                 }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if library.libraries.contains(where: \.canWrite) {
-                        Button {
-                            importing = true
-                        } label: {
-                            Image(systemName: "tray.and.arrow.down")
-                        }
-                        .accessibilityLabel("Import")
-                        .accessibilityIdentifier("import")
-                    }
-                    NewAlbumButton(library: library, parent: nil)
+                ToolbarItem(placement: .topBarTrailing) {
+                    CollectionsAddMenu(library: library, api: api)
                 }
             }
             .refreshable { await library.sync() }
+        }
+    }
+}
+
+/// The one "+" at the top right of Albums and Lists: a menu of what can be made there – a new album, a new list (in which library, when several may get
+/// one), an import. What was made shows: a new list switches to the lists, a new album to the albums.
+struct CollectionsAddMenu: View {
+    let library: PhotoLibrary
+    let api: PhotoAPI
+    @AppStorage("albums.segment") private var segment = "albums"
+
+    @State private var albumIn: String?
+    @State private var listIn: String?
+    @State private var name = ""
+    @State private var importing = false
+    @State private var failure: String?
+
+    private var writable: [Library] {
+        library.shownLibraries.filter(\.canWrite)
+    }
+
+    var body: some View {
+        if library.libraries.contains(where: \.canWrite) {
+            Menu {
+                choose("New album", systemImage: "rectangle.stack.badge.plus", id: "newAlbum") { albumIn = $0 }
+                choose("New list", systemImage: "text.badge.plus", id: "newList") { listIn = $0 }
+                Divider()
+                Button("Import", systemImage: "tray.and.arrow.down") { importing = true }
+                    .accessibilityIdentifier("import")
+            } label: {
+                Image(systemName: "plus")
+            }
+            .accessibilityLabel("Add")
+            .accessibilityIdentifier("add")
+            .alert("New album", isPresented: Binding(get: { albumIn != nil }, set: { if !$0 { albumIn = nil } })) {
+                TextField("Name", text: $name)
+                Button("Create") {
+                    guard let target = albumIn else { return }
+                    albumIn = nil
+                    let clean = AlbumPath.clean(name)
+                    guard !clean.isEmpty else { return }
+                    run {
+                        try await library.createAlbum(in: target, path: clean)
+                        segment = "albums"
+                    }
+                }
+                Button("Cancel", role: .cancel) { albumIn = nil }
+            }
+            .alert("New list", isPresented: Binding(get: { listIn != nil }, set: { if !$0 { listIn = nil } })) {
+                TextField("Name", text: $name)
+                Button("Create") {
+                    guard let target = listIn else { return }
+                    listIn = nil
+                    let clean = name.trimmingCharacters(in: .whitespaces)
+                    guard !clean.isEmpty else { return }
+                    run {
+                        try await library.saveList(PhotoList(id: UUID().uuidString.lowercased(), name: clean, description: nil, mediaIds: [], smartFilter: nil,
+                                                             updateDate: nil),
+                                                   in: target)
+                        segment = "lists"
+                    }
+                }
+                Button("Cancel", role: .cancel) { listIn = nil }
+            }
+            .alert("That did not work", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(failure ?? "")
+            }
             .sheet(isPresented: $importing) {
                 ImportStartView(library: library, api: api) { importing = false }
+            }
+        }
+    }
+
+    /// One entry, or a submenu of the libraries shown that may get it.
+    @ViewBuilder
+    private func choose(_ title: LocalizedStringKey, systemImage: String, id: String, start: @escaping (String) -> Void) -> some View {
+        if writable.count > 1 {
+            Menu(title, systemImage: systemImage) {
+                ForEach(writable) { lib in
+                    Button(lib.name) {
+                        name = ""
+                        start(lib.id)
+                    }
+                }
+            }
+            .accessibilityIdentifier(id)
+        } else if let only = writable.first {
+            Button(title, systemImage: systemImage) {
+                name = ""
+                start(only.id)
+            }
+            .accessibilityIdentifier(id)
+        }
+    }
+
+    private func run(_ work: @escaping @MainActor () async throws -> Void) {
+        Task { @MainActor in
+            do {
+                try await work()
+            } catch {
+                failure = error.localizedDescription
             }
         }
     }
@@ -183,7 +274,7 @@ struct AlbumCards: View {
     }
 }
 
-/// "+": a new album at the top of a library (which one, when several may get one) or inside the folder open.
+/// "+" of a folder: a new album inside it (at the top of a library it is an entry of `CollectionsAddMenu`).
 struct NewAlbumButton: View {
     let library: PhotoLibrary
     let parent: AlbumEntry?

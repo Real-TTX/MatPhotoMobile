@@ -123,8 +123,14 @@ final class ScreenshotTests: XCTestCase {
             sleep(1)
         }
 
-        // the import of the albums
+        // "+" of the albums: new album, new list, import
+        let add = app.buttons["add"]
         let importButton = app.buttons["import"]
+        if add.waitForExistence(timeout: 3) {
+            add.tap()
+            sleep(1)
+            shot(app, "07b-add-menu")
+        }
         if importButton.waitForExistence(timeout: 3) {
             importButton.tap()
             sleep(3)
@@ -158,6 +164,18 @@ final class ScreenshotTests: XCTestCase {
         tabs.element(boundBy: 3).tap()
         sleep(3)
         shot(app, "13-backup")
+        // what waits in the import folder of this iPhone in MatPhoto: its import with the review (left in its review)
+        let sortWaiting = app.buttons["sortWaiting"]
+        if sortWaiting.waitForExistence(timeout: 5) && sortWaiting.isEnabled {
+            sortWaiting.tap()
+            if app.textFields["importGroupName"].firstMatch.waitForExistence(timeout: 90) || app.buttons["importNow"].exists {
+                sleep(2)
+                shot(app, "13b-sort-review")
+            }
+            app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "Schließen", "Close")).firstMatch.tap()
+            sleep(2)
+        }
+
         let history = app.buttons["history"]
         if history.waitForExistence(timeout: 3) {
             history.tap()
@@ -172,6 +190,18 @@ final class ScreenshotTests: XCTestCase {
             target.tap()
             sleep(2)
             shot(app, "15-target")
+            // what is backed up: the albums of the iPhone
+            let choose = app.buttons["chooseAlbums"]
+            if choose.waitForExistence(timeout: 3) {
+                app.swipeUp()
+                sleep(1)
+                shot(app, "15b-target-what")
+                choose.tap()
+                sleep(2)
+                shot(app, "15c-albums-of-iphone")
+                app.navigationBars.buttons.firstMatch.tap()
+                sleep(1)
+            }
             tabs.element(boundBy: 3).tap()
             sleep(1)
         }
@@ -186,6 +216,46 @@ final class ScreenshotTests: XCTestCase {
             sleep(2)
             shot(app, "17-nas-setup")
         }
+    }
+
+    /// The scrubber of the timeline: dragged, it shows the month beside the handle and the years along the right edge (a moment after it is let go
+    /// too); light and dark. The handle stays 8 s here (`-ScrubberLinger`): XCUITest takes longer than a finger to find it.
+    func test3Scrubber() throws {
+        try XCTSkipIf((environment["MATPHOTO_SERVER"] ?? "").isEmpty || (environment["MATPHOTO_TOKEN"] ?? "").isEmpty, "no MatPhoto to walk through")
+        for (name, appearance) in [("02b-scrubber", "light"), ("02c-scrubber-dark", "dark")] {
+            // launched as `launch(signedIn: true)` does, with the appearance and the time the handle stays
+            let app = XCUIApplication()
+            app.launchArguments += ["-AppleLanguages", "(\(environment["SCREENSHOT_LANGUAGE"] ?? "de"))", "-AppleLocale", environment["SCREENSHOT_LOCALE"] ?? "de_DE",
+                                    "-ScrubberLinger", "8"]
+            for (name, value) in environment where name.hasPrefix("MATPHOTO_") {
+                app.launchEnvironment[name] = value
+            }
+            app.launchEnvironment["MATPHOTO_APPEARANCE"] = appearance
+            app.launch()
+
+            let tile = app.descendants(matching: .any).matching(identifier: "tile").firstMatch
+            expect(tile, in: app, name, timeout: 60)
+            sleep(3) // the thumbnails
+            scrub(app, name)
+            app.terminate()
+        }
+    }
+
+    /// Scrolls the grid a little (the handle shows), drags the handle down by a third of the screen and keeps the screen right after.
+    private func scrub(_ app: XCUIApplication, _ name: String) {
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6))
+        // held at the end: no gliding on
+        middle.press(forDuration: 0.1, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -160)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        let handle = app.descendants(matching: .any).matching(identifier: "scrubber").firstMatch
+        expect(handle, in: app, name, timeout: 3)
+        // VoiceOver: "Timeline", the month as its value
+        XCTAssertTrue(["Zeitleiste", "Timeline"].contains(handle.label), "the scrubber is called \(handle.label)")
+        let before = handle.value as? String
+        XCTAssertFalse((before ?? "").isEmpty, "the scrubber names no month")
+        let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: app.frame.height / 3)))
+        shot(app, name)
+        XCTAssertNotEqual(handle.value as? String, before, "the drag went to no other month")
     }
 
     /// Waits for the element; when it does not come, keeps what the screen showed and its tree of elements (`<name>-failed.png/.txt`).

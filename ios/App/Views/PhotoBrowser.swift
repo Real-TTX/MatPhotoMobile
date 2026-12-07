@@ -2,7 +2,8 @@ import MatKit
 import SwiftUI
 
 /// Photos day by day in a grid, with "Select" and what the chosen ones may get: onto a list, into another album, into the trash (in a list also off it).
-/// Opens the viewer. The timeline, an album and a list show their photos through it; `header` goes above the grid (the albums inside an album).
+/// Opens the viewer. The timeline, an album and a list show their photos through it; `header` goes above the grid (the albums inside an album). A long
+/// grid has the scrubber of months and years at its right edge (`TimelineScrubber`).
 struct PhotoBrowser<Header: View>: View {
     let library: PhotoLibrary
     let api: PhotoAPI
@@ -20,6 +21,8 @@ struct PhotoBrowser<Header: View>: View {
     @State private var confirmTrash = false
     @State private var working = false
     @State private var failure: String?
+    /// Where the grid is scrolled, for the scrubber at the right edge (only the scrubber reads it while scrolling).
+    @State private var scrubber = ScrubberState()
 
     init(library: PhotoLibrary, api: PhotoAPI, sections: [DaySection], list: ListEntry? = nil, @ViewBuilder header: @escaping () -> Header = { EmptyView() }) {
         self.library = library
@@ -44,25 +47,38 @@ struct PhotoBrowser<Header: View>: View {
     }
 
     var body: some View {
-        ScrollView {
-            header()
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: columns), spacing: 2, pinnedViews: [.sectionHeaders]) {
-                ForEach(sections) { section in
-                    Section {
-                        ForEach(section.items) { item in
-                            ThumbnailTile(item: item, api: api)
-                                .overlay(alignment: .bottomLeading) {
-                                    if selecting {
-                                        SelectionMark(on: selection.contains(item.id))
+        ScrollViewReader { proxy in
+            ScrollView {
+                header()
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: columns), spacing: 2, pinnedViews: [.sectionHeaders]) {
+                    ForEach(sections) { section in
+                        Section {
+                            ForEach(section.items) { item in
+                                ThumbnailTile(item: item, api: api)
+                                    .overlay(alignment: .bottomLeading) {
+                                        if selecting {
+                                            SelectionMark(on: selection.contains(item.id))
+                                        }
                                     }
-                                }
-                                .onTapGesture { tap(item) }
-                                .accessibilityIdentifier("tile")
-                                .accessibilityAddTraits(selection.contains(item.id) ? .isSelected : [])
+                                    .onTapGesture { tap(item) }
+                                    .accessibilityIdentifier("tile")
+                                    .accessibilityAddTraits(selection.contains(item.id) ? .isSelected : [])
+                            }
+                        } header: {
+                            DayHeader(section: section)
+                                .id(section.id)
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { scrubber.measured(dayHeader: $0) }
                         }
-                    } header: {
-                        DayHeader(section: section)
                     }
+                }
+                .scrubberContent(scrubber)
+            }
+            .scrubberScroll(scrubber)
+            .scrollIndicators(scrubber.available ? .hidden : .automatic)
+            .overlay {
+                // the months and years at the right edge; a jump goes to the newest day of a month (its header, pinned at the top)
+                TimelineScrubber(sections: sections, columns: columns, state: scrubber) { day in
+                    proxy.scrollTo(day, anchor: .top)
                 }
             }
         }

@@ -3,8 +3,8 @@ import Photos
 import SwiftUI
 import UserNotifications
 
-/// The backup of the camera roll to its targets (MatPhoto libraries, NAS folders): switched on once, it runs by itself – in front, in the background and at
-/// night – and shows when it ran and what it did.
+/// The backup of the photos of this iPhone to its targets (this device in a library of a MatPhoto, NAS folders): switched on once, it runs by itself – in
+/// front, in the background and at night – and shows when it ran, what it did and what waits in MatPhoto to be sorted into albums.
 struct BackupView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
@@ -14,7 +14,6 @@ struct BackupView: View {
     @State private var notify = BackupTargets.notify
     @State private var refreshAllowed = UIApplication.shared.backgroundRefreshStatus == .available
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
-    @State private var sorting = false
     private var status: BackupStatus { BackupStatus.shared }
 
     var body: some View {
@@ -24,11 +23,12 @@ struct BackupView: View {
                 case .authorized, .limited:
                     warnings
                     targetsSection
-                    sortSection
+                    waitingSection
                     if targets.contains(where: \.enabled) {
                         nowSection
                         backgroundSection
                     }
+                    DeviceNameSection()
                 case .notDetermined:
                     accessSection
                 default:
@@ -43,11 +43,6 @@ struct BackupView: View {
             .sheet(isPresented: $adding, onDismiss: refresh) {
                 AddTargetView { adding = false }
             }
-            .sheet(isPresented: $sorting) {
-                if let library = model.library, let account = model.account {
-                    ImportStartView(library: library, api: account.api) { sorting = false }
-                }
-            }
         }
     }
 
@@ -56,6 +51,7 @@ struct BackupView: View {
         targets = BackupTargets.all()
         refreshAllowed = UIApplication.shared.backgroundRefreshStatus == .available
         lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        BackupService.shared.refreshDevices()
     }
 
     // MARK: - access
@@ -141,20 +137,26 @@ struct BackupView: View {
         }
     }
 
-    // MARK: - sorting into albums
+    // MARK: - waiting in MatPhoto
 
+    /// What waits in the import folder of this device in each MatPhoto, with "Sort into albums".
     @ViewBuilder
-    private var sortSection: some View {
-        if model.library != nil, targets.contains(where: { $0.enabled && $0.connectionID == model.current?.id }) {
+    private var waitingSection: some View {
+        let rows = targets.compactMap { target -> (BackupTarget, Connection, BackupDevice)? in
+            guard target.enabled, let connection = model.connections.first(where: { $0.id == target.connectionID }), connection.kind == .matphoto,
+                  let device = status.status(target.id).device else { return nil }
+            return (target, connection, device)
+        }
+
+        if !rows.isEmpty {
             Section {
-                Button {
-                    sorting = true
-                } label: {
-                    Label("Sort into albums", systemImage: "tray.and.arrow.down")
+                ForEach(rows, id: \.0.id) { target, connection, device in
+                    WaitingRow(target: target, connection: connection, device: device)
                 }
-                .accessibilityIdentifier("sortIntoAlbums")
+            } header: {
+                Text("Waiting in MatPhoto")
             } footer: {
-                Text("The backup puts the photos into one folder per month. The import of MatPhoto suggests albums by time and place, which you check before it sorts.")
+                Text("The photos wait in the import folder of the library until you sort them into albums – here or on the page Import of MatPhoto. MatPhoto suggests albums by time and place, which you check first.")
             }
         }
     }
@@ -242,7 +244,7 @@ struct TargetRow: View {
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 3) {
                 Text(connection?.name ?? "?")
-                Text(TargetDescription.where(target, connection: connection, libraries: libraries))
+                Text(TargetDescription.where(target, connection: connection, libraries: libraries, device: status.device))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -287,19 +289,20 @@ struct TargetStatusLine: View {
 
 /// How a target is named in lists: the connection and where in it.
 enum TargetDescription {
-    /// `Familienfotos › Kamerarolle` (MatPhoto), `Data/iPhone/Kamerarolle` (NAS).
-    static func `where`(_ target: BackupTarget, connection: Connection?, libraries: [Library]) -> String {
+    /// `Familienfotos › Imports/Backup Matthias iPhone` (MatPhoto), `Data/Fotos/Imports/Backup iPhone` (NAS).
+    static func `where`(_ target: BackupTarget, connection: Connection?, libraries: [Library], device: BackupDevice? = nil) -> String {
         switch connection?.kind {
         case .nas:
-            return [connection?.share ?? "", connection?.folder ?? "", target.album].map { AlbumPath.clean($0) }.filter { !$0.isEmpty }.joined(separator: "/")
+            return [connection?.share ?? "", connection?.folder ?? "", target.nasPath(for: nil)].map { AlbumPath.clean($0) }.filter { !$0.isEmpty }
+                .joined(separator: "/")
         default:
             let library = libraries.first { $0.id == target.library }?.name ?? String(localized: "Library \(target.library ?? "?")")
-            return "\(library) › \(target.album)"
+            return "\(library) › \(device?.folder ?? "Imports")"
         }
     }
 
-    static func text(_ target: BackupTarget, connection: Connection, libraries: [Library]) -> String {
-        "\(connection.name): \(`where`(target, connection: connection, libraries: libraries))"
+    static func text(_ target: BackupTarget, connection: Connection, libraries: [Library], device: BackupDevice? = nil) -> String {
+        "\(connection.name): \(`where`(target, connection: connection, libraries: libraries, device: device))"
     }
 }
 
@@ -335,7 +338,7 @@ struct BackupTargetView: View {
                     }))
                     .accessibilityIdentifier("targetEnabled")
                 } footer: {
-                    Text(TargetDescription.text(target, connection: connection, libraries: libraries))
+                    Text(TargetDescription.text(target, connection: connection, libraries: libraries, device: shown.device))
                 }
 
                 if target.enabled {
@@ -372,26 +375,34 @@ struct BackupTargetView: View {
                         } else if let only = writable.first {
                             LabeledContent("Library", value: only.name)
                         }
+                        LabeledContent("Folder", value: shown.device?.folder ?? "Imports")
+                        if let device = shown.device {
+                            Toggle("Sort into albums by itself", isOn: Binding(get: { device.autoSort }, set: { on in setAutoSort(on, connection) }))
+                                .accessibilityIdentifier("autoSort")
+                        }
                     } else {
-                        LabeledContent("Folder on the NAS", value: [connection.share ?? "", connection.folder ?? ""].filter { !$0.isEmpty }.joined(separator: "/"))
+                        LabeledContent("Folder on the NAS", value: [connection.share ?? "", connection.folder ?? "", target.nasPath(for: nil)]
+                            .map { AlbumPath.clean($0) }.filter { !$0.isEmpty }.joined(separator: "/"))
                     }
-
-                    LabeledContent(connection.kind == .matphoto ? String(localized: "Album") : String(localized: "Folder")) {
-                        TextField("Camera roll", text: Binding(get: { target.album }, set: { value in update { $0.album = value } }))
-                            .multilineTextAlignment(.trailing)
-                            .autocorrectionDisabled()
-                    }
-                    Toggle("A folder per month", isOn: Binding(get: { target.monthly }, set: { value in update { $0.monthly = value } }))
                 } header: {
                     Text("Where")
                 } footer: {
                     Text(connection.kind == .matphoto
-                         ? String(localized: "New photos go to \(target.albumPath(for: Date())). Sort them into albums later with the import of MatPhoto.")
-                         : String(localized: "New photos go to \(target.albumPath(for: Date())) in the folder of the NAS, with the names the camera gave them."))
+                         ? String(localized: "The photos wait in the import folder of the library until they are sorted into albums: by you with the review of the import, or by MatPhoto itself with its suggestions once the iPhone has not backed up for half an hour.")
+                         : String(localized: "One folder per month, with the names the camera gave them. MatPhoto or ThixPhoto can open the folder as a library later and sort it with its import."))
                 }
 
                 Section("What") {
+                    NavigationLink {
+                        AlbumSelectionView(chosen: Binding(get: { target.albums }, set: { value in update { $0.albums = value } }))
+                    } label: {
+                        LabeledContent("Photos", value: target.albums.isEmpty
+                                       ? String(localized: "All")
+                                       : String(localized: "\(target.albums.count) albums"))
+                    }
+                    .accessibilityIdentifier("chooseAlbums")
                     Toggle("Videos too", isOn: Binding(get: { target.includeVideos }, set: { value in update { $0.includeVideos = value } }))
+                    Toggle("Screenshots too", isOn: Binding(get: { target.includeScreenshots }, set: { value in update { $0.includeScreenshots = value } }))
                     Toggle("Only over Wi-Fi", isOn: Binding(get: { target.wifiOnly }, set: { value in update { $0.wifiOnly = value } }))
                     if let since = target.since {
                         LabeledContent("Photos from", value: since.formatted(date: .abbreviated, time: .shortened))
@@ -454,6 +465,15 @@ struct BackupTargetView: View {
             $0.enabled = true
         }
     }
+
+    /// `PATCH backup/device { autoSort }`: MatPhoto sorts the new photos of this iPhone itself.
+    private func setAutoSort(_ on: Bool, _ connection: Connection) {
+        guard let account = Connections.account(connection) else { return }
+        Task {
+            _ = try? await account.api.setAutoSort(on)
+            BackupService.shared.refreshDevices()
+        }
+    }
 }
 
 /// The photos of a target given up on, when there are any.
@@ -494,7 +514,9 @@ struct AddTargetView: View {
         NavigationStack {
             List {
                 ForEach(model.matphotos) { connection in
-                    Section(connection.name) {
+                    // this iPhone is one device of a MatPhoto: it backs up into one of its libraries (changed in its target)
+                    let hasTarget = existing.contains { $0.connectionID == connection.id }
+                    Section {
                         let writable = (libraries[connection.id] ?? []).filter(\.canWrite)
                         if writable.isEmpty {
                             Text("No library you may add photos to.")
@@ -514,7 +536,13 @@ struct AddTargetView: View {
                                     }
                                 }
                             }
-                            .disabled(taken)
+                            .disabled(hasTarget)
+                        }
+                    } header: {
+                        Text(connection.name)
+                    } footer: {
+                        if hasTarget {
+                            Text("This iPhone backs up into one library of a MatPhoto; another one is chosen in its target.")
                         }
                     }
                 }

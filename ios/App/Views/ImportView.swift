@@ -9,6 +9,7 @@ struct ImportStartView: View {
     let onDone: () -> Void
 
     @State private var sources: ImportSources?
+    @State private var waiting: [ImportWaiting] = []
     @State private var history: [ImportHistoryRow] = []
     @State private var source = ""
     @State private var path = ""
@@ -30,6 +31,10 @@ struct ImportStartView: View {
                         Label(refused, systemImage: "lock")
                     }
                 } else if let sources {
+                    if !waiting.isEmpty {
+                        waitingSection
+                    }
+
                     Section {
                         Picker("Storage", selection: $source) {
                             ForEach(sources.sources) { source in
@@ -126,11 +131,7 @@ struct ImportStartView: View {
             if source.isEmpty {
                 source = sources.sources.first?.id ?? ""
             }
-            if path.isEmpty {
-                // the folder the backup of this iPhone fills, when it backs up into this MatPhoto
-                path = BackupTargets.all().first { $0.connectionID == ImagePipeline.namespace && $0.library != nil }.map(\.album) ?? ""
-            }
-
+            waiting = ((try? await api.importWaiting()) ?? []).filter { $0.count > 0 }
             history = (try? await api.importHistory()) ?? []
         } catch let error as MatAPIError where error.status == 403 {
             refused = error.message
@@ -138,6 +139,54 @@ struct ImportStartView: View {
             refused = String(localized: "The import needs a newer MatPhoto.")
         } catch {
             failure = error.localizedDescription
+        }
+    }
+
+    /// What waits in the import folders of the person (the backups of their devices, their uploads in the web): one tap starts its import.
+    private var waitingSection: some View {
+        Section {
+            ForEach(waiting) { folder in
+                Button {
+                    startWaiting(folder)
+                } label: {
+                    HStack {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(folder.name)
+                                if let library = folder.libraryName {
+                                    Text(library)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        } icon: {
+                            Image(systemName: folder.kind == "device" ? "iphone" : folder.kind == "web" ? "square.and.arrow.up" : "folder")
+                        }
+                        Spacer()
+                        Text("\(folder.count) new")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .disabled(starting)
+                .accessibilityIdentifier("waitingFolder")
+            }
+        } header: {
+            Text("Waiting for you")
+        } footer: {
+            Text("What your devices backed up and what you uploaded in the web waits in the import folder of its library until it is sorted into albums.")
+        }
+    }
+
+    private func startWaiting(_ folder: ImportWaiting) {
+        starting = true
+        Task {
+            defer { starting = false }
+            do {
+                // the folder lies in its library: the import moves the files within the storage
+                opened = try await api.startImport(storage: folder.library, path: folder.folder, move: true)
+            } catch {
+                failure = error.localizedDescription
+            }
         }
     }
 

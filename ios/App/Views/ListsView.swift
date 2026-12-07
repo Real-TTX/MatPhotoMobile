@@ -7,15 +7,10 @@ struct ListsView: View {
     let api: PhotoAPI
     @Environment(AppModel.self) private var model
 
-    @State private var creatingIn: String?
     @State private var name = ""
     @State private var renaming: ListEntry?
     @State private var deleting: ListEntry?
     @State private var failure: String?
-
-    private var writable: [Library] {
-        library.shownLibraries.filter(\.canWrite)
-    }
 
     var body: some View {
         NavigationStack {
@@ -57,40 +52,10 @@ struct ListsView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    if writable.count > 1 {
-                        Menu {
-                            ForEach(writable) { lib in
-                                Button(lib.name) { startNew(in: lib.id) }
-                            }
-                        } label: {
-                            Image(systemName: "plus")
-                        }
-                        .accessibilityLabel("New list")
-                    } else if let only = writable.first {
-                        Button {
-                            startNew(in: only.id)
-                        } label: {
-                            Image(systemName: "plus")
-                        }
-                        .accessibilityLabel("New list")
-                    }
+                    CollectionsAddMenu(library: library, api: api)
                 }
             }
             .refreshable { await library.sync() }
-            .alert("New list", isPresented: Binding(get: { creatingIn != nil }, set: { if !$0 { creatingIn = nil } })) {
-                TextField("Name", text: $name)
-                Button("Create") {
-                    guard let target = creatingIn else { return }
-                    creatingIn = nil
-                    let clean = name.trimmingCharacters(in: .whitespaces)
-                    guard !clean.isEmpty else { return }
-                    run {
-                        try await library.saveList(PhotoList(id: UUID().uuidString.lowercased(), name: clean, description: nil, mediaIds: [], smartFilter: nil, updateDate: nil),
-                                                   in: target)
-                    }
-                }
-                Button("Cancel", role: .cancel) { creatingIn = nil }
-            }
             .alert("Rename list", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
                 TextField("Name", text: $name)
                 Button("Rename") {
@@ -173,11 +138,6 @@ struct ListsView: View {
                 Button("Delete list", systemImage: "trash", role: .destructive) { deleting = entry }
             }
         }
-    }
-
-    private func startNew(in library: String) {
-        name = ""
-        creatingIn = library
     }
 
     private func run(_ work: @escaping @MainActor () async throws -> Void) {

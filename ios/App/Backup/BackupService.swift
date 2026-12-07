@@ -27,6 +27,8 @@ struct TargetStatus: Equatable, Sendable {
     var done = 0
     /// The photos given up on, with the reason.
     var skipped: [String] = []
+    /// MatPhoto: this device as MatPhoto knows it (what waits in its import folder).
+    var device: BackupDevice?
 }
 
 /// What the backup views show.
@@ -50,12 +52,14 @@ final class BackupStatus {
     var isWorking: Bool { targets.values.contains { $0.running > 0 } }
 }
 
-/// The backup of the camera roll to every target switched on: every photo and video (a Live Photo with its video, under the names the camera gave them, so
-/// MatPhoto pairs them) goes into the album or folder the person chose.
+/// The backup of the photos of this iPhone (all, or the albums chosen) to every target switched on: every photo and video (a Live Photo with its video, under
+/// the names the camera gave them, so they stay a pair).
 ///
-/// - **MatPhoto** through a background `URLSession`: while the app is open it prepares many uploads ahead (`aheadFiles`, `aheadBytes`), which the system
-///   uploads on its own after the app was left; every finished upload wakes the app for a moment to prepare the next ones. MatPhoto answers a photo it has
-///   already with that photo (nothing is written), which counts as done.
+/// - **MatPhoto** = MatPhoto's backup of devices: the device is registered with what it backs up (`PUT backup/device`), MatPhoto is asked once what it has
+///   of the files of this iPhone (`backup/known`: a new installation uploads nothing twice), then every file goes through a background `URLSession` into
+///   the import folder of the library (`POST backup/files`), where it waits until the import of MatPhoto sorts it. While the app is open it prepares many
+///   uploads ahead (`aheadFiles`, `aheadBytes`), which the system uploads on its own after the app was left; every finished upload wakes the app for a
+///   moment to prepare the next ones. A file MatPhoto has already is answered `there` (nothing is written), which counts as done.
 /// - **NAS** over SMB while the app runs: open, in the time iOS gives it in the background (refresh, processing) and in "Back up now", which goes on after the
 ///   app was left as a continued task of the system (iOS 26 and later, with its progress shown by iOS).
 ///
@@ -102,6 +106,13 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         var inFlight: Set<String> = []
         var adoptedSession = false
         var queued: Int { inFlight.count }
+        /// MatPhoto: the device as registered, with what was sent (a change of the settings or the name registers it again).
+        var device: BackupDevice?
+        var registered: BackupDeviceBody?
+        var registering = false
+        var checkingKnown = false
+        /// A refusal of an upload registers the device again once (it was removed in MatPhoto); a second one stops.
+        var registeredAgain = false
         /// NAS: the loop running now.
         var nasTask: Task<Void, Never>?
         var current: String?
@@ -313,6 +324,23 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         }
     }
 
+    /// Asks MatPhoto again what waits in the import folder of the device of every MatPhoto target (after sorting, or when the backup page opens).
+    func refreshDevices() {
+        queue.async {
+            for state in self.refreshStates() where state.connection.kind == .matphoto {
+                guard let account = Connections.account(state.connection) else { continue }
+                let id = state.target.id
+                Task.detached(priority: .utility) {
+                    guard let device = try? await account.api.backupDevice() else { return }
+                    self.queue.async {
+                        self.states[id]?.device = device
+                        self.publish()
+                    }
+                }
+            }
+        }
+    }
+
     /// Tries the photos of a target given up on again.
     func retrySkipped(_ target: String) {
         queue.async {
@@ -442,7 +470,8 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         let asset: String
         let all: [String]
         let resource: PHAssetResource
-        let album: String
+        /// The folder on a NAS (`Imports/Backup iPhone/2026/2026.12`); MatPhoto chooses its folder itself.
+        let folder: String
         let date: Date?
         let name: String
     }
@@ -451,10 +480,10 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
     private func plan(_ state: TargetState, busy: Set<String>, limit: Int) -> ([Unit], Int) {
         let target = state.target
         let ledger = state.ledger
-        let result = PHAsset.fetchAssets(with: Self.fetchOptions(target))
+        let nas = state.connection.kind == .nas
         var units: [Unit] = []
         var pending = 0
-        result.enumerateObjects { asset, _, _ in
+        Self.forEachAsset(of: target) { asset in
             let id = asset.localIdentifier
             if ledger.isDone(asset: id) || ledger.isSkipped(id) {
                 return
@@ -479,8 +508,8 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
                     continue
                 }
 
-                units.append(Unit(key: key, asset: id, all: keys, resource: resource, album: target.albumPath(for: asset.creationDate), date: asset.creationDate,
-                                  name: resource.originalFilename))
+                units.append(Unit(key: key, asset: id, all: keys, resource: resource, folder: nas ? target.nasPath(for: asset.creationDate) : "",
+                                  date: asset.creationDate, name: resource.originalFilename))
             }
 
             if finished {
@@ -539,8 +568,20 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
     }
 
     private func fillMatPhoto(_ state: TargetState) {
-        guard let account = Connections.account(state.connection), let library = state.target.library else {
+        guard let account = Connections.account(state.connection), state.target.library != nil else {
             state.blocked = String(localized: "MatPhoto no longer accepts this device. Please connect it again.")
+            return
+        }
+
+        // first the device (registered again when what it backs up or its name changed), then once what MatPhoto has already
+        let body = state.target.deviceBody(albumNames: state.target.albumNames())
+        guard state.device != nil, state.registered == body else {
+            register(state, body, account: account)
+            return
+        }
+
+        guard state.ledger.knownChecked else {
+            checkKnown(state, account: account)
             return
         }
 
@@ -556,7 +597,7 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
                 let room = self.mayWork || self.backgroundCompletion != nil ? self.room(state) : 0
                 let (units, _) = self.plan(state, busy: busy, limit: room)
                 for unit in units {
-                    self.prepare(unit, state, account: account, library: library)
+                    self.prepare(unit, state, account: account)
                 }
 
                 self.publish()
@@ -565,15 +606,136 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         }
     }
 
+    /// `PUT backup/device`: this device into the library of the target, with what it backs up. Until MatPhoto answered nothing is uploaded.
+    private func register(_ state: TargetState, _ body: BackupDeviceBody, account: Account) {
+        guard !state.registering else { return }
+        state.registering = true
+        let id = state.target.id
+        Task.detached(priority: .utility) {
+            do {
+                let device = try await account.api.registerDevice(body)
+                self.queue.async {
+                    guard let state = self.states[id] else { return }
+                    state.registering = false
+                    state.device = device
+                    state.registered = body
+                    self.publish()
+                    self.fillMatPhoto(state)
+                }
+            } catch {
+                self.queue.async {
+                    guard let state = self.states[id] else { return }
+                    state.registering = false
+                    self.deviceError(state, error)
+                }
+            }
+        }
+    }
+
+    /// `POST backup/known` once per target: the files of the photos still to do that MatPhoto has already (uploaded by an earlier installation of the app,
+    /// or there already) are done here without an upload.
+    private func checkKnown(_ state: TargetState, account: Account) {
+        guard !state.checkingKnown else { return }
+        state.checkingKnown = true
+        let ledger = state.ledger
+        var items: [BackupKnown] = []
+        Self.forEachAsset(of: state.target) { asset in
+            let id = asset.localIdentifier
+            guard !ledger.isDone(asset: id), !ledger.isSkipped(id) else { return }
+            items += Self.resourceKinds(of: asset).map { BackupKnown(asset: id, resource: $0) }
+        }
+
+        let id = state.target.id
+        Task.detached(priority: .utility) {
+            do {
+                var known: [String: Set<String>] = [:]
+                var start = 0
+                while start < items.count {
+                    let chunk = Array(items[start..<min(start + 1000, items.count)])
+                    for answer in try await account.api.backupKnown(chunk) where answer.isKnown {
+                        known[answer.asset, default: []].insert(answer.resource)
+                    }
+
+                    start += 1000
+                }
+
+                let found = known
+                self.queue.async {
+                    guard let state = self.states[id] else { return }
+                    Self.markKnown(found, in: state.ledger)
+                    state.ledger.knownChecked = true
+                    state.checkingKnown = false
+                    self.fillMatPhoto(state)
+                }
+            } catch {
+                self.queue.async {
+                    guard let state = self.states[id] else { return }
+                    state.checkingKnown = false
+                    self.deviceError(state, error)
+                }
+            }
+        }
+    }
+
+    /// What MatPhoto has already counts as done: a photo whose every file it has at once, else the files it has.
+    private static func markKnown(_ known: [String: Set<String>], in ledger: BackupLedger) {
+        guard !known.isEmpty else { return }
+        PHAsset.fetchAssets(withLocalIdentifiers: Array(known.keys), options: nil).enumerateObjects { asset, _, _ in
+            let id = asset.localIdentifier
+            let kinds = known[id] ?? []
+            if Set(resourceKinds(of: asset)).isSubset(of: kinds) {
+                ledger.markAsset(id)
+                return
+            }
+
+            for resource in resources(of: asset) where kinds.contains(resourceKind(of: resource)) {
+                ledger.markUnit(unitKey(id, resource), duplicate: true)
+            }
+        }
+    }
+
+    /// An answer of MatPhoto to the device: signed out, no right, no backup of devices, no import folder – the target stops until the person acts; else
+    /// again in a minute.
+    private func deviceError(_ state: TargetState, _ error: Error) {
+        guard let error = error as? MatAPIError else {
+            note(state, error.localizedDescription)
+            later(state)
+            publish()
+            return
+        }
+
+        switch error.status {
+        case 401:
+            block(connection: state.connection.id, String(localized: "MatPhoto no longer accepts this device. Please connect it again."))
+            return
+        case 403:
+            state.blocked = String(localized: "Your account may not add photos to this library.")
+        case 404:
+            state.blocked = String(localized: "This MatPhoto cannot take the backup of devices yet. Update it.")
+        case 400, 409, 422:
+            // the library has no import folder, or it is gone (MatPhoto says which)
+            state.blocked = error.message
+        default:
+            note(state, error.message)
+            later(state)
+            publish()
+            return
+        }
+
+        record(state) { $0.errors.append(state.blocked ?? "") }
+        publish()
+    }
+
     /// Reads the file of the photo into the body of an upload (in pieces: a large video is never twice in memory) and hands it to the session.
-    private func prepare(_ unit: Unit, _ state: TargetState, account: Account, library: String) {
+    private func prepare(_ unit: Unit, _ state: TargetState, account: Account) {
         state.preparing.insert(unit.key)
         let body = Self.outbox.appendingPathComponent(UUID().uuidString + ".upload")
         let multipart = MultipartBody()
         let writer: MultipartBody.Writer
         do {
-            let fields: [(name: String, value: String)] = [("albumPath", unit.album)]
-                + (unit.date.map { [("modified", ISO8601DateFormatter().string(from: $0))] } ?? [])
+            let date = unit.date.map { ISO8601DateFormatter.withZone.string(from: $0) }
+            let fields: [(name: String, value: String)] = [("asset", unit.asset), ("resource", Self.resourceKind(of: unit.resource))]
+                + (date.map { [("takenDate", $0), ("modified", $0)] } ?? [])
             writer = try MultipartBody.Writer(multipart, output: body, fields: fields, fileField: "file", fileName: unit.name,
                                               mimeType: UploadBody.mimeType(of: unit.name))
         } catch {
@@ -614,7 +776,7 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
                     return
                 }
 
-                var request = account.api.upload(library, contentType: multipart.contentType)
+                var request = account.api.backupFile(contentType: multipart.contentType)
                 request.allowsCellularAccess = !state.target.wifiOnly
                 request.allowsExpensiveNetworkAccess = !state.target.wifiOnly
                 request.allowsConstrainedNetworkAccess = !state.target.wifiOnly
@@ -669,7 +831,14 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
 
         switch http.statusCode {
         case 200..<300:
-            let duplicate = UploadBody.isDuplicate(http)
+            // `there`: MatPhoto has the file already and wrote nothing; `waiting`: it is in the import folder of the device
+            let answer = try? MatClient.decoder.decode(BackupFileAnswer.self, from: data)
+            let duplicate = answer?.isThereAlready ?? UploadBody.isDuplicate(http)
+            if !duplicate {
+                state.device?.counts.waiting += 1
+                state.device?.counts.backedUp += 1
+            }
+
             state.ledger.markUnit(ticket.unit, duplicate: duplicate, bytes: ticket.bytes ?? 0)
             if ticket.all.allSatisfy(state.ledger.isDone(unit:)) {
                 state.ledger.markAsset(ticket.asset)
@@ -677,6 +846,7 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
 
             state.failures[ticket.asset] = nil
             state.lastError = nil
+            state.registeredAgain = false
             unitsDone += 1
             record(state) {
                 if duplicate { $0.duplicates += 1 } else { $0.uploaded += 1; $0.bytes += ticket.bytes ?? 0 }
@@ -684,12 +854,16 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
             fillMatPhoto(state)
         case 401:
             block(connection: state.connection.id, String(localized: "MatPhoto no longer accepts this device. Please connect it again."))
-        case 403, 404:
-            state.blocked = http.statusCode == 403
-                ? String(localized: "Your account may not add photos to this library.")
-                : String(localized: "The library is gone or you may no longer see it.")
-            record(state) { $0.errors.append(state.blocked ?? "") }
-            publish()
+        case 403, 404, 409:
+            // the device was removed in MatPhoto (Konto › Geräte) or its library changed: registered again once, then it stops with what MatPhoto says
+            if state.registered != nil && !state.registeredAgain {
+                state.registeredAgain = true
+                state.device = nil
+                state.registered = nil
+                fillMatPhoto(state)
+            } else {
+                deviceError(state, MatAPIError.from(status: http.statusCode, data: data))
+            }
         case 400, 413, 415:
             // this file cannot go (a kind MatPhoto does not take, too large): the photo is left out, the others go on
             let message = MatAPIError.from(status: http.statusCode, data: data).message
@@ -805,7 +979,7 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
                         throw ExportError(underlying: error)
                     }
 
-                    let result = try await nas.put(file, folder: nas.path(unit.album), name: unit.name) { fraction in
+                    let result = try await nas.put(file, folder: nas.path(unit.folder), name: unit.name) { fraction in
                         self.queue.async {
                             self.states[id]?.progress = fraction
                             self.updateContinued()
@@ -932,7 +1106,7 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
     /// A run of the app ends once there is nothing left to do while it is open.
     private func checkSettled() {
         guard let run, run.trigger == .app || run.trigger == .manual else { return }
-        let busy = states.values.contains { !$0.preparing.isEmpty || !$0.inFlight.isEmpty || $0.nasTask != nil || ($0.pending > 0 && $0.blocked == nil && $0.retryAt == nil) }
+        let busy = states.values.contains { !$0.preparing.isEmpty || !$0.inFlight.isEmpty || $0.nasTask != nil || $0.registering || $0.checkingKnown || ($0.pending > 0 && $0.blocked == nil && $0.retryAt == nil) }
         if !busy {
             end(note: nil)
         }
@@ -940,7 +1114,7 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
 
     /// Calls `done` once nothing is read or sent to the NAS any more (or the deadline is reached); with `waitForUploads` also once nothing is pending.
     private func whenSettled(waitForUploads: Bool = false, _ done: @escaping () -> Void) {
-        let working = states.values.contains { !$0.preparing.isEmpty || $0.nasTask != nil }
+        let working = states.values.contains { !$0.preparing.isEmpty || $0.nasTask != nil || $0.registering || $0.checkingKnown }
         let waiting = waitForUploads && states.values.contains { ($0.pending > 0 || $0.queued > 0) && $0.blocked == nil }
         let timeLeft = deadline.map { $0 > Date() } ?? true
         if (working || waiting) && timeLeft && !stopping {
@@ -1021,7 +1195,7 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
             targets[id] = TargetStatus(pending: state.pending, running: state.preparing.count + state.queued + (state.nasTask == nil ? 0 : 1),
                                        current: state.current, progress: state.progress, blocked: state.blocked, lastError: state.lastError,
                                        uploaded: numbers.uploaded, duplicates: numbers.duplicates, bytes: numbers.bytes, lastSuccess: numbers.lastSuccess,
-                                       done: state.ledger.doneAssets, skipped: Array(state.ledger.skipped.values).sorted())
+                                       done: state.ledger.doneAssets, skipped: Array(state.ledger.skipped.values).sorted(), device: state.device)
         }
 
         let run = run
@@ -1044,12 +1218,65 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         var predicates = [target.includeVideos
             ? NSPredicate(format: "mediaType == %@ OR mediaType == %@", image, video)
             : NSPredicate(format: "mediaType == %@", image)]
+        if !target.includeScreenshots {
+            predicates.append(NSPredicate(format: "(mediaSubtypes & %d) == 0", Int(PHAssetMediaSubtype.photoScreenshot.rawValue)))
+        }
+
         if let since = target.since {
             predicates.append(NSPredicate(format: "creationDate >= %@", since as NSDate))
         }
 
         options.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: predicates)
         return options
+    }
+
+    /// Every photo of a target, newest first: all of the iPhone, or those of the albums chosen (a photo in two of them once).
+    static func forEachAsset(of target: BackupTarget, _ body: (PHAsset) -> Void) {
+        let options = fetchOptions(target)
+        guard !target.albums.isEmpty else {
+            let result = PHAsset.fetchAssets(with: options)
+            for index in 0..<result.count {
+                body(result.object(at: index))
+            }
+
+            return
+        }
+
+        var seen: Set<String> = []
+        var assets: [PHAsset] = []
+        PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: target.albums, options: nil).enumerateObjects { collection, _, _ in
+            PHAsset.fetchAssets(in: collection, options: options).enumerateObjects { asset, _, _ in
+                if seen.insert(asset.localIdentifier).inserted {
+                    assets.append(asset)
+                }
+            }
+        }
+
+        assets.sort { ($0.creationDate ?? .distantPast) > ($1.creationDate ?? .distantPast) }
+        assets.forEach(body)
+    }
+
+    /// The files of a photo as MatPhoto's backup names them (`photo`, `pairedVideo`, `video`), without reading its resources (as `resources(of:)` picks them).
+    static func resourceKinds(of asset: PHAsset) -> [String] {
+        switch asset.mediaType {
+        case .image:
+            return asset.mediaSubtypes.contains(.photoLive) ? ["photo", "pairedVideo"] : ["photo"]
+        case .video:
+            return ["video"]
+        default:
+            return []
+        }
+    }
+
+    static func resourceKind(of resource: PHAssetResource) -> String {
+        switch resource.type {
+        case .video, .fullSizeVideo:
+            return "video"
+        case .pairedVideo, .fullSizePairedVideo:
+            return "pairedVideo"
+        default:
+            return "photo"
+        }
     }
 
     /// The originals of a photo: the picture (and the video of a Live Photo) or the video – never the edits of the Photos app.
@@ -1106,6 +1333,15 @@ enum PhotoExport {
         let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.int64Value ?? 0
         return size
     }
+}
+
+extension ISO8601DateFormatter {
+    /// `2026-12-07T22:45:10+01:00`: the time in the zone of the iPhone with its offset (MatPhoto keeps the wall clock of the camera).
+    static let withZone: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.timeZone = .current
+        return formatter
+    }()
 }
 
 /// A value changed from the callbacks of PhotoKit (they come one after the other).

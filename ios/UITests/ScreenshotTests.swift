@@ -123,8 +123,14 @@ final class ScreenshotTests: XCTestCase {
             sleep(1)
         }
 
-        // the import of the albums
+        // "+" of the albums: new album, new list, import
+        let add = app.buttons["add"]
         let importButton = app.buttons["import"]
+        if add.waitForExistence(timeout: 3) {
+            add.tap()
+            sleep(1)
+            shot(app, "07b-add-menu")
+        }
         if importButton.waitForExistence(timeout: 3) {
             importButton.tap()
             sleep(3)
@@ -158,6 +164,18 @@ final class ScreenshotTests: XCTestCase {
         tabs.element(boundBy: 3).tap()
         sleep(3)
         shot(app, "13-backup")
+        // what waits in the import folder of this iPhone in MatPhoto: its import with the review (left in its review)
+        let sortWaiting = app.buttons["sortWaiting"]
+        if sortWaiting.waitForExistence(timeout: 5) && sortWaiting.isEnabled {
+            sortWaiting.tap()
+            if app.textFields["importGroupName"].firstMatch.waitForExistence(timeout: 90) || app.buttons["importNow"].exists {
+                sleep(2)
+                shot(app, "13b-sort-review")
+            }
+            app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "Schließen", "Close")).firstMatch.tap()
+            sleep(2)
+        }
+
         let history = app.buttons["history"]
         if history.waitForExistence(timeout: 3) {
             history.tap()
@@ -172,6 +190,18 @@ final class ScreenshotTests: XCTestCase {
             target.tap()
             sleep(2)
             shot(app, "15-target")
+            // what is backed up: the albums of the iPhone
+            let choose = app.buttons["chooseAlbums"]
+            if choose.waitForExistence(timeout: 3) {
+                app.swipeUp()
+                sleep(1)
+                shot(app, "15b-target-what")
+                choose.tap()
+                sleep(2)
+                shot(app, "15c-albums-of-iphone")
+                app.navigationBars.buttons.firstMatch.tap()
+                sleep(1)
+            }
             tabs.element(boundBy: 3).tap()
             sleep(1)
         }

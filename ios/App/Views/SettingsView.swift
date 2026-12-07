@@ -6,6 +6,7 @@ struct SettingsView: View {
     @State private var addingMatPhoto = false
     @State private var addingNAS = false
     @State private var cacheSize: Int64?
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         NavigationStack {
@@ -58,6 +59,19 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Button {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            openURL(url)
+                        }
+                    } label: {
+                        LabeledContent("Language", value: Self.language)
+                    }
+                    .accessibilityIdentifier("language")
+                } footer: {
+                    Text("MatPhoto speaks German and English (for every other language of the iPhone). Change it in the settings of iOS.")
+                }
+
+                Section {
                     LabeledContent("Version", value: Self.version)
                 }
             }
@@ -72,6 +86,13 @@ struct SettingsView: View {
                 NASSetupView(connection: nil) { addingNAS = false }
             }
         }
+    }
+
+    /// The language the app speaks now ("Deutsch", "English"), in that language.
+    static var language: String {
+        let code = Bundle.main.preferredLocalizations.first ?? "en"
+        let locale = Locale(identifier: code)
+        return locale.localizedString(forLanguageCode: code)?.capitalized(with: locale) ?? code
     }
 
     static var version: String {

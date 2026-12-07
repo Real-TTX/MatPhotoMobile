@@ -372,3 +372,27 @@
 "Import this album" = "Dieses Album importieren";
 "Start import" = "Importieren";
 "1 file" = "1 Datei";
+
+"Add" = "Hinzufügen";
+"Language" = "Sprache";
+"MatPhoto speaks German and English (for every other language of the iPhone). Change it in the settings of iOS." = "MatPhoto spricht Deutsch und Englisch (für jede andere Sprache des iPhones). Ändern kannst du sie in den Einstellungen von iOS.";
+
+"This MatPhoto cannot take the backup of devices yet. Update it." = "Dieses MatPhoto kann die Sicherung von Geräten noch nicht annehmen. Aktualisiere es.";
+"Waiting in MatPhoto" = "Wartet in MatPhoto";
+"The photos wait in the import folder of the library until you sort them into albums – here or on the page Import of MatPhoto. MatPhoto suggests albums by time and place, which you check first." = "Die Fotos warten im Import-Ordner der Bibliothek, bis du sie in Alben einsortierst – hier oder auf der Seite Import von MatPhoto. MatPhoto schlägt Alben nach Zeit und Ort vor, die du vorher prüfst.";
+"Sort into albums by itself" = "Automatisch einsortieren";
+"The photos wait in the import folder of the library until they are sorted into albums: by you with the review of the import, or by MatPhoto itself with its suggestions once the iPhone has not backed up for half an hour." = "Die Fotos warten im Import-Ordner der Bibliothek, bis sie in Alben einsortiert werden: von dir mit der Prüfung des Imports oder von MatPhoto selbst mit seinen Vorschlägen, sobald das iPhone eine halbe Stunde nichts mehr gesichert hat.";
+"One folder per month, with the names the camera gave them. MatPhoto or ThixPhoto can open the folder as a library later and sort it with its import." = "Ein Ordner pro Monat, mit den Namen, die die Kamera vergeben hat. MatPhoto oder ThixPhoto können den Ordner später als Bibliothek öffnen und mit ihrem Import einsortieren.";
+"%lld albums" = "%lld Alben";
+"Screenshots too" = "Auch Bildschirmfotos";
+"This iPhone backs up into one library of a MatPhoto; another one is chosen in its target." = "Dieses iPhone sichert in eine Bibliothek pro MatPhoto; eine andere wählst du in seinem Ziel.";
+"This iPhone" = "Dieses iPhone";
+"MatPhoto shows this iPhone under this name, and its photos wait in the folder “%@” until they are sorted into albums." = "MatPhoto zeigt dieses iPhone unter diesem Namen, und seine Fotos warten im Ordner „%@“, bis sie in Alben einsortiert werden.";
+"All photos and videos" = "Alle Fotos und Videos";
+"Or choose albums of Photos: only their photos are backed up, a photo in two of them once." = "Oder wähle Alben aus Fotos: Nur ihre Fotos werden gesichert, ein Foto in zwei Alben einmal.";
+"My albums" = "Meine Alben";
+"Media types" = "Medienarten";
+"Albums of this iPhone" = "Alben dieses iPhones";
+"%lld new" = "%lld neu";
+"Waiting for you" = "Wartet auf dich";
+"What your devices backed up and what you uploaded in the web waits in the import folder of its library until it is sorted into albums." = "Was deine Geräte gesichert und was du im Web hochgeladen hast, wartet im Import-Ordner seiner Bibliothek, bis es in Alben einsortiert wird.";

@@ -218,6 +218,46 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
+    /// The scrubber of the timeline: dragged, it shows the month beside the handle and the years along the right edge (a moment after it is let go
+    /// too); light and dark. The handle stays 8 s here (`-ScrubberLinger`): XCUITest takes longer than a finger to find it.
+    func test3Scrubber() throws {
+        try XCTSkipIf((environment["MATPHOTO_SERVER"] ?? "").isEmpty || (environment["MATPHOTO_TOKEN"] ?? "").isEmpty, "no MatPhoto to walk through")
+        for (name, appearance) in [("02b-scrubber", "light"), ("02c-scrubber-dark", "dark")] {
+            // launched as `launch(signedIn: true)` does, with the appearance and the time the handle stays
+            let app = XCUIApplication()
+            app.launchArguments += ["-AppleLanguages", "(\(environment["SCREENSHOT_LANGUAGE"] ?? "de"))", "-AppleLocale", environment["SCREENSHOT_LOCALE"] ?? "de_DE",
+                                    "-ScrubberLinger", "8"]
+            for (name, value) in environment where name.hasPrefix("MATPHOTO_") {
+                app.launchEnvironment[name] = value
+            }
+            app.launchEnvironment["MATPHOTO_APPEARANCE"] = appearance
+            app.launch()
+
+            let tile = app.descendants(matching: .any).matching(identifier: "tile").firstMatch
+            expect(tile, in: app, name, timeout: 60)
+            sleep(3) // the thumbnails
+            scrub(app, name)
+            app.terminate()
+        }
+    }
+
+    /// Scrolls the grid a little (the handle shows), drags the handle down by a third of the screen and keeps the screen right after.
+    private func scrub(_ app: XCUIApplication, _ name: String) {
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6))
+        // held at the end: no gliding on
+        middle.press(forDuration: 0.1, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -160)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        let handle = app.descendants(matching: .any).matching(identifier: "scrubber").firstMatch
+        expect(handle, in: app, name, timeout: 3)
+        // VoiceOver: "Timeline", the month as its value
+        XCTAssertTrue(["Zeitleiste", "Timeline"].contains(handle.label), "the scrubber is called \(handle.label)")
+        let before = handle.value as? String
+        XCTAssertFalse((before ?? "").isEmpty, "the scrubber names no month")
+        let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: app.frame.height / 3)))
+        shot(app, name)
+        XCTAssertNotEqual(handle.value as? String, before, "the drag went to no other month")
+    }
+
     /// Waits for the element; when it does not come, keeps what the screen showed and its tree of elements (`<name>-failed.png/.txt`).
     private func expect(_ element: XCUIElement, in app: XCUIApplication, _ name: String, timeout: TimeInterval = 10) {
         guard !element.waitForExistence(timeout: timeout) else { return }

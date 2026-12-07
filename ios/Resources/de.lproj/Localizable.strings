@@ -396,3 +396,10 @@
 "%lld new" = "%lld neu";
 "Waiting for you" = "Wartet auf dich";
 "What your devices backed up and what you uploaded in the web waits in the import folder of its library until it is sorted into albums." = "Was deine Geräte gesichert und was du im Web hochgeladen hast, wartet im Import-Ordner seiner Bibliothek, bis es in Alben einsortiert wird.";
+
+/* Zeitleiste: der Scrubber am rechten Rand */
+"Timeline" = "Zeitleiste";
+"Swipe up or down to go to a newer or older month." = "Wische nach oben oder unten, um zu einem neueren oder älteren Monat zu springen.";
+"Newer year" = "Neueres Jahr";
+"Older year" = "Älteres Jahr";
+"No date" = "Ohne Datum";

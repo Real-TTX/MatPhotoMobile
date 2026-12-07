@@ -10,10 +10,9 @@ final class ScreenshotTests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launch(signedIn: Bool, arguments: [String] = [], environment extra: [String: String] = [:]) -> XCUIApplication {
+    private func launch(signedIn: Bool) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(\(environment["SCREENSHOT_LANGUAGE"] ?? "de"))", "-AppleLocale", environment["SCREENSHOT_LOCALE"] ?? "de_DE"]
-        app.launchArguments += arguments
         if signedIn {
             for (name, value) in environment where name.hasPrefix("MATPHOTO_") {
                 app.launchEnvironment[name] = value
@@ -22,7 +21,6 @@ final class ScreenshotTests: XCTestCase {
             app.launchEnvironment["MATPHOTO_RESET"] = "1"
         }
 
-        app.launchEnvironment.merge(extra) { _, new in new }
         app.launch()
         return app
     }
@@ -195,7 +193,16 @@ final class ScreenshotTests: XCTestCase {
     func test3Scrubber() throws {
         try XCTSkipIf((environment["MATPHOTO_SERVER"] ?? "").isEmpty || (environment["MATPHOTO_TOKEN"] ?? "").isEmpty, "no MatPhoto to walk through")
         for (name, appearance) in [("02b-scrubber", "light"), ("02c-scrubber-dark", "dark")] {
-            let app = launch(signedIn: true, arguments: ["-ScrubberLinger", "8"], environment: ["MATPHOTO_APPEARANCE": appearance])
+            // launched as `launch(signedIn: true)` does, with the appearance and the time the handle stays
+            let app = XCUIApplication()
+            app.launchArguments += ["-AppleLanguages", "(\(environment["SCREENSHOT_LANGUAGE"] ?? "de"))", "-AppleLocale", environment["SCREENSHOT_LOCALE"] ?? "de_DE",
+                                    "-ScrubberLinger", "8"]
+            for (name, value) in environment where name.hasPrefix("MATPHOTO_") {
+                app.launchEnvironment[name] = value
+            }
+            app.launchEnvironment["MATPHOTO_APPEARANCE"] = appearance
+            app.launch()
+
             let tile = app.descendants(matching: .any).matching(identifier: "tile").firstMatch
             expect(tile, in: app, name, timeout: 60)
             sleep(3) // the thumbnails

@@ -265,6 +265,13 @@ final class ConnectionAndBackupTests: XCTestCase {
         let body = target.deviceBody(albumNames: ["Urlaub"])
         XCTAssertEqual(body.library, "1")
         XCTAssertEqual(body.selection.albums, ["Urlaub"])
+        let all = String(decoding: try JSONEncoder().encode(BackupTarget(connectionID: "c", library: "1").deviceBody(albumNames: [])), as: UTF8.self)
+        XCTAssertTrue(all.contains(#""albums":null"#), "every photo is albums: null")
+
+        let waiting = try JSONDecoder().decode([ImportWaiting].self, from: Data(#"[{"library":"1","libraryName":"Familie","path":"Imports/Backup Anna iPhone","name":"Backup Anna iPhone","kind":"device","device":"7","deviceName":"iPhone","count":128,"bytes":5,"owned":true}]"#.utf8))
+        XCTAssertEqual(waiting.first?.folder, "Imports/Backup Anna iPhone")
+        XCTAssertEqual(waiting.first?.device, "7")
+        XCTAssertEqual(waiting.first?.count, 128)
         XCTAssertFalse(body.selection.screenshots)
         XCTAssertEqual(body.selection.since, "1970-01-01T00:00:00Z")
     }

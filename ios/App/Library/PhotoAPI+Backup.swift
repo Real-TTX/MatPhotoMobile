@@ -48,11 +48,28 @@ struct BackupDevice: Decodable, Equatable, Sendable {
 /// What the device backs up, as MatPhoto keeps it to show it (the albums by their names).
 struct BackupDeviceBody: Encodable, Equatable, Sendable {
     struct Selection: Encodable, Equatable, Sendable {
+        /// Empty = every photo (sent as `null`).
         var albums: [String]
         var videos: Bool
         var screenshots: Bool
         var since: String?
         var wifiOnly: Bool
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            if albums.isEmpty {
+                try container.encodeNil(forKey: .albums)
+            } else {
+                try container.encode(albums, forKey: .albums)
+            }
+
+            try container.encode(videos, forKey: .videos)
+            try container.encode(screenshots, forKey: .screenshots)
+            try container.encode(since, forKey: .since)
+            try container.encode(wifiOnly, forKey: .wifiOnly)
+        }
+
+        private enum CodingKeys: String, CodingKey { case albums, videos, screenshots, since, wifiOnly }
     }
 
     var name: String
@@ -111,9 +128,11 @@ struct BackupFileAnswer: Decodable, Sendable {
     var isThereAlready: Bool { state == "there" }
 }
 
-/// What waits in an import folder of the person (`GET import/waiting`): the backup of a device or the uploads of a day in the web.
+/// What waits in an import folder of the person (`GET import/waiting`): the backup of a device (`device`), the uploads of a day in the web (`web`), or –
+/// for an administrator – a folder nobody owns (`other`). Its import is `POST import { storage: library, path }`.
 struct ImportWaiting: Decodable, Identifiable, Hashable, Sendable {
     let library: String
+    let libraryName: String?
     let folder: String
     let name: String
     let kind: String
@@ -125,14 +144,15 @@ struct ImportWaiting: Decodable, Identifiable, Hashable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         library = try container.decodeLoose(.library) ?? ""
-        folder = try container.decodeIfPresent(String.self, forKey: .folder) ?? ""
+        libraryName = try container.decodeIfPresent(String.self, forKey: .libraryName)
+        folder = try container.decodeIfPresent(String.self, forKey: .path) ?? ""
         name = try container.decodeIfPresent(String.self, forKey: .name) ?? folder
         kind = try container.decodeIfPresent(String.self, forKey: .kind) ?? "web"
         device = try container.decodeLoose(.device)
         count = try container.decodeIfPresent(Int.self, forKey: .count) ?? 0
     }
 
-    private enum CodingKeys: String, CodingKey { case library, folder, name, kind, device, count }
+    private enum CodingKeys: String, CodingKey { case library, libraryName, path, name, kind, device, count }
 }
 
 extension KeyedDecodingContainer {

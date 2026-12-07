@@ -150,7 +150,18 @@ struct ImportStartView: View {
                     startWaiting(folder)
                 } label: {
                     HStack {
-                        Label(folder.name, systemImage: folder.kind == "device" ? "iphone" : "square.and.arrow.up")
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(folder.name)
+                                if let library = folder.libraryName {
+                                    Text(library)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        } icon: {
+                            Image(systemName: folder.kind == "device" ? "iphone" : folder.kind == "web" ? "square.and.arrow.up" : "folder")
+                        }
                         Spacer()
                         Text("\(folder.count) new")
                             .foregroundStyle(.secondary)

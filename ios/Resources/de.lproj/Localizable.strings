@@ -372,3 +372,10 @@
 "Import this album" = "Dieses Album importieren";
 "Start import" = "Importieren";
 "1 file" = "1 Datei";
+
+/* Zeitleiste: der Scrubber am rechten Rand */
+"Timeline" = "Zeitleiste";
+"Swipe up or down to go to a newer or older month." = "Wische nach oben oder unten, um zu einem neueren oder älteren Monat zu springen.";
+"Newer year" = "Neueres Jahr";
+"Older year" = "Älteres Jahr";
+"No date" = "Ohne Datum";

@@ -13,6 +13,7 @@ struct MatPhotoApp: App {
             RootView()
                 .environment(model)
                 .tint(MatTheme.orchid)
+                .preferredColorScheme(Self.appearance)
         }
         .onChange(of: phase) { _, phase in
             switch phase {
@@ -32,6 +33,19 @@ struct MatPhotoApp: App {
                 break
             }
         }
+    }
+
+    /// Screenshots (DEBUG): `MATPHOTO_APPEARANCE=dark` (or `light`) shows the app so, whatever the simulator is set to.
+    private static var appearance: ColorScheme? {
+        #if DEBUG
+        switch ProcessInfo.processInfo.environment["MATPHOTO_APPEARANCE"] {
+        case "dark": return .dark
+        case "light": return .light
+        default: return nil
+        }
+        #else
+        return nil
+        #endif
     }
 }
 

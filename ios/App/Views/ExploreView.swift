@@ -460,7 +460,8 @@ struct PeopleView: View {
     var body: some View {
         let shown = shown
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 180), spacing: 12, alignment: .top)], alignment: .leading, spacing: 18) {
+            // MatPhoto: columns of at least 96 points on a phone (`.md-people`)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 12, alignment: .top)], spacing: 20) {
                 ForEach(shown) { person in
                     NavigationLink {
                         PersonView(person: person, library: library, api: api)
@@ -503,27 +504,31 @@ struct PeopleView: View {
     }
 }
 
-/// A person as a card of a grid, like a card of a place: the face square with round corners, the name ("who is this?" in grey) and the number of photos.
+/// A person in the grid of the people, as MatPhoto's page People shows one (`.md-person`): the face in a circle of up to 112 points, the name
+/// centred under it – "who is this?" grey and in italics – and the number of photos.
 struct PersonCard: View {
     let person: Person
     let api: PhotoAPI
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(spacing: 4) {
             Color.clear
                 .aspectRatio(1, contentMode: .fit)
+                .frame(maxWidth: 112)
                 .overlay {
                     if let faceId = person.coverFaceId {
                         AuthImage(request: api.facePicture(faceId), key: "face/\(faceId)", maxPixel: 192)
                     } else {
-                        Rectangle()
+                        Circle()
                             .fill(Color(.secondarySystemFill))
                             .overlay { Image(systemName: "person.fill").font(.largeTitle).foregroundStyle(.secondary) }
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .clipShape(Circle())
+                .padding(.bottom, 2)
             Text(person.title)
-                .font(.subheadline.weight(.medium))
+                .font(.subheadline.weight(person.name == nil ? .medium : .semibold))
+                .italic(person.name == nil)
                 .foregroundStyle(person.name == nil ? .secondary : .primary)
                 .lineLimit(1)
             Text("\(person.photoCount) photos")
@@ -531,6 +536,7 @@ struct PersonCard: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
+        .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
     }
 }

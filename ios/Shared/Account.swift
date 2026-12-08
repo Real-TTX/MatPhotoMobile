@@ -208,20 +208,23 @@ enum Connections {
 
     /// Tests and screenshots start connected: `MATPHOTO_SERVER` + `MATPHOTO_TOKEN` (a MatPhoto), `MATPHOTO_NAS_HOST` + `_SHARE` + `_USER` + `_PASSWORD`
     /// (+ `_FOLDER`) a NAS. With `MATPHOTO_KEEP=1` (`build.sh run`) they are saved, so the app stays connected when started from the home screen.
+    /// `MATPHOTO_CONNECTION_ID` adds the MatPhoto as a connection of its own beside the test MatPhoto (a real one, its token from a device sign-in the
+    /// person allowed) and shows it.
     private static func withTestConnections(_ stored: [Connection]) -> [Connection] {
         let environment = ProcessInfo.processInfo.environment
         let keep = environment["MATPHOTO_KEEP"] == "1"
         var list = stored
         if let text = environment["MATPHOTO_SERVER"], !text.isEmpty, let server = MatServer.normalize(text), let token = environment["MATPHOTO_TOKEN"], !token.isEmpty {
-            let connection = Connection(id: testMatPhotoID, kind: .matphoto, name: suggestedName(for: server), server: server.absoluteString,
+            let id = environment["MATPHOTO_CONNECTION_ID"].flatMap { $0.isEmpty ? nil : $0 } ?? testMatPhotoID
+            let connection = Connection(id: id, kind: .matphoto, name: suggestedName(for: server), server: server.absoluteString,
                                         accountName: environment["MATPHOTO_ACCOUNT"] ?? "admin@example.com")
-            list.removeAll { $0.id == testMatPhotoID }
+            list.removeAll { $0.id == id }
             list.insert(connection, at: 0)
-            testSecrets[tokenKey(testMatPhotoID)] = token
+            testSecrets[tokenKey(id)] = token
             if keep {
-                setToken(token, for: testMatPhotoID)
+                setToken(token, for: id)
                 save(list)
-                if currentID == nil { currentID = testMatPhotoID }
+                if currentID == nil || id != testMatPhotoID { currentID = id }
             }
         }
 

@@ -159,6 +159,16 @@ final class ScreenshotTests: XCTestCase {
         card.tap()
         sleep(3)
         shot(app, "12-place")
+        // the heading of the places opens all of them in a grid
+        app.navigationBars.buttons.firstMatch.tap()
+        let allPlaces = app.descendants(matching: .any).matching(identifier: "exploreAll.places").firstMatch
+        if allPlaces.waitForExistence(timeout: 5) {
+            allPlaces.tap()
+            sleep(3)
+            shot(app, "12b-places-all")
+            app.navigationBars.buttons.firstMatch.tap()
+            sleep(1)
+        }
 
         // the backup: targets, history
         tabs.element(boundBy: 3).tap()

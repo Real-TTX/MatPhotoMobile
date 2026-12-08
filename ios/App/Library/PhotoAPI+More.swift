@@ -200,8 +200,9 @@ struct ImportDecision: Encodable, Sendable {
 extension PhotoAPI {
     // MARK: explore
 
-    func explore() async throws -> ExploreModel {
-        try await client.get("explore")
+    /// Explore; `all`: every place, country and camera, not only the 48 or 24 with the most photos (a MatPhoto of before 8.12.2026 ignores it).
+    func explore(all: Bool = false) async throws -> ExploreModel {
+        try await client.get("explore", query: all ? [URLQueryItem(name: "all", value: "true")] : [])
     }
 
     func exploreMedia(_ scope: String) async throws -> [MediaRef] {

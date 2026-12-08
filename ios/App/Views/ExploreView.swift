@@ -32,11 +32,13 @@ struct ExploreView: View {
                             PeopleRow(people: explore.people, library: library, api: api)
                         }
 
-                        CardRow(title: String(localized: "Places"), cards: explore.places, library: library, api: api)
-                        CardRow(title: String(localized: "Countries"), cards: explore.countries, library: library, api: api)
-                        CardRow(title: String(localized: "Types"), cards: explore.types, library: library, api: api)
-                        CardRow(title: String(localized: "Cameras"), cards: explore.cameras, library: library, api: api)
-                        CardRow(title: String(localized: "Years"), cards: explore.years, library: library, api: api)
+                        // MatPhoto's order; the countries only when there are two or more (as the web)
+                        ForEach(ExploreSection.allCases) { section in
+                            let cards = section.cards(of: explore)
+                            if section != .countries || cards.count > 1 {
+                                CardRow(section: section, cards: cards, library: library, api: api)
+                            }
+                        }
                     } else if tooOld {
                         ContentUnavailableView("Explore needs a newer MatPhoto", systemImage: "arrow.up.circle",
                                                description: Text("Update your MatPhoto: then the places, people and types of your photos show here too."))
@@ -124,7 +126,7 @@ struct FavoritesCard: View {
     }
 }
 
-/// The people as round faces in a row; "All" opens all of them.
+/// The people as round faces in a row; the heading opens all of them.
 struct PeopleRow: View {
     let people: [Person]
     let library: PhotoLibrary
@@ -132,16 +134,10 @@ struct PeopleRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("People")
-                    .font(.title3.weight(.semibold))
-                Spacer()
-                NavigationLink("All") {
-                    PeopleView(library: library, api: api)
-                }
-                .accessibilityIdentifier("allPeople")
+            ExploreHeading(title: String(localized: "People")) {
+                PeopleView(library: library, api: api)
             }
-            .padding(.horizontal)
+            .accessibilityIdentifier("allPeople")
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 14) {
@@ -168,9 +164,65 @@ struct PeopleRow: View {
     }
 }
 
-/// A row of cards (places, types …) that scrolls sideways.
-struct CardRow: View {
+/// A part of Explore with cards, in MatPhoto's order: places, countries, types, years, cameras.
+enum ExploreSection: String, CaseIterable, Identifiable {
+    case places, countries, types, years, cameras
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .places: String(localized: "Places")
+        case .countries: String(localized: "Countries")
+        case .types: String(localized: "Types")
+        case .years: String(localized: "Years")
+        case .cameras: String(localized: "Cameras")
+        }
+    }
+
+    func cards(of explore: ExploreModel) -> [ExploreCard] {
+        switch self {
+        case .places: explore.places
+        case .countries: explore.countries
+        case .types: explore.types
+        case .years: explore.years
+        case .cameras: explore.cameras
+        }
+    }
+
+    /// MatPhoto sends only the places, countries and cameras with the most photos; `explore?all=true` sends every one.
+    var isShortened: Bool { self != .types && self != .years }
+}
+
+/// The heading of a part of Explore: its title with a chevron, the whole line a link to all of it (as in Photos of iOS).
+struct ExploreHeading<Destination: View>: View {
     let title: String
+    @ViewBuilder let destination: () -> Destination
+
+    var body: some View {
+        NavigationLink {
+            destination()
+        } label: {
+            HStack(spacing: 5) {
+                Text(title)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Image(systemName: "chevron.right")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(MatTheme.orchid)
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal)
+        .accessibilityHint(Text("Shows all of them"))
+    }
+}
+
+/// A row of cards (places, types …) that scrolls sideways; its heading opens all of them.
+struct CardRow: View {
+    let section: ExploreSection
     let cards: [ExploreCard]
     let library: PhotoLibrary
     let api: PhotoAPI
@@ -178,9 +230,10 @@ struct CardRow: View {
     var body: some View {
         if !cards.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                Text(title)
-                    .font(.title3.weight(.semibold))
-                    .padding(.horizontal)
+                ExploreHeading(title: section.title) {
+                    ExploreAllView(section: section, cards: cards, library: library, api: api)
+                }
+                .accessibilityIdentifier("exploreAll.\(section.rawValue)")
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 12) {
@@ -201,15 +254,83 @@ struct CardRow: View {
     }
 }
 
+/// Every card of a part of Explore in a grid – all places, all cameras … –, with a search when there are many.
+struct ExploreAllView: View {
+    let section: ExploreSection
+    let library: PhotoLibrary
+    let api: PhotoAPI
+    @State private var cards: [ExploreCard]
+    @State private var search = ""
+
+    init(section: ExploreSection, cards: [ExploreCard], library: PhotoLibrary, api: PhotoAPI) {
+        self.section = section
+        self.library = library
+        self.api = api
+        _cards = State(initialValue: cards)
+    }
+
+    private var shown: [ExploreCard] {
+        let words = search.trimmingCharacters(in: .whitespaces)
+        guard !words.isEmpty else { return cards }
+        return cards.filter { $0.title.localizedStandardContains(words) || ($0.subtitle?.localizedStandardContains(words) ?? false) }
+    }
+
+    var body: some View {
+        let shown = shown
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 180), spacing: 12, alignment: .top)], alignment: .leading, spacing: 18) {
+                ForEach(shown) { card in
+                    NavigationLink {
+                        ScopeView(card: card, library: library, api: api)
+                    } label: {
+                        ExploreCardView(card: card, library: library, api: api, width: nil)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("exploreCard")
+                }
+            }
+            .padding()
+
+            if shown.isEmpty && !search.isEmpty {
+                ContentUnavailableView.search(text: search)
+            }
+        }
+        .navigationTitle(section.title)
+        .modifier(SearchWhenMany(many: cards.count > 12, text: $search))
+        .task {
+            // the row has only those with the most photos; a MatPhoto of before 8.12.2026 ignores all=true and answers them again
+            guard section.isShortened, let all = try? await api.explore(all: true) else { return }
+            cards = section.cards(of: all)
+        }
+    }
+}
+
+/// A search field only where there is enough to search.
+private struct SearchWhenMany: ViewModifier {
+    let many: Bool
+    @Binding var text: String
+
+    func body(content: Content) -> some View {
+        if many {
+            content.searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search"))
+        } else {
+            content
+        }
+    }
+}
+
 struct ExploreCardView: View {
     let card: ExploreCard
     let library: PhotoLibrary
     let api: PhotoAPI
+    /// The width of the card in a row; nil in a grid, as wide as its column.
+    var width: CGFloat? = 140
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Color.clear
-                .frame(width: 140, height: 140)
+                .aspectRatio(1, contentMode: .fit)
+                .frame(width: width)
                 .overlay {
                     if let cover = card.cover.flatMap({ library.items([$0]).first }) {
                         RemoteImage(item: cover, kind: .thumb, api: api)
@@ -236,7 +357,7 @@ struct ExploreCardView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
-        .frame(width: 140)
+        .frame(width: width, alignment: .leading)
     }
 
     /// The icons of MatPhoto's sprite as SF Symbols.

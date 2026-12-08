@@ -441,36 +441,41 @@ struct PhotosOf: View {
     }
 }
 
-/// Every person MatPhoto found: named first, then the ones without a name ("who is this?").
+/// Every person MatPhoto found, named first, then the ones without a name ("who is this?") – a grid of cards like all places, with a search when
+/// there are many.
 struct PeopleView: View {
     let library: PhotoLibrary
     let api: PhotoAPI
     @State private var people: [Person] = []
     @State private var loaded = false
     @State private var failure: String?
+    @State private var search = ""
+
+    private var shown: [Person] {
+        let words = search.trimmingCharacters(in: .whitespaces)
+        guard !words.isEmpty else { return people }
+        return people.filter { $0.title.localizedStandardContains(words) }
+    }
 
     var body: some View {
+        let shown = shown
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 16)], spacing: 18) {
-                ForEach(people) { person in
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 180), spacing: 12, alignment: .top)], alignment: .leading, spacing: 18) {
+                ForEach(shown) { person in
                     NavigationLink {
                         PersonView(person: person, library: library, api: api)
                     } label: {
-                        VStack(spacing: 6) {
-                            FaceImage(faceId: person.coverFaceId, api: api, size: 88)
-                            Text(person.title)
-                                .font(.subheadline)
-                                .foregroundStyle(person.name == nil ? .secondary : .primary)
-                                .lineLimit(1)
-                            Text("\(person.photoCount) photos")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
+                        PersonCard(person: person, api: api)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("personCard")
                 }
             }
             .padding()
+
+            if shown.isEmpty && !search.isEmpty {
+                ContentUnavailableView.search(text: search)
+            }
         }
         .overlay {
             if loaded && people.isEmpty {
@@ -481,6 +486,7 @@ struct PeopleView: View {
             }
         }
         .navigationTitle("People")
+        .modifier(SearchWhenMany(many: people.count > 12, text: $search))
         .task { await load() }
         .refreshable { await load() }
     }
@@ -494,6 +500,38 @@ struct PeopleView: View {
         }
 
         loaded = true
+    }
+}
+
+/// A person as a card of a grid, like a card of a place: the face square with round corners, the name ("who is this?" in grey) and the number of photos.
+struct PersonCard: View {
+    let person: Person
+    let api: PhotoAPI
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Color.clear
+                .aspectRatio(1, contentMode: .fit)
+                .overlay {
+                    if let faceId = person.coverFaceId {
+                        AuthImage(request: api.facePicture(faceId), key: "face/\(faceId)", maxPixel: 192)
+                    } else {
+                        Rectangle()
+                            .fill(Color(.secondarySystemFill))
+                            .overlay { Image(systemName: "person.fill").font(.largeTitle).foregroundStyle(.secondary) }
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+            Text(person.title)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(person.name == nil ? .secondary : .primary)
+                .lineLimit(1)
+            Text("\(person.photoCount) photos")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

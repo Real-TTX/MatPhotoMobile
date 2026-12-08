@@ -251,6 +251,29 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
+    /// The people of Explore as a grid: Explore, a tap on the heading "Personen ›". Only with `SCREENSHOT_PEOPLE=1`: it runs with the connections the
+    /// app has (no test MatPhoto handed over – the test MatPhoto finds no faces), writes nothing and its screen is a person's own photos – never for the docs.
+    func test4People() throws {
+        try XCTSkipIf(environment["SCREENSHOT_PEOPLE"] != "1", "SCREENSHOT_PEOPLE=1 looks at the people of the MatPhoto the app shows")
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(\(environment["SCREENSHOT_LANGUAGE"] ?? "de"))", "-AppleLocale", environment["SCREENSHOT_LOCALE"] ?? "de_DE"]
+        app.launch()
+        let tabs = app.tabBars.buttons
+        expect(tabs.element(boundBy: 2), in: app, "people", timeout: 30)
+        tabs.element(boundBy: 2).tap()
+        let heading = app.descendants(matching: .any).matching(identifier: "allPeople").firstMatch
+        expect(heading, in: app, "people", timeout: 30)
+        heading.tap()
+        let card = app.descendants(matching: .any).matching(identifier: "personCard").firstMatch
+        expect(card, in: app, "people", timeout: 30)
+        sleep(4) // the faces
+        shot(app, "people")
+        app.swipeUp()
+        sleep(2)
+        shot(app, "people-more")
+        app.terminate()
+    }
+
     /// Scrolls the grid a little (the handle shows), drags the handle down by a third of the screen and keeps the screen right after.
     private func scrub(_ app: XCUIApplication, _ name: String) {
         let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6))

@@ -167,11 +167,23 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
     }
 
     /// The files waiting to be uploaded (in the app group: the extension of a later version may share it).
+    /// The bodies of the uploads: in the app's OWN container, never the app group's. iOS ends an app at once (0xdead10cc) that is suspended with a
+    /// file of a shared container open – the copy of a video into its body ran on when the iPhone was locked, and the app was gone (9.12.2026).
+    /// Application Support, not tmp or Caches: the upload session reads a body after the app was left; not in the iCloud backup of the iPhone.
     static var outbox: URL {
-        let url = AppGroup.container.appendingPathComponent("Outbox", isDirectory: true)
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        var url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Outbox", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: url.path) {
+            try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try? url.setResourceValues(values)
+        }
+
         return url
     }
+
+    /// Where the bodies lay before 9.12.2026: in the app group. Removed once the upload session has no task left that may read one.
+    private static var sharedOutbox: URL { AppGroup.container.appendingPathComponent("Outbox", isDirectory: true) }
 
     // MARK: - what the app calls
 
@@ -239,6 +251,11 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
             _ = self.session
             self.observe()
             self.go()
+            self.session.getAllTasks { tasks in
+                if tasks.isEmpty {
+                    try? FileManager.default.removeItem(at: Self.sharedOutbox)
+                }
+            }
         }
     }
 
@@ -827,6 +844,7 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         }
 
         try? FileManager.default.removeItem(at: Self.outbox.appendingPathComponent(ticket.body))
+        try? FileManager.default.removeItem(at: Self.sharedOutbox.appendingPathComponent(ticket.body))
         _ = refreshStates()
         guard let state = ticket.target.flatMap({ states[$0] }) ?? states.values.first(where: { $0.connection.kind == .matphoto }) else {
             return

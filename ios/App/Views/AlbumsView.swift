@@ -260,16 +260,16 @@ struct AlbumCards: View {
         }
     }
 
-    /// The newest photo of the album, else of the first album below it that has one.
+    /// The newest photo of the album that is not rejected, else of the first album below it that has one.
     private func cover(of album: AlbumEntry) -> PhotoItem? {
-        if let first = library.items(inAlbum: album).first {
+        if let first = library.items(inAlbum: album).first(where: { !$0.media.isRejected }) {
             return first
         }
 
         let prefix = album.path + "/"
         return library.index.albums.lazy
             .filter { $0.library == album.library && $0.path.hasPrefix(prefix) }
-            .compactMap { library.items(inAlbum: $0).first }
+            .compactMap { library.items(inAlbum: $0).first(where: { !$0.media.isRejected }) }
             .first
     }
 }
@@ -350,16 +350,19 @@ struct FolderView: View {
     let album: AlbumEntry
     let library: PhotoLibrary
     let api: PhotoAPI
+    @AppStorage(RejectedToggle.key) private var hideRejected = false
 
     var body: some View {
         let children = library.albums(in: album.library, below: album.path)
-        let items = library.items(inAlbum: album)
+        let all = library.items(inAlbum: album)
+        let items = RejectedToggle.shown(all, hide: hideRejected)
         Group {
             if children.isEmpty && items.isEmpty {
                 ContentUnavailableView("This album is empty", systemImage: "photo.on.rectangle",
-                                       description: Text("Move photos here: choose them in any grid and tap Move."))
+                                       description: Text(all.isEmpty ? String(localized: "Move photos here: choose them in any grid and tap Move.")
+                                                                      : String(localized: "Its photos are rejected and hidden.")))
             } else {
-                PhotoBrowser(library: library, api: api, sections: LibraryIndex.sections(of: items)) {
+                PhotoBrowser(library: library, api: api, sections: LibraryIndex.sections(of: items), dimRejected: true) {
                     if !children.isEmpty {
                         AlbumCards(albums: children, library: library, api: api)
                             .padding(.vertical, 12)
@@ -373,7 +376,34 @@ struct FolderView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 NewAlbumButton(library: library, parent: album)
             }
+            if all.contains(where: \.media.isRejected) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    RejectedToggle()
+                }
+            }
         }
+    }
+}
+
+/// "Hide rejected" of an album or a list: its rejected photos are shown dimmed, or not at all – remembered on the device for every album and list.
+struct RejectedToggle: View {
+    nonisolated static let key = "albums.hideRejected"
+    @AppStorage(RejectedToggle.key) private var hide = false
+
+    /// The photos of an album or a list as shown: without the rejected ones while they are hidden.
+    nonisolated static func shown(_ items: [PhotoItem], hide: Bool) -> [PhotoItem] {
+        hide ? LibraryIndex.memories(items) : items
+    }
+
+    var body: some View {
+        Menu {
+            Toggle("Hide rejected", systemImage: "hand.thumbsdown", isOn: $hide)
+                .accessibilityIdentifier("hideRejected")
+        } label: {
+            Image(systemName: "line.3.horizontal.decrease.circle")
+        }
+        .accessibilityLabel("Filter")
+        .accessibilityIdentifier("rejectedMenu")
     }
 }
 

@@ -183,6 +183,20 @@
 "Blue" = "Blau";
 "Purple" = "Violett";
 
+/* Abgelehnt (MatPhoto docs/INBOX-RULES.md): nicht behalten, raus aus den Erinnerungen */
+"Reject" = "Ablehnen";
+"Undo rejection" = "Nicht mehr ablehnen";
+"Hide rejected" = "Abgelehnte ausblenden";
+"Filter" = "Filter";
+"Its photos are rejected and hidden." = "Seine Fotos sind abgelehnt und ausgeblendet.";
+"Nothing rejected" = "Nichts abgelehnt";
+"Reject a photo in the viewer or in its menu: it leaves the timeline, the favorites, Explore and the people, and waits here." = "Lehne ein Foto in der Ansicht oder in seinem Menü ab: Es verschwindet aus der Zeitleiste, den Favoriten, Entdecken und den Personen und wartet hier.";
+"Rejected photos stay in their albums, but leave the timeline, the favorites, Explore and the people." = "Abgelehnte Fotos bleiben in ihren Alben, erscheinen aber nicht mehr in der Zeitleiste, den Favoriten, Entdecken und bei den Personen.";
+"Move all to the trash" = "Alle in den Papierkorb";
+"Rejected photos go to the trash after %lld days." = "Abgelehnte gehen nach %lld Tagen in den Papierkorb.";
+"In %@, rejected photos go to the trash after %lld days." = "In %@ gehen Abgelehnte nach %lld Tagen in den Papierkorb.";
+"Every photo here is rejected. They wait under Settings › Rejected." = "Alle Fotos hier sind abgelehnt. Sie warten unter Einstellungen › Abgelehnt.";
+
 /* Verbindungen */
 "Connections" = "Verbindungen";
 "Connect a MatPhoto" = "MatPhoto verbinden";

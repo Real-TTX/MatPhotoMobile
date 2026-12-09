@@ -9,6 +9,8 @@ struct PhotoBrowser<Header: View>: View {
     let api: PhotoAPI
     let sections: [DaySection]
     var list: ListEntry?
+    /// An album or a list: its rejected photos are shown dimmed.
+    var dimRejected = false
     @ViewBuilder var header: () -> Header
 
     @AppStorage("timeline.columns") private var columns = 4
@@ -24,11 +26,13 @@ struct PhotoBrowser<Header: View>: View {
     /// Where the grid is scrolled, for the scrubber at the right edge (only the scrubber reads it while scrolling).
     @State private var scrubber = ScrubberState()
 
-    init(library: PhotoLibrary, api: PhotoAPI, sections: [DaySection], list: ListEntry? = nil, @ViewBuilder header: @escaping () -> Header = { EmptyView() }) {
+    init(library: PhotoLibrary, api: PhotoAPI, sections: [DaySection], list: ListEntry? = nil, dimRejected: Bool = false,
+         @ViewBuilder header: @escaping () -> Header = { EmptyView() }) {
         self.library = library
         self.api = api
         self.sections = sections
         self.list = list
+        self.dimRejected = dimRejected
         self.header = header
     }
 
@@ -54,13 +58,20 @@ struct PhotoBrowser<Header: View>: View {
                     ForEach(sections) { section in
                         Section {
                             ForEach(section.items) { item in
-                                ThumbnailTile(item: item, api: api)
+                                ThumbnailTile(item: item, api: api, dimRejected: dimRejected)
                                     .overlay(alignment: .bottomLeading) {
                                         if selecting {
                                             SelectionMark(on: selection.contains(item.id))
                                         }
                                     }
                                     .onTapGesture { tap(item) }
+                                    .contextMenu {
+                                        if !selecting && library.canWrite(item.library) {
+                                            RejectButton(rejected: item.media.isRejected) {
+                                                run { try await library.setRejected(item, !item.media.isRejected) }
+                                            }
+                                        }
+                                    }
                                     .accessibilityIdentifier("tile")
                                     .accessibilityAddTraits(selection.contains(item.id) ? .isSelected : [])
                             }
@@ -228,6 +239,20 @@ struct PhotoBrowser<Header: View>: View {
                 failure = error.localizedDescription
             }
         }
+    }
+}
+
+/// "Reject" or "Undo rejection" of a photo (the context menu of a tile, the viewer): a rejected photo leaves the timeline, the favourites, Explore and the
+/// people, and waits in the view Rejected.
+struct RejectButton: View {
+    let rejected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(rejected ? String(localized: "Undo rejection") : String(localized: "Reject"),
+               systemImage: rejected ? "arrow.uturn.backward.circle" : "hand.thumbsdown",
+               action: action)
+            .accessibilityIdentifier(rejected ? "unreject" : "reject")
     }
 }
 

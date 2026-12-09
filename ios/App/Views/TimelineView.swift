@@ -10,8 +10,14 @@ struct TimelineView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if library.index.items.isEmpty {
-                    empty
+                if library.index.sections.isEmpty {
+                    // the timeline leaves the rejected photos out
+                    if library.index.items.isEmpty {
+                        empty
+                    } else {
+                        ContentUnavailableView("No photos", systemImage: "photo.on.rectangle",
+                                               description: Text("Every photo here is rejected. They wait under Settings › Rejected."))
+                    }
                 } else {
                     PhotoBrowser(library: library, api: api, sections: library.index.sections)
                 }

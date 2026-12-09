@@ -180,6 +180,21 @@ struct LibrariesSection: View {
                 .accessibilityIdentifier("trashLink")
             }
 
+            // below the trash, as MatPhoto's menu has it: the photos that are "not kept"
+            NavigationLink {
+                RejectedView(library: library)
+            } label: {
+                HStack {
+                    Label("Rejected", systemImage: "hand.thumbsdown")
+                    Spacer()
+                    if !library.index.rejected.isEmpty {
+                        Text(library.index.rejected.count, format: .number)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .accessibilityIdentifier("rejectedLink")
+
             Button {
                 Task { await library.sync() }
             } label: {

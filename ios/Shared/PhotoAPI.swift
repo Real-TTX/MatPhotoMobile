@@ -10,6 +10,8 @@ struct Library: Codable, Identifiable, Hashable, Sendable {
     let name: String
     let photoCount: Int
     let canWrite: Bool
+    /// After how many days MatPhoto moves a rejected photo into the trash (0 = never; nil from a MatPhoto of before the inbox rules, December 2026).
+    var rejectedTrashDays: Int? = nil
 }
 
 /// The marks of a photo (its XMP sidecar in MatPhoto). `PUT …/marks` takes every part – what is left out is emptied –, so a change sends all of them
@@ -23,9 +25,42 @@ struct Marks: Codable, Hashable, Sendable {
     var caption: String?
     var creator: String?
     var copyright: String?
+    /// When the photo was rejected (ISO 8601 UTC, `thixphoto:RejectedAt` of the sidecar; MatPhoto's timer counts from it). Nil for a reject of Lightroom or
+    /// of before, and from a MatPhoto of before the inbox rules. Only kept – and sent back – while the flag is `reject`.
+    var rejectedAt: String?
 
     static let flags = ["none", "pick", "reject"]
     static let labels = ["red", "yellow", "green", "blue", "purple"]
+
+    /// A rejected photo is "not kept": it leaves the timeline, the favourites, Explore and the people (MatPhoto docs/INBOX-RULES.md).
+    var isRejected: Bool { flag == "reject" }
+
+    /// Rejected or not any more – every other part as it is. The moment of a new rejection is MatPhoto's to set.
+    mutating func setRejected(_ rejected: Bool) {
+        guard rejected != isRejected else { return }
+        flag = rejected ? "reject" : "none"
+        rejectedAt = nil
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case rating, flag, label, keywords, title, caption, creator, copyright, rejectedAt
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(rating, forKey: .rating)
+        try container.encodeIfPresent(flag, forKey: .flag)
+        try container.encodeIfPresent(label, forKey: .label)
+        try container.encodeIfPresent(keywords, forKey: .keywords)
+        try container.encodeIfPresent(title, forKey: .title)
+        try container.encodeIfPresent(caption, forKey: .caption)
+        try container.encodeIfPresent(creator, forKey: .creator)
+        try container.encodeIfPresent(copyright, forKey: .copyright)
+        // the moment of a rejection never outlives it (a flag changed in the marks of the info leaves it behind)
+        if isRejected {
+            try container.encodeIfPresent(rejectedAt, forKey: .rejectedAt)
+        }
+    }
 }
 
 struct VideoFacts: Codable, Hashable, Sendable {
@@ -60,6 +95,9 @@ struct Media: Codable, Identifiable, Hashable, Sendable {
     let favorite: Bool?
 
     var isVideo: Bool { kind == "video" }
+
+    /// Rejected: out of the memories (the timeline, the favourites, Explore, the people, the covers), dimmed in albums and lists.
+    var isRejected: Bool { marks?.isRejected ?? false }
 
     /// The day it was taken (`2024-07-14`), as MatPhoto has it: the local time of the camera, no zone.
     var day: String { String(takenDate.prefix(10)) }
@@ -117,6 +155,9 @@ struct SmartFilter: Codable, Hashable, Sendable {
         if case .string(let value) = fields[key], !value.isEmpty { return value }
         return nil
     }
+
+    /// A filter by flag *Abgelehnt* shows the rejected photos as they are (never dimmed, never hidden).
+    var asksForRejected: Bool { text("flag") == "reject" }
 
     private func number(_ key: String) -> Double? {
         if case .number(let value) = fields[key] { return value }

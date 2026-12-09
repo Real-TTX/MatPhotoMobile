@@ -142,6 +142,12 @@ struct ViewerView: View {
                         Text(Self.subtitle(item))
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                        if item.media.isRejected {
+                            Label("Rejected", systemImage: "hand.thumbsdown.fill")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("rejectedMark")
+                        }
                     }
                 }
                 Spacer()
@@ -185,6 +191,15 @@ struct ViewerView: View {
                 .accessibilityIdentifier("info")
 
                 if let item = currentItem, library.canWrite(item.library) {
+                    // rejected: out of the memories (the timeline, the favourites, Explore, the people), into the view Rejected
+                    Button {
+                        run { try await library.setRejected(item, !item.media.isRejected) }
+                    } label: {
+                        Image(systemName: item.media.isRejected ? "hand.thumbsdown.fill" : "hand.thumbsdown")
+                    }
+                    .accessibilityLabel(Text(item.media.isRejected ? String(localized: "Undo rejection") : String(localized: "Reject")))
+                    .accessibilityIdentifier("rejectButton")
+
                     more(item)
                 }
             }
@@ -213,6 +228,10 @@ struct ViewerView: View {
                     listName = ""
                     naming = item
                 }
+            }
+
+            RejectButton(rejected: item.media.isRejected) {
+                run { try await library.setRejected(item, !item.media.isRejected) }
             }
 
             if let list, !list.list.isSmart {

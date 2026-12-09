@@ -342,3 +342,129 @@ final class LanguageTests: XCTestCase {
         XCTAssertTrue(Bundle.main.localizations.contains("de"))
     }
 }
+
+/// Rejected photos (MatPhoto docs/INBOX-RULES.md, step 1): out of the memories, dimmed or hidden in albums and lists, the view Rejected, the timer.
+final class RejectedTests: XCTestCase {
+    private func media(_ id: String, _ taken: String, album: String = "A", marks: String = "null", favorite: Bool? = nil) -> Media {
+        let heart = favorite.map { ",\"favorite\":\($0)" } ?? ""
+        let text = """
+        {"id":"\(id)","albumPath":"\(album)","fileName":"IMG_\(id).JPG","kind":"photo","takenDate":"\(taken)","marks":\(marks)\(heart)}
+        """
+        return try! JSONDecoder().decode(Media.self, from: Data(text.utf8))
+    }
+
+    private static let rejected = #"{"rating":2,"flag":"reject","label":"red","keywords":["K"],"title":"T","rejectedAt":"2026-12-09T10:15:00Z"}"#
+
+    private func library(_ json: String) -> Library {
+        try! JSONDecoder().decode(Library.self, from: Data(json.utf8))
+    }
+
+    func testTheMomentOfARejectionIsRead() {
+        let photo = media("1", "2026-12-01T10:00:00", marks: Self.rejected)
+        XCTAssertTrue(photo.isRejected)
+        XCTAssertEqual(photo.marks?.rejectedAt, "2026-12-09T10:15:00Z")
+        // a reject of Lightroom or of an older MatPhoto has none
+        let older = media("2", "2026-12-01T10:00:00", marks: #"{"flag":"reject"}"#)
+        XCTAssertTrue(older.isRejected)
+        XCTAssertNil(older.marks?.rejectedAt)
+        XCTAssertFalse(media("3", "2026-12-01T10:00:00", marks: #"{"flag":"pick"}"#).isRejected)
+        XCTAssertFalse(media("4", "2026-12-01T10:00:00").isRejected)
+    }
+
+    func testTheTimerOfALibraryIsRead() {
+        XCTAssertEqual(library(#"{"id":"1","name":"Fotos","photoCount":3,"canWrite":true,"rejectedTrashDays":30}"#).rejectedTrashDays, 30)
+        // an older MatPhoto sends none
+        XCTAssertNil(library(#"{"id":"1","name":"Fotos","photoCount":3,"canWrite":true}"#).rejectedTrashDays)
+    }
+
+    func testRejectingSendsEveryOtherMark() throws {
+        var marks = try XCTUnwrap(media("1", "2026-12-01T10:00:00", marks: #"{"rating":4,"flag":"pick","label":"green","keywords":["K"],"title":"T"}"#).marks)
+        marks.setRejected(true)
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(marks)) as? [String: Any])
+        XCTAssertEqual(sent["flag"] as? String, "reject")
+        XCTAssertEqual(sent["rating"] as? Int, 4)
+        XCTAssertEqual(sent["label"] as? String, "green")
+        XCTAssertEqual(sent["keywords"] as? [String], ["K"])
+        XCTAssertEqual(sent["title"] as? String, "T")
+        // the moment is MatPhoto's to set
+        XCTAssertNil(sent["rejectedAt"])
+    }
+
+    func testTheMomentGoesBackOnlyWhileRejected() throws {
+        var marks = try XCTUnwrap(media("1", "2026-12-01T10:00:00", marks: Self.rejected).marks)
+        // another mark changed: the rejection stays, and so does its moment
+        marks.rating = 3
+        var sent = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(marks)) as? [String: Any])
+        XCTAssertEqual(sent["rejectedAt"] as? String, "2026-12-09T10:15:00Z")
+        XCTAssertEqual(sent["flag"] as? String, "reject")
+
+        // taken back: no flag, no moment, the rest as it was
+        marks.setRejected(false)
+        sent = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(marks)) as? [String: Any])
+        XCTAssertEqual(sent["flag"] as? String, "none")
+        XCTAssertNil(sent["rejectedAt"])
+        XCTAssertEqual(sent["label"] as? String, "red")
+        XCTAssertNil(marks.rejectedAt)
+
+        // the flag changed in the marks of the info (to pick) never sends the old moment
+        var picked = try XCTUnwrap(media("2", "2026-12-01T10:00:00", marks: Self.rejected).marks)
+        picked.flag = "pick"
+        sent = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(picked)) as? [String: Any])
+        XCTAssertNil(sent["rejectedAt"])
+    }
+
+    func testRejectedPhotosLeaveTheTimelineAndStayInTheirAlbums() {
+        let snapshot = LibrarySnapshot(revision: 1, media: [
+            "1": media("1", "2026-12-01T10:00:00", album: "Haus"),
+            "2": media("2", "2026-12-02T10:00:00", album: "Haus", marks: Self.rejected),
+            "3": media("3", "2026-11-30T10:00:00", album: "Urlaub", marks: #"{"flag":"reject"}"#),
+        ], albums: [Album(path: "Haus", photoCount: 2), Album(path: "Urlaub", photoCount: 1)])
+        let index = LibraryIndex.build([(library: "7", snapshot: snapshot)])
+
+        XCTAssertEqual(index.sections.flatMap(\.items).map(\.id), ["7/1"])
+        XCTAssertEqual(index.sections.map(\.id), ["2026-12-01"])
+        // the view Rejected: newest first
+        XCTAssertEqual(index.rejected.map(\.id), ["7/2", "7/3"])
+        // albums, lists and the viewer still find them
+        XCTAssertEqual(index.byAlbum["7/Haus"]?.map(\.id), ["7/2", "7/1"])
+        XCTAssertNotNil(index.byID["7/3"])
+        XCTAssertEqual(index.items.count, 3)
+    }
+
+    func testHidingRejectedInAnAlbum() {
+        let items = [
+            PhotoItem(library: "7", media: media("2", "2026-12-02T10:00:00", marks: Self.rejected)),
+            PhotoItem(library: "7", media: media("1", "2026-12-01T10:00:00", favorite: true)),
+        ]
+        XCTAssertEqual(RejectedToggle.shown(items, hide: false).map(\.id), ["7/2", "7/1"])
+        XCTAssertEqual(RejectedToggle.shown(items, hide: true).map(\.id), ["7/1"])
+        XCTAssertEqual(LibraryIndex.memories(items).map(\.id), ["7/1"])
+    }
+
+    func testASmartListOfTheRejectedShowsThem() throws {
+        let filter = try JSONDecoder().decode(SmartFilter.self, from: Data(#"{"flag":"reject"}"#.utf8))
+        XCTAssertTrue(filter.asksForRejected)
+        XCTAssertTrue(filter.matches(media("1", "2026-12-01T10:00:00", marks: Self.rejected)))
+        XCTAssertFalse(try JSONDecoder().decode(SmartFilter.self, from: Data(#"{"flag":"pick"}"#.utf8)).asksForRejected)
+    }
+
+    func testTheViewSaysTheTimer() {
+        let off = library(#"{"id":"1","name":"Fotos","photoCount":3,"canWrite":true,"rejectedTrashDays":0}"#)
+        let older = library(#"{"id":"2","name":"Alt","photoCount":3,"canWrite":true}"#)
+        let thirty = library(#"{"id":"3","name":"Familie","photoCount":3,"canWrite":true,"rejectedTrashDays":30}"#)
+        let alsoThirty = library(#"{"id":"4","name":"Reisen","photoCount":3,"canWrite":true,"rejectedTrashDays":30}"#)
+        let seven = library(#"{"id":"5","name":"Haus","photoCount":3,"canWrite":true,"rejectedTrashDays":7}"#)
+
+        XCTAssertEqual(RejectedTimer.lines([off]), [])
+        XCTAssertEqual(RejectedTimer.lines([older, off]), [])
+        // one sentence when every library shown has the same timer
+        XCTAssertEqual(RejectedTimer.lines([thirty]).count, 1)
+        XCTAssertEqual(RejectedTimer.lines([thirty, alsoThirty]).count, 1)
+        XCTAssertTrue(RejectedTimer.lines([thirty])[0].contains("30"))
+        // else one per library with a timer, naming it
+        let mixed = RejectedTimer.lines([thirty, off, seven])
+        XCTAssertEqual(mixed.count, 2)
+        XCTAssertTrue(mixed[0].contains("Familie") && mixed[0].contains("30"))
+        XCTAssertTrue(mixed[1].contains("Haus") && mixed[1].contains("7"))
+    }
+}

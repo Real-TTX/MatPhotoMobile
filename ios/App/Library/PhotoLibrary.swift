@@ -81,8 +81,12 @@ extension LibrarySnapshot {
 
 /// What the views show, built from the snapshots off the main thread.
 struct LibraryIndex: Sendable {
+    /// Every photo, the rejected ones too (albums, lists and the viewer find them by it).
     var items: [PhotoItem] = []
+    /// The timeline: the days of the photos that are not rejected.
     var sections: [DaySection] = []
+    /// The rejected photos, newest first (the view Rejected).
+    var rejected: [PhotoItem] = []
     var albums: [AlbumEntry] = []
     var byAlbum: [String: [PhotoItem]] = [:]
     var byID: [String: PhotoItem] = [:]
@@ -108,7 +112,14 @@ struct LibraryIndex: Sendable {
 
         albums.sort { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
         lists.sort { $0.list.name.localizedStandardCompare($1.list.name) == .orderedAscending }
-        return LibraryIndex(items: items, sections: sections(of: items), albums: albums, byAlbum: byAlbum, byID: byID, lists: lists)
+        let rejected = items.filter(\.media.isRejected)
+        let kept = rejected.isEmpty ? items : items.filter { !$0.media.isRejected }
+        return LibraryIndex(items: items, sections: sections(of: kept), rejected: rejected, albums: albums, byAlbum: byAlbum, byID: byID, lists: lists)
+    }
+
+    /// The photos without the rejected ones (what the memories show: the favourites, a card of Explore, a person).
+    static func memories(_ items: [PhotoItem]) -> [PhotoItem] {
+        items.filter { !$0.media.isRejected }
     }
 
     /// Newest first; the same moment by file name, so the order never jumps.
@@ -240,9 +251,9 @@ final class PhotoLibrary {
         refs.compactMap { index.byID[$0.key] }
     }
 
-    /// The photos with the heart of the account, newest first.
+    /// The photos with the heart of the account, newest first – not the rejected ones (a heart on a rejected photo stays, it just shows nowhere here).
     var favorites: [PhotoItem] {
-        index.items.filter { $0.media.favorite == true }
+        index.items.filter { $0.media.favorite == true && !$0.media.isRejected }
     }
 
     /// Whether the MatPhoto knows hearts (a photo of an older one has no `favorite`).
@@ -260,6 +271,15 @@ final class PhotoLibrary {
     func setMarks(_ item: PhotoItem, _ marks: Marks) async throws {
         let media = try await api.setMarks(item.library, item.media.id, marks)
         await take([media], in: item.library)
+    }
+
+    /// Rejects a photo or takes the rejection away (`PUT …/marks` with every other mark as the library has it now).
+    func setRejected(_ item: PhotoItem, _ rejected: Bool) async throws {
+        let item = current(item) ?? item
+        var marks = item.media.marks ?? Marks()
+        guard marks.isRejected != rejected else { return }
+        marks.setRejected(rejected)
+        try await setMarks(item, marks)
     }
 
     func setFavorite(_ item: PhotoItem, _ favorite: Bool) async throws {

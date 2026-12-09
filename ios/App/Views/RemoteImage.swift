@@ -45,14 +45,27 @@ struct RemoteImage: View {
 struct ThumbnailTile: View {
     let item: PhotoItem
     let api: PhotoAPI
+    /// An album or a list shows its rejected photos dimmed (MatPhoto's web does the same).
+    var dimRejected = false
 
     var body: some View {
         Color.clear
             .aspectRatio(1, contentMode: .fit)
             .overlay {
                 RemoteImage(item: item, kind: .thumb, api: api)
+                    .opacity(dimRejected && item.media.isRejected ? 0.35 : 1)
             }
             .clipped()
+            .overlay(alignment: .topLeading) {
+                if dimRejected && item.media.isRejected {
+                    Image(systemName: "xmark")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.white)
+                        .shadow(radius: 2)
+                        .padding(4)
+                        .accessibilityLabel("Rejected")
+                }
+            }
             .overlay(alignment: .topTrailing) {
                 if item.media.favorite == true {
                     Image(systemName: "heart.fill")

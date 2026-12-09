@@ -332,7 +332,8 @@ struct ExploreCardView: View {
                 .aspectRatio(1, contentMode: .fit)
                 .frame(width: width)
                 .overlay {
-                    if let cover = card.cover.flatMap({ library.items([$0]).first }) {
+                    // a MatPhoto of before the inbox rules may still give a rejected photo as the cover
+                    if let cover = card.cover.flatMap({ LibraryIndex.memories(library.items([$0])).first }) {
                         RemoteImage(item: cover, kind: .thumb, api: api)
                     } else {
                         Rectangle()
@@ -390,7 +391,8 @@ struct ScopeView: View {
     var body: some View {
         Group {
             if let refs {
-                let items = library.items(refs)
+                // MatPhoto leaves the rejected photos out (an older one does not; one rejected here meanwhile goes at once)
+                let items = LibraryIndex.memories(library.items(refs))
                 if items.isEmpty {
                     ContentUnavailableView("No photos", systemImage: "photo.on.rectangle")
                 } else {
@@ -557,7 +559,8 @@ struct PersonView: View {
     var body: some View {
         Group {
             if let refs {
-                let items = library.items(refs)
+                // MatPhoto leaves the rejected photos out (an older one does not; one rejected here meanwhile goes at once)
+                let items = LibraryIndex.memories(library.items(refs))
                 if items.isEmpty {
                     ContentUnavailableView("No photos", systemImage: "person.crop.square")
                 } else {

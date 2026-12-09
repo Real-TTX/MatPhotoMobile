@@ -94,7 +94,7 @@ struct ListsView: View {
                 Color.clear
                     .frame(width: 52, height: 52)
                     .overlay {
-                        if let cover = items.first {
+                        if let cover = (entry.list.smartFilter?.asksForRejected ?? false) ? items.first : items.first(where: { !$0.media.isRejected }) {
                             RemoteImage(item: cover, kind: .thumb, api: api)
                         } else {
                             Rectangle()
@@ -156,20 +156,32 @@ struct ListDetailView: View {
     let entry: ListEntry
     let library: PhotoLibrary
     let api: PhotoAPI
+    @AppStorage(RejectedToggle.key) private var hideRejected = false
 
     var body: some View {
         let current = library.current(entry) ?? entry
-        let items = Self.newestFirst(library.items(inList: current))
+        let all = Self.newestFirst(library.items(inList: current))
+        // a smart list of the rejected photos shows them as they are
+        let ofRejected = current.list.smartFilter?.asksForRejected ?? false
+        let items = ofRejected ? all : RejectedToggle.shown(all, hide: hideRejected)
         Group {
             if items.isEmpty {
                 ContentUnavailableView("This list is empty", systemImage: "list.bullet.rectangle",
-                                       description: Text(current.list.isSmart ? String(localized: "No photo matches its filter yet.") : String(localized: "Choose photos in any grid and tap Add to a list.")))
+                                       description: Text(!all.isEmpty ? String(localized: "Its photos are rejected and hidden.")
+                                                         : current.list.isSmart ? String(localized: "No photo matches its filter yet.") : String(localized: "Choose photos in any grid and tap Add to a list.")))
             } else {
-                PhotoBrowser(library: library, api: api, sections: LibraryIndex.sections(of: items), list: current)
+                PhotoBrowser(library: library, api: api, sections: LibraryIndex.sections(of: items), list: current, dimRejected: !ofRejected)
             }
         }
         .navigationTitle(current.list.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !ofRejected && all.contains(where: \.media.isRejected) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    RejectedToggle()
+                }
+            }
+        }
     }
 
     private static func newestFirst(_ items: [PhotoItem]) -> [PhotoItem] {

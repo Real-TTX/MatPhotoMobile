@@ -99,7 +99,7 @@ struct FavoritesCard: View {
                 } else {
                     Image(systemName: "heart.fill")
                         .font(.title)
-                        .foregroundStyle(MatTheme.orchid)
+                        .foregroundStyle(MatTheme.orchidText)
                 }
             }
             .frame(width: 72, height: 72)
@@ -209,7 +209,7 @@ struct ExploreHeading<Destination: View>: View {
                     .foregroundStyle(.primary)
                 Image(systemName: "chevron.right")
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(MatTheme.orchid)
+                    .foregroundStyle(MatTheme.orchidText)
                 Spacer(minLength: 0)
             }
             .contentShape(Rectangle())

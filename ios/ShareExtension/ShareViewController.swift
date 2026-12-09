@@ -9,7 +9,7 @@ final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         let model = ShareModel(context: extensionContext)
-        let host = UIHostingController(rootView: ShareView(model: model).tint(MatTheme.orchid))
+        let host = UIHostingController(rootView: ShareView(model: model).tint(MatTheme.orchidText))
         addChild(host)
         host.view.frame = view.bounds
         host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]

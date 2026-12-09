@@ -31,7 +31,7 @@ struct SignInView<Extra: View>: View {
                     VStack(spacing: 12) {
                         Image(systemName: "photo.stack")
                             .font(.system(size: 52, weight: .light))
-                            .foregroundStyle(MatTheme.orchid)
+                            .foregroundStyle(MatTheme.orchidText)
                         Text("MatPhoto")
                             .font(.largeTitle.bold())
                         Text("Your photos from your own server – and the photos of this iPhone backed up there.")
@@ -194,7 +194,7 @@ struct SafariView: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> SFSafariViewController {
         let controller = SFSafariViewController(url: url)
-        controller.preferredControlTintColor = UIColor(MatTheme.orchid)
+        controller.preferredControlTintColor = UIColor(MatTheme.orchidText)
         return controller
     }
 

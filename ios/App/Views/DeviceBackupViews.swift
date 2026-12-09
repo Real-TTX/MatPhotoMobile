@@ -148,7 +148,7 @@ struct AlbumSelectionView: View {
                         Label("All photos and videos", systemImage: "photo.on.rectangle")
                         Spacer()
                         if chosen.isEmpty {
-                            Image(systemName: "checkmark").foregroundStyle(MatTheme.orchid)
+                            Image(systemName: "checkmark").foregroundStyle(MatTheme.orchidText)
                         }
                     }
                 }
@@ -175,7 +175,7 @@ struct AlbumSelectionView: View {
                                         }
                                         Spacer()
                                         if chosen.contains(album.id) {
-                                            Image(systemName: "checkmark").foregroundStyle(MatTheme.orchid)
+                                            Image(systemName: "checkmark").foregroundStyle(MatTheme.orchidText)
                                         }
                                     }
                                 }

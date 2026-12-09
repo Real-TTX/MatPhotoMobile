@@ -12,7 +12,7 @@ struct MatPhotoApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
-                .tint(MatTheme.orchid)
+                .tint(MatTheme.orchidText)
                 .preferredColorScheme(Self.appearance)
         }
         .onChange(of: phase) { _, phase in

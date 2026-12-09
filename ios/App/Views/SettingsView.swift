@@ -113,7 +113,7 @@ struct ConnectionRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: connection.kind == .matphoto ? "photo.stack" : "externaldrive.connected.to.line.below")
-                .foregroundStyle(MatTheme.orchid)
+                .foregroundStyle(MatTheme.orchidText)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(connection.name)

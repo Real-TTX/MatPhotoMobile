@@ -282,6 +282,11 @@ final class BackupLedger: @unchecked Sendable {
         }
     }
 
+    /// What an older MatPhoto answered (400) when the body of an upload broke off halfway – nothing wrong with the file.
+    static func brokeOff(_ message: String) -> Bool {
+        message.contains("multipart/form-data")
+    }
+
     /// Tries the photos given up on again.
     func retrySkipped() {
         lock.withLock {
@@ -304,7 +309,11 @@ final class BackupLedger: @unchecked Sendable {
         }
 
         if let data = try? Data(contentsOf: skippedFile), let value = try? JSONDecoder().decode([String: String].self, from: data) {
-            skippedAssets = value
+            // a video left out because its upload broke off (MatPhoto said "multipart") is no file MatPhoto refuses: it goes again
+            skippedAssets = value.filter { !Self.brokeOff($0.value) }
+            if skippedAssets.count != value.count, let kept = try? JSONEncoder().encode(skippedAssets) {
+                try? kept.write(to: skippedFile, options: .atomic)
+            }
         }
 
         if let data = try? Data(contentsOf: numbersFile), let value = try? JSONDecoder().decode(Numbers.self, from: data) {

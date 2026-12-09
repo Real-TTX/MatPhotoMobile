@@ -239,7 +239,7 @@ struct SelectionMark: View {
         Image(systemName: on ? "checkmark.circle.fill" : "circle")
             .font(.title3)
             .symbolRenderingMode(.palette)
-            .foregroundStyle(.white, on ? Color.accentColor : .clear)
+            .foregroundStyle(.white, on ? MatTheme.orchid : .clear)
             .shadow(radius: 2)
             .padding(5)
     }

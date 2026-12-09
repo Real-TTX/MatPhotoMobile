@@ -240,7 +240,7 @@ struct TargetRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: connection?.kind == .nas ? "externaldrive.connected.to.line.below" : "photo.stack")
-                .foregroundStyle(target.enabled ? MatTheme.orchid : .secondary)
+                .foregroundStyle(target.enabled ? MatTheme.orchidText : .secondary)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 3) {
                 Text(connection?.name ?? "?")

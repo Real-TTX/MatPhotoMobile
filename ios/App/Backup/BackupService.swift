@@ -864,6 +864,10 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
             } else {
                 deviceError(state, MatAPIError.from(status: http.statusCode, data: data))
             }
+        case 400 where BackupLedger.brokeOff(MatAPIError.from(status: http.statusCode, data: data).message):
+            // an older MatPhoto says this when the body broke off halfway (iOS paused a large video in the background): sent again later
+            note(state, "(ticket.name): (MatAPIError.from(status: http.statusCode, data: data).message)")
+            later(state)
         case 400, 413, 415:
             // this file cannot go (a kind MatPhoto does not take, too large): the photo is left out, the others go on
             let message = MatAPIError.from(status: http.statusCode, data: data).message

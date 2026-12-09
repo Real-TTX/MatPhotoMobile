@@ -71,10 +71,12 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
     /// Files read from the photo library at the same time; uploads at the same time per server.
     static let parallel = 3
     /// What the app prepares for the upload session of the system while it is open (the system uploads it after the app was left).
-    static let aheadFiles = 60
-    static let aheadBytes: Int64 = 1_500_000_000
+    static let aheadFiles = 20
+    static let aheadBytes: Int64 = 400_000_000
     /// Below this much free space on the iPhone nothing is prepared ahead.
-    static let keepFree: Int64 = 2_000_000_000
+    static let keepFree: Int64 = 5_000_000_000
+    /// How often the photos still to back up are counted through the whole library (the count shown); in between the plan stops once it has enough.
+    static let countEvery: TimeInterval = 30
 
     // everything below is touched on `queue` only (the session delivers its events there too)
     private let queue = DispatchQueue(label: "info.schmoldt.matphoto.backup", qos: .utility)
@@ -99,6 +101,8 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         var retryAt: Date?
         var failures: [String: Int] = [:]
         var pending = 0
+        /// When `pending` was counted through the whole library last (`countEvery`).
+        var counted = Date.distantPast
         /// MatPhoto: the units being read now, and how many uploads wait in the session.
         var preparing: Set<String> = []
         /// The units handed to the upload session and not answered yet. Kept here (not read from the session each time: its list comes late, and a unit
@@ -483,21 +487,25 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         let nas = state.connection.kind == .nas
         var units: [Unit] = []
         var pending = 0
+        // every finished upload plans again: the whole library (tens of thousands of photos) only now and then, else up to what is needed
+        let count = Date().timeIntervalSince(state.counted) >= Self.countEvery
+        var complete = true
         Self.forEachAsset(of: target) { asset in
             let id = asset.localIdentifier
             if ledger.isDone(asset: id) || ledger.isSkipped(id) {
-                return
+                return true
             }
 
             pending += 1
             guard units.count < limit else {
-                return
+                complete = false
+                return count
             }
 
             let resources = Self.resources(of: asset)
             guard !resources.isEmpty else {
                 ledger.skip(id, reason: String(localized: "A photo without a file"))
-                return
+                return true
             }
 
             let keys = resources.map { Self.unitKey(id, $0) }
@@ -516,10 +524,16 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
                 ledger.markAsset(id)
                 pending -= 1
             }
+
+            return true
         }
 
-        state.pending = pending
-        return (units, pending)
+        if count || complete {
+            state.pending = pending
+            state.counted = Date()
+        }
+
+        return (units, state.pending)
     }
 
     // MARK: - MatPhoto: the upload session of the system
@@ -641,8 +655,9 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         var items: [BackupKnown] = []
         Self.forEachAsset(of: state.target) { asset in
             let id = asset.localIdentifier
-            guard !ledger.isDone(asset: id), !ledger.isSkipped(id) else { return }
+            guard !ledger.isDone(asset: id), !ledger.isSkipped(id) else { return true }
             items += Self.resourceKinds(of: asset).map { BackupKnown(asset: id, resource: $0) }
+            return true
         }
 
         let id = state.target.id
@@ -726,7 +741,9 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         publish()
     }
 
-    /// Reads the file of the photo into the body of an upload (in pieces: a large video is never twice in memory) and hands it to the session.
+    /// Writes the file of the photo into the body of an upload and hands it to the session. PhotoKit writes the original into a file of its own
+    /// (`writeData`), which goes into the body a piece at a time: `requestData` handed over pieces PhotoKit released only at the end – a large
+    /// video stood whole in memory, three at once were gigabytes, and iOS ended the app without a word (9.12.2026).
     private func prepare(_ unit: Unit, _ state: TargetState, account: Account) {
         state.preparing.insert(unit.key)
         let body = Self.outbox.appendingPathComponent(UUID().uuidString + ".upload")
@@ -745,49 +762,51 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
             return
         }
 
-        let failed = Box<Error?>(nil)
-        let size = Box<Int64>(0)
+        let raw = Self.outbox.appendingPathComponent(UUID().uuidString + ".original")
         let options = PHAssetResourceRequestOptions()
         options.isNetworkAccessAllowed = true
-        PHAssetResourceManager.default().requestData(for: unit.resource, options: options, dataReceivedHandler: { data in
-            guard failed.value == nil else { return }
-            do {
-                try writer.append(data)
-                size.value += Int64(data.count)
-            } catch {
-                failed.value = error
-            }
-        }, completionHandler: { error in
-            self.queue.async {
-                state.preparing.remove(unit.key)
-                if let error = error ?? failed.value {
-                    writer.cancel()
-                    self.failed(unit, state, error.localizedDescription)
-                    self.go()
-                    return
+        PHAssetResourceManager.default().writeData(for: unit.resource, toFile: raw, options: options) { error in
+            // the copy into the body off the queue of the backup (a large video takes seconds), then back to it
+            DispatchQueue.global(qos: .utility).async {
+                var size: Int64 = 0
+                var failure: Error? = error
+                if failure == nil {
+                    do {
+                        size = try writer.append(contentsOf: raw)
+                        try writer.finish()
+                    } catch {
+                        failure = error
+                    }
                 }
 
-                do {
-                    try writer.finish()
-                } catch {
-                    writer.cancel()
-                    self.note(state, error.localizedDescription)
-                    self.later(state)
-                    return
-                }
+                try? FileManager.default.removeItem(at: raw)
+                self.queue.async {
+                    state.preparing.remove(unit.key)
+                    if let failure {
+                        writer.cancel()
+                        if error != nil {
+                            self.failed(unit, state, failure.localizedDescription)
+                            self.go()
+                        } else {
+                            self.note(state, failure.localizedDescription)
+                            self.later(state)
+                        }
+                        return
+                    }
 
-                var request = account.api.backupFile(contentType: multipart.contentType)
-                request.allowsCellularAccess = !state.target.wifiOnly
-                request.allowsExpensiveNetworkAccess = !state.target.wifiOnly
-                request.allowsConstrainedNetworkAccess = !state.target.wifiOnly
-                let task = self.session.uploadTask(with: request, fromFile: body)
-                task.taskDescription = Ticket(target: state.target.id, unit: unit.key, asset: unit.asset, all: unit.all, body: body.lastPathComponent,
-                                              name: unit.name, bytes: size.value).encoded
-                task.resume()
-                state.inFlight.insert(unit.key)
-                self.fillMatPhoto(state)
+                    var request = account.api.backupFile(contentType: multipart.contentType)
+                    request.allowsCellularAccess = !state.target.wifiOnly
+                    request.allowsExpensiveNetworkAccess = !state.target.wifiOnly
+                    request.allowsConstrainedNetworkAccess = !state.target.wifiOnly
+                    let task = self.session.uploadTask(with: request, fromFile: body)
+                    task.taskDescription = Ticket(target: state.target.id, unit: unit.key, asset: unit.asset, all: unit.all, body: body.lastPathComponent,
+                                                  name: unit.name, bytes: size).encoded
+                    task.resume()
+                    state.inFlight.insert(unit.key)
+                    self.fillMatPhoto(state)
+                }
             }
-        })
+        }
     }
 
     // MARK: URLSessionDataDelegate
@@ -1235,12 +1254,17 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
     }
 
     /// Every photo of a target, newest first: all of the iPhone, or those of the albums chosen (a photo in two of them once).
-    static func forEachAsset(of target: BackupTarget, _ body: (PHAsset) -> Void) {
+    /// Every photo of the target, newest first, until `body` answers false; each in a pool of its own (a library of tens of thousands of photos would
+    /// keep every PHAsset until the end).
+    static func forEachAsset(of target: BackupTarget, _ body: (PHAsset) -> Bool) {
         let options = fetchOptions(target)
         guard !target.albums.isEmpty else {
             let result = PHAsset.fetchAssets(with: options)
             for index in 0..<result.count {
-                body(result.object(at: index))
+                let more = autoreleasepool { body(result.object(at: index)) }
+                if !more {
+                    return
+                }
             }
 
             return
@@ -1257,7 +1281,12 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         }
 
         assets.sort { ($0.creationDate ?? .distantPast) > ($1.creationDate ?? .distantPast) }
-        assets.forEach(body)
+        for asset in assets {
+            let more = autoreleasepool { body(asset) }
+            if !more {
+                return
+            }
+        }
     }
 
     /// The files of a photo as MatPhoto's backup names them (`photo`, `pairedVideo`, `video`), without reading its resources (as `resources(of:)` picks them).

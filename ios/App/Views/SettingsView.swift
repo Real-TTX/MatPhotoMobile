@@ -73,6 +73,12 @@ struct SettingsView: View {
 
                 Section {
                     LabeledContent("Version", value: Self.version)
+                    Link("Legal notice", destination: Self.legalNotice)
+                        .accessibilityIdentifier("legalNotice")
+                    Link("Privacy policy", destination: Self.privacyPolicy)
+                        .accessibilityIdentifier("privacyPolicy")
+                } footer: {
+                    Text(verbatim: "© Matthias Schmoldt · matthix.de")
                 }
             }
             .navigationTitle("Settings")
@@ -94,6 +100,10 @@ struct SettingsView: View {
         let locale = Locale(identifier: code)
         return locale.localizedString(forLanguageCode: code)?.capitalized(with: locale) ?? code
     }
+
+    /// The maker of the app: Matthias Schmoldt, matthix.de – the same as the App Store says (copyright, support and marketing URL).
+    static let legalNotice = URL(string: "https://matthix.de/impressum")!
+    static let privacyPolicy = URL(string: "https://matthix.de/datenschutz")!
 
     static var version: String {
         let info = Bundle.main.infoDictionary

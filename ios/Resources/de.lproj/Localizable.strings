@@ -100,6 +100,8 @@
 "Disconnect" = "Trennen";
 "The device stays listed under Connected apps in MatPhoto until you remove it there." = "Das Gerät bleibt in MatPhoto unter „Verbundene Apps“ stehen, bis du es dort entfernst.";
 "Version" = "Version";
+"Legal notice" = "Impressum";
+"Privacy policy" = "Datenschutz";
 "Disconnect this iPhone?" = "Dieses iPhone trennen?";
 "The backup stops and the photos kept on this iPhone for viewing are removed. Your photos in MatPhoto stay." = "Die Sicherung stoppt und die zum Ansehen gespeicherten Bilder werden von diesem iPhone entfernt. Deine Fotos in MatPhoto bleiben.";
 

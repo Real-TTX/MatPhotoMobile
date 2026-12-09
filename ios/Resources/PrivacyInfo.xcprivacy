@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The privacy manifest of MatPhoto (App Store Connect refuses an upload that uses these APIs without it).
+  No tracking, nothing collected: the photos go only to the person's own MatPhoto or NAS, never to the maker of the app.
+  The reasons of the APIs it uses:
+    UserDefaults  CA92.1  the app's own settings (columns of the grid, the last server, the library shown)
+                  1C8F.1  the connections in the app group, shared with the share extension (Account.swift)
+    DiskSpace     E174.1  the backup checks there is room for the files it prepares (BackupService)
+    FileTimestamp C617.1  the time of a prepared file in the app's container, given to the copy on the NAS (NASBackup)
+  A new use of such an API (https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api) goes in here.
+-->
+<plist version="1.0">
+<dict>
+	<key>NSPrivacyTracking</key>
+	<false/>
+	<key>NSPrivacyTrackingDomains</key>
+	<array/>
+	<key>NSPrivacyCollectedDataTypes</key>
+	<array/>
+	<key>NSPrivacyAccessedAPITypes</key>
+	<array>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>CA92.1</string>
+				<string>1C8F.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryDiskSpace</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>E174.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>C617.1</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

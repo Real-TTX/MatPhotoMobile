@@ -205,6 +205,20 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        #if DEBUG
+        // the screenshots of the widgets on the lock screen and in StandBy (WidgetGallery)
+        if let page = ProcessInfo.processInfo.environment["MATPHOTO_WIDGET_GALLERY"].flatMap(Int.init), !model.connections.isEmpty {
+            WidgetGallery(page: page)
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+
+    @ViewBuilder
+    private var content: some View {
         if model.connections.isEmpty {
             WelcomeView()
         } else {

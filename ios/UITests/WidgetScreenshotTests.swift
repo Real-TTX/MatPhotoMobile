@@ -56,6 +56,27 @@ final class WidgetScreenshotTests: XCTestCase {
         shot("widget-opened")
     }
 
+    /// The lock screen, StandBy while locked and a tinted home screen: the app's gallery of the widget views (`MATPHOTO_WIDGET_GALLERY`), light and dark.
+    func test3Gallery() throws {
+        try XCTSkipIf((environment["MATPHOTO_SERVER"] ?? "").isEmpty, "no MatPhoto for the photos of the widgets")
+        for page in [1, 2, 3] {
+            for look in ["light", "dark"] {
+                let app = XCUIApplication()
+                for (name, value) in environment where name.hasPrefix("MATPHOTO_") {
+                    app.launchEnvironment[name] = value
+                }
+                app.launchEnvironment["MATPHOTO_WIDGET_GALLERY"] = "\(page)"
+                app.launchEnvironment["MATPHOTO_APPEARANCE"] = look
+                app.launch()
+                // the feed of the widgets once the app has synced (the gallery reads it every two seconds), then its pictures
+                XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "widgetGallery").firstMatch.waitForExistence(timeout: 90), "no feed")
+                sleep(page == 1 && look == "light" ? 20 : 6)
+                shot("gallery-\(page)-\(look)")
+                app.terminate()
+            }
+        }
+    }
+
     /// The home screen as it is (after the appearance was changed outside).
     func test2Shot() throws {
         for index in groups.indices {

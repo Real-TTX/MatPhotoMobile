@@ -426,6 +426,34 @@
 "An album" = "Ein Album";
 "A photo of your MatPhoto: by chance, one of your favorites or of an album." = "Ein Foto aus deinem MatPhoto: zufällig, einer deiner Favoriten oder aus einem Album.";
 
+/* Die Widgets (ihre Ansichten sind auch in der App: die Galerie der Screenshots) */
+"On this day" = "An diesem Tag";
+"This week" = "Diese Woche";
+"From your library" = "Aus deiner Bibliothek";
+"No memories today" = "Heute keine Erinnerungen";
+"Your photos of this day in earlier years. A new one every hour." = "Deine Fotos von diesem Tag aus früheren Jahren. Jede Stunde ein neues.";
+"A photo by chance, your favorites or an album. A new one every hour." = "Ein Zufallsfoto, deine Favoriten oder ein Album. Jede Stunde ein neues.";
+"Not connected" = "Nicht verbunden";
+"Connect a MatPhoto in the app." = "Verbinde in der App ein MatPhoto.";
+"Tap the heart on a photo in MatPhoto." = "Tippe in MatPhoto auf das Herz eines Fotos.";
+"Choose an album" = "Wähle ein Album";
+"Hold the widget and choose Edit Widget." = "Halte das Widget gedrückt und wähle „Widget bearbeiten“.";
+"This album has no photos or is gone." = "Dieses Album ist leer oder nicht mehr da.";
+"Whether the photos of this iPhone are backed up, and when they were last." = "Ob die Fotos dieses iPhones gesichert sind und wann zuletzt.";
+"Backup is off" = "Sicherung ist aus";
+"No access to your photos" = "Kein Zugriff auf deine Fotos";
+"Backup stopped" = "Sicherung angehalten";
+"Backing up …" = "Sichert …";
+"Not counted yet" = "Noch nicht gezählt";
+"Up to date" = "Alles gesichert";
+"Backup up to date" = "Sicherung aktuell";
+"Choose in MatPhoto where your photos go." = "Wähle in MatPhoto, wohin deine Fotos gehen.";
+"Allow MatPhoto to read your photos." = "Erlaube MatPhoto, deine Fotos zu lesen.";
+"Stopped" = "Angehalten";
+"No backup yet" = "Noch keine Sicherung";
+"Last backup %@" = "Letzte Sicherung %@";
+"Checked %@" = "Geprüft %@";
+"Photo backup" = "Fotosicherung";
 /* the rules of the inbox and the fates of the review (MatPhoto docs/INBOX-RULES.md, step 3) */
 "Rules of the inbox" = "Regeln des Eingangs";
 "Rules of the inbox of %@" = "Regeln des Eingangs von %@";

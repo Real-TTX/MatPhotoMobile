@@ -85,6 +85,8 @@ struct PhotoTile: View {
                         .scaledToFill()
                         .frame(width: geometry.size.width, height: geometry.size.height)
                         .clipped()
+                        // a photo of the person: hidden while the iPhone is locked (StandBy shows the widgets of the home screen)
+                        .privacySensitive()
                 } else {
                     PlaceholderTile()
                 }
@@ -225,7 +227,7 @@ struct MessageView: View {
     let icon: String
     let title: Text
     var detail: Text?
-    @Environment(\.widgetFamily) private var family
+    var family: WidgetFamily = .systemMedium
 
     var body: some View {
         VStack(spacing: 6) {

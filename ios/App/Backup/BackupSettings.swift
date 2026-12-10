@@ -221,7 +221,7 @@ enum BackupTargets {
     }
 
     /// Turbo: everything the free space allows is handed to the upload of iOS at once (`BackupService.turboFiles`), which uploads it several files at a
-    /// time while MatPhoto sleeps – also after the app was left. Off: about 20 files ahead while the app is open, a few in the background.
+    /// time while MatPhoto sleeps – also after the app was left. Off: `aheadFiles` ahead while the app is open, a few in a wake of the session.
     static var turbo: Bool {
         get { AppGroup.defaults.bool(forKey: turboKey) }
         set { AppGroup.defaults.set(newValue, forKey: turboKey) }

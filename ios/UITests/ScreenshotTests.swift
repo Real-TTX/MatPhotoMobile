@@ -490,6 +490,113 @@ final class ScreenshotTests: XCTestCase {
     }
 
     /// Scrolls the grid a little (the handle shows), drags the handle down by a third of the screen and keeps the screen right after.
+    /// A background task played as iOS would (`-SimulateBackground refresh`: nothing goes while the app is open, so the big button shows the photos
+    /// left): the app is left, the handler sends the photos itself (not handed to the session of the system, where they would be discretionary), and the
+    /// history shows the run with what it backed up, and what slows the backup down. Needs photos on the simulator not backed up yet
+    /// (`simctl addmedia` of copies with bytes appended).
+    func test10BackgroundBackup() throws {
+        try XCTSkipIf((environment["MATPHOTO_SERVER"] ?? "").isEmpty || (environment["MATPHOTO_TOKEN"] ?? "").isEmpty, "no MatPhoto to walk through")
+        try XCTSkipIf((environment["MATPHOTO_BACKUP_LIBRARY"] ?? "").isEmpty, "no backup target")
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(\(environment["SCREENSHOT_LANGUAGE"] ?? "de"))", "-AppleLocale", environment["SCREENSHOT_LOCALE"] ?? "de_DE",
+                                "-SimulateBackground", "refresh"]
+        for (name, value) in environment where name.hasPrefix("MATPHOTO_") {
+            app.launchEnvironment[name] = value
+        }
+        app.launch()
+
+        let tabs = app.tabBars.buttons
+        expect(tabs.element(boundBy: 3), in: app, "20-background", timeout: 30)
+        tabs.element(boundBy: 3).tap()
+        let big = app.buttons["backupNow"]
+        expect(big, in: app, "20-background", timeout: 60)
+        sleep(4) // the photos left are counted
+        shot(app, "20-background")
+
+        // left: the handler runs 3 s later for 22 s
+        XCUIDevice.shared.press(.home)
+        sleep(32)
+        app.activate()
+        let history = app.buttons["history"]
+        for _ in 0..<6 where !history.isHittable {
+            app.swipeUp()
+        }
+        history.tap()
+        sleep(2)
+        shot(app, "20b-history")
+        // the runs come after the numbers: scrolled to the run of the background task, which backed up something
+        let run = app.staticTexts["Hintergrundaktualisierung"].firstMatch
+        for _ in 0..<8 where !run.exists {
+            app.swipeUp()
+        }
+        expect(run, in: app, "20c-history-run", timeout: 5)
+        let backedUp = app.staticTexts.matching(NSPredicate(format: "label MATCHES '^[1-9][0-9]* gesichert.*'")).firstMatch
+        expect(backedUp, in: app, "20c-history-run", timeout: 5)
+        shot(app, "20c-history-run")
+    }
+
+    /// The schedule of the backup in the background: the line on the backup page, the page, "At night" with its time (it writes the schedule of the
+    /// simulator's app; set back to automatic at the end).
+    func test11Schedule() throws {
+        try XCTSkipIf((environment["MATPHOTO_SERVER"] ?? "").isEmpty || (environment["MATPHOTO_TOKEN"] ?? "").isEmpty, "no MatPhoto to walk through")
+        try XCTSkipIf((environment["MATPHOTO_BACKUP_LIBRARY"] ?? "").isEmpty, "no backup target")
+        let app = launch(signedIn: true)
+        let tabs = app.tabBars.buttons
+        expect(tabs.element(boundBy: 3), in: app, "21-schedule", timeout: 30)
+        tabs.element(boundBy: 3).tap()
+        let link = app.buttons["schedule"]
+        expect(app.buttons["backupNow"], in: app, "21-schedule", timeout: 30)
+        for _ in 0..<8 where !(link.exists && link.isHittable) {
+            app.swipeUp()
+        }
+        expect(link, in: app, "21-schedule", timeout: 5)
+        shot(app, "21-schedule")
+        link.tap()
+        let night = app.buttons["Nachts"].firstMatch
+        expect(night, in: app, "21b-schedule-page", timeout: 10)
+        shot(app, "21b-schedule-page")
+        night.tap()
+        sleep(1)
+        shot(app, "21c-schedule-night")
+        app.buttons["Wann immer iOS es zulässt"].firstMatch.tap()
+    }
+
+    /// A video in the viewer: opened through the link of the widgets (`SCREENSHOT_VIDEO` = its media id in library 1), played, the controls of the
+    /// player shown by a tap, the bars of the viewer back by another.
+    func test9Video() throws {
+        try XCTSkipIf((environment["MATPHOTO_SERVER"] ?? "").isEmpty || (environment["MATPHOTO_TOKEN"] ?? "").isEmpty, "no MatPhoto to walk through")
+        let media = try XCTUnwrap(environment["SCREENSHOT_VIDEO"], "SCREENSHOT_VIDEO names the video")
+        let app = launch(signedIn: true)
+        let tabs = app.tabBars.buttons
+        expect(tabs.element(boundBy: 0), in: app, "19-video", timeout: 30)
+        sleep(5) // the library is loaded
+        app.open(URL(string: "matphoto://photo?connection=test-matphoto&library=1&media=\(media)")!)
+
+        let play = app.buttons["Abspielen"]
+        expect(play, in: app, "19-video", timeout: 30)
+        shot(app, "19-video")
+        play.tap()
+        sleep(4)
+        shot(app, "19b-video-playing")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        sleep(1)
+        shot(app, "19c-video-tapped")
+        sleep(6)
+        shot(app, "19d-video-later")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        sleep(1)
+        shot(app, "19e-video-tapped-again")
+
+        // dragged along the time bar of the player: the video goes there, the viewer stays on it (no swipe to the next photo)
+        let bar = app.sliders.firstMatch
+        if bar.waitForExistence(timeout: 3) {
+            bar.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).press(forDuration: 0.3, thenDragTo: bar.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)))
+        }
+        sleep(1)
+        shot(app, "19f-video-scrubbed")
+        XCTAssertFalse(app.buttons["Abspielen"].exists, "the viewer swiped away from the video")
+    }
+
     private func scrub(_ app: XCUIApplication, _ name: String) {
         let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6))
         // held at the end: no gliding on

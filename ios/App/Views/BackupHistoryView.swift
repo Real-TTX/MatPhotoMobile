@@ -144,6 +144,8 @@ struct BackupHistoryView: View {
                 }
             }
 
+            BackupBrakesSection()
+
             BackupStatsSections()
 
             Section {

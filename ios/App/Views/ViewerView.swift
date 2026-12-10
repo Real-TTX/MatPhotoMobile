@@ -25,6 +25,10 @@ struct ViewerView: View {
     @State private var naming: PhotoItem?
     @State private var listName = ""
     @State private var failure: String?
+    /// Where the bars end on the screen (global): the bottom of the top bar, the top of the bottom bar. A video plays between them, so the controls of
+    /// the player are never under them.
+    @State private var topBar: CGFloat = 0
+    @State private var bottomBar: CGFloat = .infinity
 
     init(library: PhotoLibrary, items: [PhotoItem], start: PhotoItem, api: PhotoAPI, list: ListEntry? = nil) {
         self.library = library
@@ -52,7 +56,8 @@ struct ViewerView: View {
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 0) {
                         ForEach(items) { item in
-                            ViewerPage(item: item, api: api, isCurrent: item.id == current, zoomed: $zoomed) {
+                            ViewerPage(item: item, api: api, isCurrent: item.id == current, zoomed: $zoomed,
+                                       bars: chrome ? topBar...max(topBar, bottomBar) : nil) {
                                 withAnimation(.easeInOut(duration: 0.2)) { chrome.toggle() }
                             }
                             .containerRelativeFrame([.horizontal, .vertical])
@@ -155,6 +160,7 @@ struct ViewerView: View {
             }
             .padding(.horizontal, 8)
             .background(.ultraThinMaterial.opacity(0.6))
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { topBar = $0 }
 
             Spacer()
 
@@ -207,6 +213,7 @@ struct ViewerView: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
             .background(.ultraThinMaterial.opacity(0.6))
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { bottomBar = $0 }
         }
         .foregroundStyle(.white)
     }
@@ -334,15 +341,28 @@ struct ViewerPage: View {
     let api: PhotoAPI
     let isCurrent: Bool
     @Binding var zoomed: Bool
+    /// The band of the screen (global) between the bars of the viewer, nil when they are hidden: a video plays inside it.
+    var bars: ClosedRange<CGFloat>?
     let tap: () -> Void
 
     @State private var image: UIImage?
     @State private var playing = false
+    /// The page from top to bottom on the screen (global; not its x: that changes with every swipe).
+    @State private var frame: ClosedRange<CGFloat> = 0...0
+
+    /// What the bars cover of this page.
+    private var videoInsets: EdgeInsets {
+        guard let bars, frame.upperBound > frame.lowerBound else { return EdgeInsets() }
+        return EdgeInsets(top: max(0, min(bars.lowerBound, frame.upperBound) - frame.lowerBound), leading: 0,
+                          bottom: max(0, frame.upperBound - max(min(bars.upperBound, frame.upperBound), frame.lowerBound)), trailing: 0)
+    }
 
     var body: some View {
         ZStack {
             if item.media.isVideo && playing {
                 VideoPage(url: api.play(item.library, item.media.id), headers: api.authorizationHeaders, isCurrent: isCurrent)
+                    .padding(videoInsets)
+                    .animation(.easeInOut(duration: 0.2), value: bars)
             } else {
                 ZoomableImage(image: image, zoomed: $zoomed, onTap: tap)
                 if item.media.isVideo {
@@ -358,6 +378,10 @@ struct ViewerPage: View {
                 }
             }
         }
+        .onGeometryChange(for: ClosedRange<CGFloat>.self) { proxy in
+            let global = proxy.frame(in: .global)
+            return global.minY...max(global.minY, global.maxY)
+        } action: { frame = $0 }
         .task(id: item.id) {
             let thumbKey = ImagePipeline.key(item, .thumb)
             if image == nil {
@@ -380,7 +404,8 @@ struct ViewerPage: View {
     }
 }
 
-/// A video of MatPhoto, played from the server (with the token in the header of the player).
+/// A video of MatPhoto, played from the server (with the token in the header of the player). Played with sound also when the iPhone is on silent (it was
+/// started by a tap on Play, as in Photos); music of another app pauses and goes on afterwards.
 struct VideoPage: View {
     let url: URL
     let headers: [String: String]
@@ -390,6 +415,9 @@ struct VideoPage: View {
     var body: some View {
         VideoPlayer(player: player)
             .onAppear {
+                let session = AVAudioSession.sharedInstance()
+                try? session.setCategory(.playback, mode: .moviePlayback)
+                try? session.setActive(true)
                 let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
                 let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
                 self.player = player
@@ -398,6 +426,7 @@ struct VideoPage: View {
             .onDisappear {
                 player?.pause()
                 player = nil
+                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             }
             .onChange(of: isCurrent) { _, current in
                 if !current {

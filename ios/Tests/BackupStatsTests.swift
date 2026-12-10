@@ -143,4 +143,65 @@ final class BackupStatsTests: XCTestCase {
         XCTAssertEqual(stopped.phase, .stopped)
         XCTAssertEqual(stopped.detail, "Abgemeldet")
     }
+
+    func testWhatSlowsTheBackupDownNamesWhatThePersonCanChangeFirst() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let none = BackupBrakes.make(lowPower: false, refreshAllowed: true, offline: false, cellular: false, wifiOnly: false, charging: true, pending: 0,
+                                     handed: 0, lastBackground: nil, now: now)
+        XCTAssertEqual(none, [], "nothing left, nothing slows it")
+
+        let all = BackupBrakes.make(lowPower: true, refreshAllowed: false, offline: false, cellular: true, wifiOnly: true, charging: false, pending: 40,
+                                    handed: 12, lastBackground: now.addingTimeInterval(-2 * 24 * 60 * 60), now: now)
+        XCTAssertEqual(all.map(\.kind), [.lowPower, .refreshOff, .cellular, .longAgo, .handed, .notCharging])
+        XCTAssertEqual(all.filter(\.warning).map(\.kind), [.lowPower, .refreshOff, .cellular, .longAgo])
+
+        // mobile data matters only for a target that waits for Wi-Fi; no network always; a recent run in the background is said, not warned
+        let recent = BackupBrakes.make(lowPower: false, refreshAllowed: true, offline: false, cellular: true, wifiOnly: false, charging: true, pending: 5,
+                                       handed: 0, lastBackground: now.addingTimeInterval(-3600), now: now)
+        XCTAssertEqual(recent.map(\.kind), [.lastWake])
+        XCTAssertFalse(recent[0].warning)
+        let offline = BackupBrakes.make(lowPower: false, refreshAllowed: true, offline: true, cellular: true, wifiOnly: true, charging: true, pending: 5,
+                                        handed: 0, lastBackground: nil, now: now)
+        XCTAssertEqual(offline.map(\.kind), [.offline, .neverWoken])
+    }
+
+    func testTheScheduleAsksIOSForTheNextStartAndTheShortTaskFollowsIt() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Berlin")!
+        func at(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute))!
+        }
+
+        var plan = BackupSchedule()
+        XCTAssertEqual(plan.nextStart(after: at(10, 14), pending: true, calendar: calendar), at(10, 14, 15))
+        XCTAssertEqual(plan.nextStart(after: at(10, 14), pending: false, calendar: calendar), at(10, 14, 30))
+
+        // at night from 01:00, six hours long
+        plan.mode = .nightly
+        plan.start = 60
+        XCTAssertEqual(plan.nextStart(after: at(10, 14), pending: true, calendar: calendar), at(11, 1), "the day: the next night")
+        XCTAssertEqual(plan.nextStart(after: at(10, 0, 30), pending: true, calendar: calendar), at(10, 1), "before the night of today")
+        XCTAssertEqual(plan.nextStart(after: at(10, 3), pending: true, calendar: calendar), at(10, 3, 15), "in the night with photos left: soon")
+        XCTAssertEqual(plan.nextStart(after: at(10, 3), pending: false, calendar: calendar), at(11, 1), "in the night, all done: the next night")
+        plan.start = 23 * 60
+        XCTAssertEqual(plan.nextStart(after: at(11, 2), pending: true, calendar: calendar), at(11, 2, 15), "a night begun yesterday")
+        XCTAssertEqual(plan.nextStart(after: at(11, 6), pending: true, calendar: calendar), at(11, 23), "after the night: tonight")
+
+        // the short task: only at the charger, only in the night
+        XCTAssertFalse(plan.allowsShortRun(at: at(11, 2), charging: false, calendar: calendar))
+        XCTAssertTrue(plan.allowsShortRun(at: at(11, 2), charging: true, calendar: calendar))
+        XCTAssertFalse(plan.allowsShortRun(at: at(11, 12), charging: true, calendar: calendar))
+        plan.onlyCharging = false
+        XCTAssertTrue(plan.allowsShortRun(at: at(11, 23, 30), charging: false, calendar: calendar))
+
+        plan.mode = .off
+        XCTAssertNil(plan.nextStart(after: at(10, 14), pending: true, calendar: calendar))
+        XCTAssertFalse(plan.allowsShortRun(at: at(11, 2), charging: true, calendar: calendar))
+
+        // an older setting without fields
+        let old = try? JSONDecoder().decode(BackupSchedule.self, from: Data(#"{"mode":"nightly"}"#.utf8))
+        XCTAssertEqual(old?.mode, .nightly)
+        XCTAssertEqual(old?.start, 60)
+        XCTAssertEqual(old?.onlyCharging, true)
+    }
 }

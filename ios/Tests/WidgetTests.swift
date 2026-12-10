@@ -3,10 +3,11 @@ import XCTest
 
 final class WidgetTests: XCTestCase {
     private func item(_ id: String, _ taken: String, album: String = "A", rating: Int? = nil, favorite: Bool? = nil, rejected: Bool = false,
-                      kind: String = "photo") -> PhotoItem {
+                      kind: String = "photo", keywords: [String] = []) -> PhotoItem {
         var marks = "null"
-        if rating != nil || rejected {
-            marks = "{\"rating\":\(rating ?? 0)\(rejected ? ",\"flag\":\"reject\"" : "")}"
+        if rating != nil || rejected || !keywords.isEmpty {
+            let words = keywords.map { "\"\($0)\"" }.joined(separator: ",")
+            marks = "{\"rating\":\(rating ?? 0)\(rejected ? ",\"flag\":\"reject\"" : ""),\"keywords\":[\(words)]}"
         }
         let heart = favorite.map { ",\"favorite\":\($0)" } ?? ""
         let text = """
@@ -96,6 +97,119 @@ final class WidgetTests: XCTestCase {
         XCTAssertEqual(feed.picture(photo), WidgetStore.picture(connection: "c", photo))
         let developed = WidgetPhoto(library: photo.library, media: photo.media, version: "v2", taken: photo.taken, video: false)
         XCTAssertNotEqual(feed.picture(photo), feed.picture(developed))
+    }
+
+    // MARK: - people, albums, keywords and lists
+
+    private func makeInput(_ all: [PhotoItem], lists: [ListEntry] = [], people: [String: [String]] = [:], selections: [PhotoSelection] = [],
+                       previous: [SelectionPhotos] = []) -> WidgetFeedBuilder.Input {
+        var input = WidgetFeedBuilder.Input(connection: "c", connectionName: "MatPhoto", items: LibraryIndex.memories(all), all: all,
+                                            albums: LibraryIndex.folders(of: "1", albums: [Album(path: "2025/Urlaub", photoCount: 2)]),
+                                            hasFavorites: true, libraryNames: [:])
+        input.lists = lists
+        input.people = people.keys.sorted().map { WidgetPerson(id: $0, name: $0.capitalized, count: people[$0]!.count) }
+        input.personMedia = people.mapValues { $0.map { MediaRef(library: "1", id: $0) } }
+        input.selections = selections
+        input.previous = previous
+        return input
+    }
+
+    func testASelectionIsTheSameWhateverTheOrderOfTheChoice() {
+        let one = PhotoSelection(people: ["b", "a"], albums: ["1/X"], keywords: ["Familie", "urlaub"], peopleTogether: true)
+        let two = PhotoSelection(people: ["a", "b", "a"], albums: ["1/X"], keywords: ["Urlaub", "familie"], peopleTogether: true)
+        XCTAssertEqual(one, two)
+        XCTAssertEqual(one.keywords, ["familie", "urlaub"])
+        // together means something only with two people
+        XCTAssertFalse(PhotoSelection(people: ["a"], peopleTogether: true).peopleTogether)
+        XCTAssertTrue(PhotoSelection().isEmpty)
+        XCTAssertFalse(PhotoSelection(favoritesOnly: true).isEmpty)
+        XCTAssertFalse(PhotoSelection(favoritesOnly: true).hasSources)
+    }
+
+    func testASelectionTakesThePhotosOfAnyOfItsSources() {
+        let all = [
+            item("anna", "2025-01-01T10:00:00", album: "2024"),
+            item("both", "2025-01-02T10:00:00", album: "2024", favorite: true),
+            item("ben", "2025-01-03T10:00:00", album: "2024"),
+            item("urlaub", "2025-01-04T10:00:00", album: "2025/Urlaub/Tag 1"),
+            item("tagged", "2025-01-05T10:00:00", album: "2023", keywords: ["Familie"]),
+            item("listed", "2025-01-06T10:00:00", album: "2023"),
+            item("starred", "2025-01-07T10:00:00", album: "2023", rating: 5),
+            item("rejected", "2025-01-08T10:00:00", album: "2025/Urlaub", rejected: true),
+            item("other", "2025-01-09T10:00:00", album: "2023"),
+        ]
+        let plain = ListEntry(library: "1", list: PhotoList(id: "7", name: "Fotobuch", mediaIds: ["listed", "nothere"]))
+        let people = ["anna": ["anna", "both"], "ben": ["both", "ben", "rejected"]]
+        let input = makeInput(all, lists: [plain], people: people)
+        let byID = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
+        func ids(_ selection: PhotoSelection) -> Set<String> {
+            Set(WidgetFeedBuilder.photos(of: selection, input, byID: byID, seed: "2026-12-11").photos.map(\.media))
+        }
+
+        XCTAssertEqual(ids(PhotoSelection(people: ["anna", "ben"])), ["anna", "both", "ben"])
+        XCTAssertEqual(ids(PhotoSelection(people: ["anna", "ben"], peopleTogether: true)), ["both"])
+        XCTAssertEqual(ids(PhotoSelection(people: ["anna", "ben"], favoritesOnly: true)), ["both"])
+        // the album with the folders below it, a keyword whatever its case, a list – any of them; never a rejected photo
+        XCTAssertEqual(ids(PhotoSelection(albums: ["1/2025/Urlaub"], keywords: ["familie"], lists: ["1/7"])), ["urlaub", "tagged", "listed"])
+        XCTAssertEqual(ids(PhotoSelection(people: ["anna"], albums: ["1/2025/Urlaub"])), ["anna", "both", "urlaub"])
+        // only the favorites: all of them
+        XCTAssertEqual(ids(PhotoSelection(favoritesOnly: true)), ["both"])
+        let all9 = WidgetFeedBuilder.photos(of: PhotoSelection(people: ["anna", "ben"]), input, byID: byID, seed: "x")
+        XCTAssertEqual(all9.count, 3)
+    }
+
+    func testTheNewestAreTheNewestAndAnyOfThemChangeEveryDay() {
+        let all = (1...60).map { item("p\($0)", String(format: "2025-02-%02dT10:00:00", $0 % 28 + 1), album: "2023", keywords: ["Familie"]) }
+        let input = makeInput(all)
+        let byID = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
+        let newest = WidgetFeedBuilder.photos(of: PhotoSelection(keywords: ["Familie"], pick: .newest), input, byID: byID, seed: "2026-12-11")
+        XCTAssertEqual(newest.count, 60)
+        XCTAssertEqual(newest.photos.count, WidgetFeed.perSelection)
+        XCTAssertEqual(newest.photos.first?.taken, "2025-02-28T10:00:00")
+        let today = WidgetFeedBuilder.photos(of: PhotoSelection(keywords: ["Familie"]), input, byID: byID, seed: "2026-12-11")
+        let tomorrow = WidgetFeedBuilder.photos(of: PhotoSelection(keywords: ["Familie"]), input, byID: byID, seed: "2026-12-12")
+        XCTAssertEqual(today.photos.count, WidgetFeed.perSelection)
+        XCTAssertNotEqual(today.photos, tomorrow.photos)
+    }
+
+    func testTheFeedHasTheChoicesAndKeepsASelectionWhosePeopleCouldNotBeRead() {
+        let all = [item("1", "2025-01-01T10:00:00", keywords: ["Familie", "Berge"]), item("2", "2025-01-02T10:00:00", keywords: ["familie"]),
+                   item("3", "2025-01-03T10:00:00", rejected: true, keywords: ["Müll"])]
+        let smart = ListEntry(library: "1", list: PhotoList(id: "9", name: "Alles", mediaIds: [],
+                                                           smartFilter: try! JSONDecoder().decode(SmartFilter.self, from: Data("{}".utf8))))
+        let withAnna = PhotoSelection(people: ["anna"])
+        let kept = SelectionPhotos(selection: withAnna, count: 1, photos: [WidgetFeedBuilder.photo(all[0])])
+        // anna could not be read (offline): what the feed had stays
+        var offline = makeInput(all, lists: [smart], selections: [withAnna, PhotoSelection(keywords: ["Berge"])], previous: [kept])
+        offline.personMedia = [:]
+        let feed = WidgetFeedBuilder.build(offline, today: day("2026-12-11"), calendar: calendar)
+        XCTAssertEqual(feed.keywords, [WidgetKeyword(name: "Familie", count: 2), WidgetKeyword(name: "Berge", count: 1)])
+        XCTAssertEqual(feed.lists?.first?.smart, true)
+        XCTAssertEqual(feed.photos(of: withAnna), kept)
+        XCTAssertEqual(feed.photos(of: PhotoSelection(keywords: ["berge"]))?.photos.map(\.media), ["1"])
+        XCTAssertNil(feed.photos(of: PhotoSelection(keywords: ["Müll"])))
+    }
+
+    // MARK: - how often
+
+    func testTheTimelineChangesThePhotoAsOftenAsChosen() {
+        let now = WidgetDays.date("2026-12-11")!.addingTimeInterval(10 * 3600 + 7 * 60)
+        let quarter = PhotoTimeline.moments(from: now, every: .quarterHour, calendar: calendar)
+        XCTAssertEqual(quarter.count, PhotoTimeline.entries)
+        XCTAssertEqual(quarter[0], now)
+        XCTAssertEqual(quarter[1], WidgetDays.date("2026-12-11")!.addingTimeInterval(10 * 3600 + 15 * 60))
+        XCTAssertEqual(quarter[5].timeIntervalSince(quarter[1]), 4 * 15 * 60)
+        let threeHours = PhotoTimeline.moments(from: now, every: .threeHours, calendar: calendar)
+        XCTAssertEqual(threeHours[1], WidgetDays.date("2026-12-11")!.addingTimeInterval(12 * 3600))
+        let daily = PhotoTimeline.moments(from: now, every: .day, calendar: calendar)
+        XCTAssertEqual(daily[1], WidgetDays.date("2026-12-12"))
+        // each interval the next photo, also across midnight
+        let photos = (0..<5).map { WidgetPhoto(library: "1", media: "\($0)", version: "", taken: "2025-01-01T10:00:00", video: false) }
+        let first = PhotoTimeline.rotated(photos, at: quarter[1], every: .quarterHour, calendar: calendar)
+        let second = PhotoTimeline.rotated(photos, at: quarter[2], every: .quarterHour, calendar: calendar)
+        XCTAssertEqual(photos.firstIndex(of: second[0]), (photos.firstIndex(of: first[0])! + 1) % 5)
+        let lastOfDay = PhotoTimeline.slot(WidgetDays.date("2026-12-12")!.addingTimeInterval(-60), every: .hour, calendar: calendar)
+        XCTAssertEqual(PhotoTimeline.slot(WidgetDays.date("2026-12-12")!, every: .hour, calendar: calendar), lastOfDay + 1)
     }
 
     func testTheBackupWidgetSumsTheTargets() {

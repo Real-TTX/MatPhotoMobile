@@ -16,7 +16,7 @@ struct WidgetGallery: View {
         // the app writes the feed a few seconds after its sync: read again every two seconds
         SwiftUI.TimelineView(.periodic(from: .now, by: 2)) { context in
             let feed = WidgetStore.feed()
-            let memories = PhotoTimeline.memories(at: context.date, step: 0, feed: feed)
+            let memories = PhotoTimeline.memories(at: context.date, feed: feed)
             let backup = BackupEntry(date: context.date, summary: WidgetStore.backup())
             ScrollView {
                 VStack(spacing: 18) {

@@ -48,6 +48,74 @@ struct WidgetAlbum: Codable, Hashable, Identifiable, Sendable {
     var name: String { path.split(separator: "/").last.map(String.init) ?? path }
 }
 
+/// A named person of MatPhoto, for the configuration of the photo widget (only the name: their photos come with a selection that names them).
+struct WidgetPerson: Codable, Hashable, Identifiable, Sendable {
+    let id: String
+    let name: String
+    let count: Int
+}
+
+/// A keyword of the photos (the marks) and how many photos have it.
+struct WidgetKeyword: Codable, Hashable, Sendable {
+    let name: String
+    let count: Int
+}
+
+/// A list of MatPhoto (a plain or a smart one) for the configuration of the photo widget.
+struct WidgetList: Codable, Hashable, Identifiable, Sendable {
+    /// `<library>/<list id>`
+    let id: String
+    let name: String
+    let libraryName: String?
+    let count: Int
+    let smart: Bool
+}
+
+/// What a photo widget with "People, albums and more" shows: the photos of ANY of its people, albums, keywords and lists – of all its people together
+/// on one photo when `peopleTogether` –, only the favorites among them when `favoritesOnly`. The app makes its photos (`SelectionPhotos`), the widget
+/// finds them by the selection itself: ids sorted, so the same choice is the same selection.
+struct PhotoSelection: Codable, Hashable, Sendable {
+    enum Pick: String, Codable, Sendable {
+        /// Some of all of them, others every day.
+        case byChance
+        /// The newest of them.
+        case newest
+    }
+
+    var people: [String] = []
+    var albums: [String] = []
+    var keywords: [String] = []
+    var lists: [String] = []
+    var peopleTogether = false
+    var favoritesOnly = false
+    var pick: Pick = .byChance
+
+    init(people: [String] = [], albums: [String] = [], keywords: [String] = [], lists: [String] = [], peopleTogether: Bool = false,
+         favoritesOnly: Bool = false, pick: Pick = .byChance) {
+        self.people = Array(Set(people)).sorted()
+        self.albums = Array(Set(albums)).sorted()
+        self.keywords = Array(Set(keywords.map { $0.lowercased() })).sorted()
+        self.lists = Array(Set(lists)).sorted()
+        // together means something only with two people or more
+        self.peopleTogether = peopleTogether && self.people.count > 1
+        self.favoritesOnly = favoritesOnly
+        self.pick = pick
+    }
+
+    /// Nothing chosen: no source and not even the favorites.
+    var isEmpty: Bool { people.isEmpty && albums.isEmpty && keywords.isEmpty && lists.isEmpty && !favoritesOnly }
+
+    /// Only the favorites (no source): all of them.
+    var hasSources: Bool { !(people.isEmpty && albums.isEmpty && keywords.isEmpty && lists.isEmpty) }
+}
+
+/// The photos the app made for a selection: `count` of them match, `photos` are a few that change every day (or the newest).
+struct SelectionPhotos: Codable, Hashable, Sendable {
+    let selection: PhotoSelection
+    let count: Int
+    let photos: [WidgetPhoto]
+}
+
 /// The photos of the MatPhoto the app shows, for the widgets.
 struct PhotoFeed: Codable, Sendable {
     var connection: String
@@ -60,9 +128,19 @@ struct PhotoFeed: Codable, Sendable {
     var hasFavorites: Bool
     var random: [WidgetPhoto]
     var albums: [WidgetAlbum]
+    /// The named people (nil from an app of before 10.12.2026, empty from a MatPhoto without people).
+    var people: [WidgetPerson]? = nil
+    var keywords: [WidgetKeyword]? = nil
+    var lists: [WidgetList]? = nil
+    /// The photos of the selections the widgets on the home screen show.
+    var selections: [SelectionPhotos]? = nil
 
     func memory(on day: String) -> MemoryDay? {
         memories.first { $0.day == day }
+    }
+
+    func photos(of selection: PhotoSelection) -> SelectionPhotos? {
+        selections?.first { $0.selection == selection }
     }
 
     /// The picture of a photo of this feed.

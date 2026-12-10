@@ -9,7 +9,7 @@
 
 /* Foto */
 "Photo" = "Foto";
-"A photo by chance, your favorites or an album. A new one every hour." = "Ein Zufallsfoto, deine Favoriten oder ein Album. Jede Stunde ein neues.";
+"By chance, your favorites, or the people, albums, keywords and lists you choose – as often as you like." = "Zufällig, deine Favoriten oder die Personen, Alben, Stichwörter und Listen, die du wählst – so oft du willst.";
 "Favorites" = "Favoriten";
 "Album" = "Album";
 "MatPhoto" = "MatPhoto";
@@ -27,7 +27,7 @@
 "By chance" = "Zufällig";
 "An album" = "Ein Album";
 "Show" = "Zeigen";
-"A photo of your MatPhoto: by chance, one of your favorites or of an album." = "Ein Foto aus deinem MatPhoto: zufällig, einer deiner Favoriten oder aus einem Album.";
+"A photo of your MatPhoto: by chance, your favorites, or of the people, albums, keywords and lists you choose." = "Ein Foto aus deinem MatPhoto: zufällig, deine Favoriten oder von den Personen, Alben, Stichwörtern und Listen, die du wählst.";
 
 /* Sicherung */
 "Backup" = "Sicherung";
@@ -53,3 +53,30 @@
 "All photos backed up" = "Alle Fotos gesichert";
 "%@ of %@ photos" = "%@ von %@ Fotos";
 "%@ photos left · %@" = "Noch %@ Fotos · %@";
+
+/* The photo widget: people, albums, keywords, lists and how often */
+"People, albums and more" = "Personen, Alben und mehr";
+"Which photos" = "Welche Fotos";
+"Any of them" = "Irgendwelche davon";
+"The newest" = "Die neuesten";
+"New photo" = "Neues Foto";
+"Every 15 minutes" = "Alle 15 Minuten";
+"Every 30 minutes" = "Alle 30 Minuten";
+"Every hour" = "Jede Stunde";
+"Every 3 hours" = "Alle 3 Stunden";
+"Once a day" = "Einmal am Tag";
+"Person" = "Person";
+"A person" = "Eine Person";
+"Keyword" = "Stichwort";
+"List" = "Liste";
+"All of them on one photo" = "Alle zusammen auf einem Foto";
+"Only favorites" = "Nur Favoriten";
+"Choose what to show" = "Wähle, was du sehen willst";
+"It finds the photos of your choice." = "Es sucht die Fotos deiner Auswahl heraus.";
+"No matching photos" = "Keine passenden Fotos";
+"People" = "Personen";
+"Albums" = "Alben";
+"Keywords" = "Stichwörter";
+"Lists" = "Listen";
+"Smart list" = "Intelligente Liste";
+"Open MatPhoto" = "MatPhoto öffnen";

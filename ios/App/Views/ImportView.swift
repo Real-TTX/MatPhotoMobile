@@ -295,6 +295,7 @@ struct ImportRunView: View {
     @State private var failure: String?
     @State private var failedGroup: String?
     @State private var confirmCancel = false
+    @State private var cleanupOpen = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -326,7 +327,7 @@ struct ImportRunView: View {
                         ProgressView()
                     } else {
                         Button("Start import") { send(start: true) }
-                            .disabled(!groups.contains(where: \.include))
+                            .disabled(!groups.contains(where: \.include) && !groups.flatMap(\.items).contains { $0.fate == "discard" })
                             .accessibilityIdentifier("importNow")
                     }
                 }
@@ -394,8 +395,18 @@ struct ImportRunView: View {
                     .disabled(!group.include)
                     .accessibilityIdentifier("importGroupName")
                     .onChange(of: group.name) { _, _ in edited = true }
-                Toggle("Import this album", isOn: $group.include)
-                    .onChange(of: group.include) { _, _ in edited = true }
+                // what becomes of the album: imported, imported but rejected, discarded, or left out (MatPhoto docs/INBOX-RULES.md)
+                Picker("What happens", selection: Binding(get: { group.include ? (group.fate ?? "import") : "off" }, set: { value in
+                    group.include = value != "off"
+                    group.fate = value == "off" ? (group.fate ?? "import") : value
+                    edited = true
+                })) {
+                    Text("Import as usual").tag("import")
+                    Text("Import, but reject").tag("reject")
+                    Text("Discard").tag("discard")
+                    Text("Leave out").tag("off")
+                }
+                .accessibilityIdentifier("importGroupFate")
 
                 if let details = details(group) {
                     Text(details)
@@ -419,14 +430,7 @@ struct ImportRunView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 4) {
                         ForEach(group.items.prefix(30)) { item in
-                            AuthImage(request: api.importThumb(token, item.id), key: "import/\(token)/\(item.id)", maxPixel: 240)
-                                .frame(width: 64, height: 64)
-                                .clipShape(RoundedRectangle(cornerRadius: 4))
-                                .overlay(alignment: .bottomTrailing) {
-                                    if item.kind == "video" {
-                                        Image(systemName: "play.fill").font(.caption2).foregroundStyle(.white).padding(3).shadow(radius: 1)
-                                    }
-                                }
+                            tile(item, in: group)
                         }
                     }
                 }
@@ -443,6 +447,8 @@ struct ImportRunView: View {
             }
             .opacity(group.include ? 1 : 0.55)
         }
+
+        cleanupSection(run)
 
         if let duplicates = run.duplicates, !duplicates.isEmpty {
             Section {
@@ -493,6 +499,12 @@ struct ImportRunView: View {
             }
 
             LabeledContent("Imported", value: "\(run.imported)")
+            if let rejected = run.rejected, rejected > 0 {
+                LabeledContent("Of them rejected", value: "\(rejected)")
+            }
+            if let discarded = run.discarded, discarded > 0 {
+                LabeledContent("Discarded", value: "\(discarded)")
+            }
             LabeledContent("Left out", value: "\(run.skipped)")
             if run.failed > 0 {
                 LabeledContent("Failed", value: "\(run.failed)")
@@ -506,6 +518,125 @@ struct ImportRunView: View {
 
         Section {
             Button("Done") { dismiss() }
+        }
+    }
+
+    // MARK: - fates and "Tidy up?" (MatPhoto docs/INBOX-RULES.md)
+
+    /// A file of the review: its thumbnail with its fate (rejected: dimmed with an X; discarded: red with a bin), the menu to change it (a long press).
+    private func tile(_ item: ImportItem, in group: ImportGroup) -> some View {
+        let fate = group.fate(of: item)
+        return AuthImage(request: api.importThumb(token, item.id), key: "import/\(token)/\(item.id)", maxPixel: 240)
+            .frame(width: 64, height: 64)
+            .overlay {
+                if fate == "reject" {
+                    Color.black.opacity(0.45)
+                    Image(systemName: "xmark").font(.title3.bold()).foregroundStyle(.white)
+                } else if fate == "discard" {
+                    Color.red.opacity(0.5)
+                    Image(systemName: "trash").font(.title3.bold()).foregroundStyle(.white)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+            .overlay(alignment: .bottomTrailing) {
+                if item.kind == "video" {
+                    Image(systemName: "play.fill").font(.caption2).foregroundStyle(.white).padding(3).shadow(radius: 1)
+                }
+            }
+            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 4))
+            .contextMenu {
+                Text(item.fileName)
+                if let rule = item.rule, !rule.dismissed {
+                    Text(rule.reason)
+                }
+                Button { setFate(item.id, fate: item.rule == nil ? "import" : nil, dismissed: true) } label: { Label("Import this file", systemImage: "checkmark") }
+                Button { setFate(item.id, fate: "reject") } label: { Label("Reject", systemImage: "hand.thumbsdown") }
+                Button(role: .destructive) { setFate(item.id, fate: "discard") } label: { Label("Discard", systemImage: "trash") }
+                Button { setFate(item.id, fate: nil, dismissed: false) } label: { Label("As the album", systemImage: "arrow.uturn.backward") }
+            }
+            .accessibilityLabel(item.fileName)
+            .accessibilityValue(fate == "reject" ? String(localized: "will be rejected") : fate == "discard" ? String(localized: "will be discarded") : "")
+            .accessibilityIdentifier("importTile")
+    }
+
+    /// The fate of one file (nil: as its group); `dismissed` true takes it out of "Tidy up?", false puts it back, nil leaves it.
+    private func setFate(_ id: String, fate: String?, dismissed: Bool? = nil) {
+        for g in groups.indices {
+            if let i = groups[g].items.firstIndex(where: { $0.id == id }) {
+                groups[g].items[i].fate = fate
+                if let dismissed, groups[g].items[i].rule != nil {
+                    groups[g].items[i].rule?.dismissed = dismissed
+                }
+            }
+        }
+        edited = true
+    }
+
+    /// "Tidy up?" (folded, above the duplicates): the files a rule of the inbox names, by reason; discard, reject or keep them all.
+    @ViewBuilder
+    private func cleanupSection(_ run: ImportRun) -> some View {
+        let files = groups.flatMap { group in group.items.filter(\.isCleanup).map { (item: $0, group: group) } }
+        if !files.isEmpty {
+            Section {
+                DisclosureGroup(isExpanded: $cleanupOpen) {
+                    let reasons = Dictionary(grouping: files, by: { $0.item.rule?.reason ?? "" })
+                    ForEach(reasons.keys.sorted(), id: \.self) { reason in
+                        let list = reasons[reason] ?? []
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text(reason).font(.subheadline.weight(.semibold))
+                                Text(Self.ruleText(list.first?.item.rule?.then))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                LazyHStack(spacing: 4) {
+                                    ForEach(list.prefix(40), id: \.item.id) { entry in
+                                        tile(entry.item, in: entry.group)
+                                    }
+                                }
+                            }
+                            .frame(height: 64)
+                        }
+                    }
+                    Button(role: .destructive) { setAll(fate: "discard") } label: { Label("Discard all", systemImage: "trash") }
+                        .accessibilityIdentifier("cleanupDiscardAll")
+                    Button { setAll(fate: "reject") } label: { Label("Reject all", systemImage: "hand.thumbsdown") }
+                    Button { setAll(fate: nil, keep: true) } label: { Label("Keep all", systemImage: "checkmark") }
+                    if let library = run.target?.library ?? targetLibrary {
+                        NavigationLink {
+                            InboxRulesView(api: api, library: library, libraryName: targets.first { $0.id == library }?.name ?? "")
+                        } label: {
+                            Label("Rules of the inbox", systemImage: "slider.horizontal.3")
+                        }
+                    }
+                } label: {
+                    Label(String(localized: "Tidy up? · \(files.count)"), systemImage: "wand.and.stars")
+                }
+                .accessibilityIdentifier("cleanup")
+            } footer: {
+                Text("The rules of the inbox suggest these files. Discard or reject them all, or keep single ones (a long press on a photo).")
+            }
+        }
+    }
+
+    private func setAll(fate: String?, keep: Bool = false) {
+        for g in groups.indices {
+            for i in groups[g].items.indices where groups[g].items[i].isCleanup {
+                groups[g].items[i].fate = keep ? nil : fate
+                if keep {
+                    groups[g].items[i].rule?.dismissed = true
+                }
+            }
+        }
+        edited = true
+    }
+
+    private static func ruleText(_ then: String?) -> String {
+        switch then {
+        case "reject": String(localized: "rejected by the rule")
+        case "discard": String(localized: "discarded by the rule")
+        default: String(localized: "suggested")
         }
     }
 
@@ -580,10 +711,7 @@ struct ImportRunView: View {
     private func send(start: Bool) {
         sending = true
         failedGroup = nil
-        let decision = ImportDecision(target: .init(library: targetLibrary, folder: AlbumPath.clean(targetFolder)),
-                                      groups: groups.map { .init(id: $0.id, name: $0.name.trimmingCharacters(in: .whitespaces), include: $0.include,
-                                                                 existingAlbum: $0.existingAlbum?.id) },
-                                      start: start)
+        let decision = ImportDecision.of(groups: groups, target: .init(library: targetLibrary, folder: AlbumPath.clean(targetFolder)), start: start)
         Task {
             defer { sending = false }
             do {

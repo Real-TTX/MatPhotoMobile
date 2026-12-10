@@ -274,6 +274,65 @@ final class ScreenshotTests: XCTestCase {
         app.terminate()
     }
 
+    /// The rules of the inbox and the fates of the review (MatPhoto docs/INBOX-RULES.md, step 3): an import of the first folder waiting, its review, the
+    /// folded "Tidy up?" opened, the menu of a photo, the rules of the library and one rule. The import stays in its review (a test MatPhoto with the rules).
+    func test5Inbox() throws {
+        try XCTSkipIf((environment["MATPHOTO_SERVER"] ?? "").isEmpty || (environment["MATPHOTO_TOKEN"] ?? "").isEmpty, "no MatPhoto to walk through")
+        let app = launch(signedIn: true)
+        let tabs = app.tabBars.buttons
+        expect(tabs.element(boundBy: 1), in: app, "15-inbox", timeout: 30)
+        tabs.element(boundBy: 1).tap()
+        let add = app.buttons["add"]
+        expect(add, in: app, "15-inbox")
+        add.tap()
+        let importButton = app.buttons["import"]
+        expect(importButton, in: app, "15-inbox")
+        importButton.tap()
+        let folder = app.buttons["waitingFolder"].firstMatch
+        expect(folder, in: app, "15-inbox", timeout: 20)
+        folder.tap()
+        expect(app.buttons["importNow"], in: app, "15-inbox-review", timeout: 120)
+        sleep(3)
+        shot(app, "15-inbox-review")
+
+        let cleanup = app.descendants(matching: .any).matching(identifier: "cleanup").firstMatch
+        for _ in 0..<10 where !(cleanup.exists && cleanup.isHittable) {
+            app.swipeUp()
+        }
+        expect(cleanup, in: app, "15b-inbox-cleanup")
+        cleanup.tap()
+        sleep(3)
+        app.swipeUp()
+        sleep(2)
+        shot(app, "15b-inbox-cleanup")
+
+        // a long press on a photo of "Tidy up?": its fate
+        let tiles = app.descendants(matching: .any).matching(identifier: "importTile")
+        if let tile = (0..<tiles.count).map({ tiles.element(boundBy: $0) }).last(where: { $0.isHittable }) {
+            tile.press(forDuration: 1.2)
+            sleep(1)
+            shot(app, "15c-inbox-fate")
+            app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "Importieren", "Import this file")).firstMatch.tap()
+            sleep(1)
+        }
+
+        // the rules of the library
+        let rules = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", "Regeln des Eingangs", "Rules of the inbox")).firstMatch
+        for _ in 0..<4 where !(rules.exists && rules.isHittable) {
+            app.swipeUp()
+        }
+        expect(rules, in: app, "15d-inbox-rules")
+        rules.tap()
+        let rule = app.descendants(matching: .any).matching(identifier: "inboxRule")
+        expect(rule.firstMatch, in: app, "15d-inbox-rules", timeout: 15)
+        sleep(1)
+        shot(app, "15d-inbox-rules")
+        rule.element(boundBy: rule.count > 1 ? 1 : 0).tap()
+        sleep(2)
+        shot(app, "15e-inbox-rule")
+        app.terminate()
+    }
+
     /// Scrolls the grid a little (the handle shows), drags the handle down by a third of the screen and keeps the screen right after.
     private func scrub(_ app: XCUIApplication, _ name: String) {
         let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6))

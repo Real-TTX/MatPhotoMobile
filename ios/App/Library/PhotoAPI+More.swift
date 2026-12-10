@@ -89,6 +89,19 @@ struct ImportItem: Codable, Identifiable, Hashable, Sendable {
     let duplicate: Bool?
     let state: String?
     let error: String?
+    /// Its own fate (`import`, `reject`, `discard`) or nil: as its group (MatPhoto `docs/INBOX-RULES.md`, step 3; nil from an older MatPhoto).
+    var fate: String?
+    /// The rule of the inbox that fits it: the file is in "Tidy up?" unless dismissed.
+    var rule: ImportRule?
+
+    var isCleanup: Bool { rule.map { !$0.dismissed } ?? false }
+}
+
+/// Why a file is in "Tidy up?": the words of the rule, what it does (`suggest`, `reject`, `discard`), whether the person took it back out.
+struct ImportRule: Codable, Hashable, Sendable {
+    let reason: String
+    let then: String
+    var dismissed: Bool
 }
 
 struct ImportAlbumRef: Codable, Hashable, Sendable {
@@ -109,7 +122,16 @@ struct ImportGroup: Codable, Identifiable, Hashable, Sendable {
     var include: Bool
     var existingAlbum: ImportAlbumRef?
     let itemCount: Int
-    let items: [ImportItem]
+    var items: [ImportItem]
+    /// What becomes of its files: `import`, `reject`, `discard` (nil from an older MatPhoto: import); `include` false = left out.
+    var fate: String?
+
+    /// What becomes of a file of this group: its own fate, else the group's; a file of a group left out only with a fate of its own `discard`.
+    func fate(of item: ImportItem) -> String? {
+        if item.fate == "discard" { return "discard" }
+        guard include else { return nil }
+        return item.fate ?? fate ?? "import"
+    }
 }
 
 struct ImportAlbumChoice: Codable, Identifiable, Hashable, Sendable {
@@ -148,6 +170,10 @@ struct ImportRun: Codable, Sendable {
     let albumChoices: [ImportAlbumChoice]?
     let duplicates: [ImportItem]?
     let unreadable: [ImportItem]?
+    /// The ids of the files of "Tidy up?"; the files the run rejected and discarded (nil from an older MatPhoto).
+    let cleanup: [String]?
+    let rejected: Int?
+    let discarded: Int?
 
     var isWorking: Bool { state == "collecting" || state == "analyzing" || state == "importing" }
     var isFinished: Bool { state == "done" || state == "failed" || state == "cancelled" }
@@ -179,6 +205,7 @@ struct ImportDecision: Encodable, Sendable {
         let name: String
         let include: Bool
         let existingAlbum: String?
+        var fate: String?
 
         func encode(to encoder: Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
@@ -187,14 +214,41 @@ struct ImportDecision: Encodable, Sendable {
             try container.encode(include, forKey: .include)
             // null = a new folder (the key is sent: left out it would keep the album chosen before)
             try container.encode(existingAlbum, forKey: .existingAlbum)
+            try container.encodeIfPresent(fate, forKey: .fate)
         }
 
-        enum CodingKeys: String, CodingKey { case id, name, include, existingAlbum }
+        enum CodingKeys: String, CodingKey { case id, name, include, existingAlbum, fate }
+    }
+
+    /// The fate of one file: `fate` null = as its group (the key is sent), `dismissed` true = taken out of "Tidy up?".
+    struct Item: Encodable, Sendable {
+        let id: String
+        let fate: String?
+        let dismissed: Bool?
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(id, forKey: .id)
+            try container.encode(fate, forKey: .fate)
+            try container.encodeIfPresent(dismissed, forKey: .dismissed)
+        }
+
+        enum CodingKeys: String, CodingKey { case id, fate, dismissed }
     }
 
     let target: Target
     let groups: [Group]
     let start: Bool
+    var items: [Item]? = nil
+
+    /// The decision of the review as the person left it: every group with its fate, every file with a fate of its own or a rule.
+    static func of(groups: [ImportGroup], target: Target, start: Bool) -> ImportDecision {
+        ImportDecision(target: target,
+                       groups: groups.map { .init(id: $0.id, name: $0.name.trimmingCharacters(in: .whitespaces), include: $0.include, existingAlbum: $0.existingAlbum?.id,
+                                                  fate: $0.fate) },
+                       start: start,
+                       items: groups.flatMap(\.items).filter { $0.fate != nil || $0.rule != nil }.map { .init(id: $0.id, fate: $0.fate, dismissed: $0.rule?.dismissed) })
+    }
 }
 
 extension PhotoAPI {
@@ -279,5 +333,27 @@ extension PhotoAPI {
 
     func importHistory() async throws -> [ImportHistoryRow] {
         try await client.get("import/history")
+    }
+
+    // MARK: the rules of the inbox (MatPhoto `docs/INBOX-RULES.md`, step 3)
+
+    func inboxRules(_ library: String) async throws -> InboxRuleSet {
+        try await client.get("libraries/\(library)/inbox-rules")
+    }
+
+    /// Saves the rules of a library; nil = back to MatPhoto's default.
+    func saveInboxRules(_ library: String, _ rules: [InboxRule]?) async throws -> InboxRuleSet {
+        struct Body: Encodable {
+            let rules: [InboxRule]?
+
+            func encode(to encoder: Encoder) throws {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encode(rules, forKey: .rules) // null is sent: the default
+            }
+
+            enum CodingKeys: String, CodingKey { case rules }
+        }
+
+        return try await client.put("libraries/\(library)/inbox-rules", body: Body(rules: rules))
     }
 }

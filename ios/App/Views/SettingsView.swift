@@ -195,6 +195,17 @@ struct LibrariesSection: View {
             }
             .accessibilityIdentifier("rejectedLink")
 
+            // the rules of the inbox of each library this account may change (MatPhoto docs/INBOX-RULES.md, step 3)
+            ForEach(library.libraries.filter(\.canWrite)) { lib in
+                NavigationLink {
+                    InboxRulesView(api: library.api, library: lib.id, libraryName: lib.name)
+                } label: {
+                    Label(library.libraries.count > 1 ? String(localized: "Rules of the inbox of \(lib.name)") : String(localized: "Rules of the inbox"),
+                          systemImage: "wand.and.stars")
+                }
+                .accessibilityIdentifier("inboxRulesLink")
+            }
+
             Button {
                 Task { await library.sync() }
             } label: {

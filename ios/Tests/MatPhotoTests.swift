@@ -467,4 +467,63 @@ final class RejectedTests: XCTestCase {
         XCTAssertTrue(mixed[0].contains("Familie") && mixed[0].contains("30"))
         XCTAssertTrue(mixed[1].contains("Haus") && mixed[1].contains("7"))
     }
+
+    // MARK: - the rules of the inbox and the fates of the review (MatPhoto docs/INBOX-RULES.md, step 3)
+
+    /// The review as MatPhoto answers it: fates, rules, "Tidy up?"; an older MatPhoto without them still reads.
+    func testTheReviewReadsFatesAndRulesAndAnOlderMatPhotoToo() throws {
+        let json = #"{"token":"t","state":"review","total":3,"done":3,"imported":0,"skipped":0,"failed":0,"groups":[{"id":"5","name":"2026.12.01","include":true,"itemCount":3,"fate":"import","items":[{"id":"1","fileName":"Screenshot.png","rule":{"reason":"Bildschirmfotos","then":"suggest","dismissed":false}},{"id":"2","fileName":"IMG-WA.jpg","fate":"discard","rule":{"reason":"Kassenzettel","then":"discard","dismissed":false}},{"id":"3","fileName":"IMG.jpg"}]}],"cleanup":["1","2"],"rejected":0,"discarded":0}"#
+        let run = try JSONDecoder().decode(ImportRun.self, from: Data(json.utf8))
+        let group = try XCTUnwrap(run.groups.first)
+        XCTAssertEqual(run.cleanup, ["1", "2"])
+        XCTAssertEqual(group.items.filter(\.isCleanup).map(\.id), ["1", "2"])
+        XCTAssertEqual(group.items.map { group.fate(of: $0) }, ["import", "discard", "import"])
+
+        let older = #"{"token":"t","state":"review","total":1,"done":1,"imported":0,"skipped":0,"failed":0,"groups":[{"id":"5","name":"A","include":false,"itemCount":1,"items":[{"id":"3","fileName":"IMG.jpg"}]}]}"#
+        let old = try JSONDecoder().decode(ImportRun.self, from: Data(older.utf8))
+        XCTAssertNil(old.cleanup)
+        XCTAssertNil(old.groups[0].fate(of: old.groups[0].items[0]), "a group left out imports nothing")
+    }
+
+    /// The decision sends every group with its fate and every file with a fate or a rule: `fate` null = as its group, `dismissed` = out of "Tidy up?".
+    func testTheDecisionSendsTheFatesOfGroupsAndFiles() throws {
+        var group = ImportGroup(id: "5", position: 1, name: " Urlaub ", startDate: nil, endDate: nil, place: nil, reason: nil, reasonText: nil, include: true, existingAlbum: nil,
+                                itemCount: 3, items: [
+                                    ImportItem(id: "1", fileName: "a", kind: nil, takenDate: nil, city: nil, duplicate: nil, state: nil, error: nil,
+                                               fate: nil, rule: ImportRule(reason: "Bildschirmfotos", then: "suggest", dismissed: true)),
+                                    ImportItem(id: "2", fileName: "b", kind: nil, takenDate: nil, city: nil, duplicate: nil, state: nil, error: nil, fate: "reject"),
+                                    ImportItem(id: "3", fileName: "c", kind: nil, takenDate: nil, city: nil, duplicate: nil, state: nil, error: nil),
+                                ], fate: "reject")
+        group.include = true
+        let decision = ImportDecision.of(groups: [group], target: .init(library: "1", folder: ""), start: true)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(decision)) as? [String: Any])
+        let groups = try XCTUnwrap(object["groups"] as? [[String: Any]])
+        XCTAssertEqual(groups[0]["fate"] as? String, "reject")
+        XCTAssertEqual(groups[0]["name"] as? String, "Urlaub")
+        let items = try XCTUnwrap(object["items"] as? [[String: Any]])
+        XCTAssertEqual(items.count, 2)
+        XCTAssertTrue(items[0]["fate"] is NSNull, "null is sent: as its group")
+        XCTAssertEqual(items[0]["dismissed"] as? Bool, true)
+        XCTAssertEqual(items[1]["fate"] as? String, "reject")
+        XCTAssertNil(items[1]["dismissed"])
+    }
+
+    /// The rules as MatPhoto answers and keeps them: only the conditions a rule has are written, null = back to the default.
+    func testTheRulesOfTheInboxReadAndWriteMatPhotosJSON() throws {
+        let json = #"{"version":1,"rules":[{"name":"","enabled":true,"when":{"kinds":["screenshots"],"sources":[],"cameras":[],"aspects":[],"from":null,"to":null},"then":"suggest"},{"name":"Kassenzettel","enabled":false,"when":{"kinds":[],"sources":["WhatsApp"],"cameras":[],"aspects":["tall"],"from":"2026-01-01","to":null},"then":"discard"}],"custom":true,"canChange":true}"#
+        let set = try JSONDecoder().decode(InboxRuleSet.self, from: Data(json.utf8))
+        XCTAssertEqual(set.rules.count, 2)
+        XCTAssertTrue(set.custom && set.canChange)
+        XCTAssertEqual(set.rules[1].when.sources, ["WhatsApp"])
+        XCTAssertEqual(set.rules[1].when.from, "2026-01-01")
+        XCTAssertFalse(set.rules[1].enabled)
+        XCTAssertEqual(set.rules[1].summary, "Kassenzettel")
+
+        let written = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(set.rules[1])) as? [String: Any])
+        let when = try XCTUnwrap(written["when"] as? [String: Any])
+        XCTAssertEqual(Set(when.keys), ["sources", "aspects", "from"])
+        XCTAssertNil(written["id"], "the id of the list is never sent")
+        XCTAssertEqual(InboxRule.words(" WhatsApp, download ,WhatsApp,, "), ["WhatsApp", "download"])
+        XCTAssertTrue(InboxRule().when.isEmpty)
+    }
 }

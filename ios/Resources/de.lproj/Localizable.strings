@@ -531,3 +531,18 @@
 
 /* Kopf der Einstellungen */
 "Version %@" = "Version %@";
+
+/* the image model (MatPhoto docs/INBOX-RULES.md, step 4) */
+"Understand the pictures (image model)" = "Bilder verstehen (Bildmodell)";
+"Looked at" = "Angesehen";
+"The image model is not installed on this MatPhoto." = "Das Bildmodell ist auf diesem MatPhoto nicht installiert.";
+"A small model on the server looks at every photo of this library once. Only with it do “Like photos you rejected” and “Content” work." = "Ein kleines Modell auf dem Server sieht sich jedes Foto dieser Bibliothek einmal an. Nur damit wirken „Ähnlich wie abgelehnte Fotos“ und „Inhalt“.";
+"Like photos you rejected" = "Ähnlich wie abgelehnte Fotos";
+"No" = "Nein";
+"Content: what the picture shows" = "Inhalt: was das Bild zeigt";
+"When: the image model" = "Wenn: das Bildmodell";
+"Like the photos rejected or discarded in this library; content in words separated by commas: “Zähler, Heizung, Kassenzettel”. Only where the image model of the library is on." = "Ähnlich den Fotos, die in dieser Bibliothek abgelehnt oder verworfen wurden; Inhalt in Wörtern mit Kommas: „Zähler, Heizung, Kassenzettel“. Nur wenn das Bildmodell der Bibliothek an ist.";
+"Loose (roughly alike)" = "Locker (ungefähr ähnlich)";
+"Strict (almost the same)" = "Streng (fast gleich)";
+"Normal" = "Normal";
+"like rejected photos" = "wie abgelehnte Fotos";

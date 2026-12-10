@@ -17,6 +17,7 @@ struct InboxRulesView: View {
     @State private var saving = false
     @State private var failure: String?
     @State private var outdated = false
+    @State private var model: ImageModelState?
 
     var body: some View {
         Form {
@@ -25,6 +26,24 @@ struct InboxRulesView: View {
             } else if !loaded {
                 ProgressView()
             } else {
+                if let model {
+                    Section {
+                        if model.available {
+                            Toggle("Understand the pictures (image model)", isOn: Binding(get: { model.enabled }, set: { on in switchModel(on) }))
+                                .disabled(!canChange)
+                                .accessibilityIdentifier("imageModel")
+                            if model.enabled && model.total > 0 {
+                                LabeledContent("Looked at", value: "\(model.done) / \(model.total)")
+                            }
+                        } else {
+                            Text("The image model is not installed on this MatPhoto.")
+                                .foregroundStyle(.secondary)
+                        }
+                    } footer: {
+                        Text("A small model on the server looks at every photo of this library once. Only with it do “Like photos you rejected” and “Content” work.")
+                    }
+                }
+
                 Section {
                     ForEach($rules) { $rule in
                         NavigationLink {
@@ -116,11 +135,24 @@ struct InboxRulesView: View {
 
     private func take(_ set: InboxRuleSet) {
         rules = set.rules
+        model = set.imageModel
         custom = set.custom
         canChange = set.canChange
         changed = false
         toDefault = false
         loaded = true
+    }
+
+    private func switchModel(_ on: Bool) {
+        Task {
+            do {
+                model = try await api.setImageModel(library, on).imageModel
+            } catch let error as MatAPIError {
+                failure = error.message
+            } catch {
+                failure = error.localizedDescription
+            }
+        }
     }
 
     private func save() {
@@ -183,6 +215,21 @@ struct InboxRuleEditor: View {
             Section("When: taken") {
                 day("From", \.when.from)
                 day("Until", \.when.to)
+            }
+
+            Section {
+                Picker("Like photos you rejected", selection: Binding(get: { rule.when.similar ?? "" }, set: { rule.when.similar = $0.isEmpty ? nil : $0 })) {
+                    Text("No").tag("")
+                    ForEach(InboxRule.similarKinds, id: \.self) { kind in
+                        Text(InboxRule.similarName(kind)).tag(kind)
+                    }
+                }
+                TextField("Content: what the picture shows", text: words(\.when.contents))
+                    .autocorrectionDisabled()
+            } header: {
+                Text("When: the image model")
+            } footer: {
+                Text("Like the photos rejected or discarded in this library; content in words separated by commas: “Zähler, Heizung, Kassenzettel”. Only where the image model of the library is on.")
             }
 
             Section("Then") {

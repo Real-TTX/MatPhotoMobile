@@ -6,6 +6,16 @@ struct InboxRuleSet: Decodable, Sendable {
     let rules: [InboxRule]
     let custom: Bool
     let canChange: Bool
+    /// The image model of the library (step 4; nil from an older MatPhoto).
+    let imageModel: ImageModelState?
+}
+
+/// The image model of a library on the server: switched on, its files there, how many photos it has looked at.
+struct ImageModelState: Decodable, Sendable, Equatable {
+    let enabled: Bool
+    let available: Bool
+    let done: Int
+    let total: Int
 }
 
 /// One rule of the inbox (MatPhoto `docs/INBOX-RULES.md`, step 3 – the same JSON as ThixPhoto's `.thixphoto/inbox-rules.json`): when every condition it names
@@ -18,6 +28,9 @@ struct InboxRule: Codable, Identifiable, Hashable, Sendable {
         var aspects: [String] = []
         var from: String?
         var to: String?
+        /// Step 4: words of what the picture shows, and "like the photos you rejected" (`loose`, `normal`, `strict`).
+        var contents: [String] = []
+        var similar: String?
 
         init() {}
 
@@ -29,6 +42,8 @@ struct InboxRule: Codable, Identifiable, Hashable, Sendable {
             aspects = try container.decodeIfPresent([String].self, forKey: .aspects) ?? []
             from = try container.decodeIfPresent(String.self, forKey: .from)
             to = try container.decodeIfPresent(String.self, forKey: .to)
+            contents = try container.decodeIfPresent([String].self, forKey: .contents) ?? []
+            similar = try container.decodeIfPresent(String.self, forKey: .similar)
         }
 
         /// Only the conditions the rule has (as MatPhoto writes them).
@@ -40,11 +55,16 @@ struct InboxRule: Codable, Identifiable, Hashable, Sendable {
             if !aspects.isEmpty { try container.encode(aspects, forKey: .aspects) }
             try container.encodeIfPresent(from, forKey: .from)
             try container.encodeIfPresent(to, forKey: .to)
+            if !contents.isEmpty { try container.encode(contents, forKey: .contents) }
+            try container.encodeIfPresent(similar, forKey: .similar)
         }
 
-        var isEmpty: Bool { kinds.isEmpty && sources.isEmpty && cameras.isEmpty && aspects.isEmpty && from == nil && to == nil }
+        var isEmpty: Bool { kinds.isEmpty && sources.isEmpty && cameras.isEmpty && aspects.isEmpty && from == nil && to == nil && contents.isEmpty && similar == nil }
 
-        enum CodingKeys: String, CodingKey { case kinds, sources, cameras, aspects, from, to }
+        /// The rule asks the image model of the library.
+        var needsImageModel: Bool { similar != nil || !contents.isEmpty }
+
+        enum CodingKeys: String, CodingKey { case kinds, sources, cameras, aspects, from, to, contents, similar }
     }
 
     /// Only on this device, for the lists of SwiftUI (never sent).
@@ -83,6 +103,16 @@ struct InboxRule: Codable, Identifiable, Hashable, Sendable {
     static let aspects = ["square", "portrait", "landscape", "tall", "wide"]
 
     static let actions = ["suggest", "reject", "discard"]
+
+    static let similarKinds = ["loose", "normal", "strict"]
+
+    static func similarName(_ similar: String) -> String {
+        switch similar {
+        case "loose": String(localized: "Loose (roughly alike)")
+        case "strict": String(localized: "Strict (almost the same)")
+        default: String(localized: "Normal")
+        }
+    }
 
     static func kindName(_ kind: String) -> String {
         switch kind {
@@ -124,6 +154,8 @@ struct InboxRule: Codable, Identifiable, Hashable, Sendable {
         if !when.sources.isEmpty { parts.append(String(localized: "from “\(when.sources.joined(separator: " / "))”")) }
         if !when.cameras.isEmpty { parts.append(String(localized: "camera \(when.cameras.joined(separator: " / "))")) }
         if !when.aspects.isEmpty { parts.append(when.aspects.map(Self.aspectName).joined(separator: " / ")) }
+        if when.similar != nil { parts.append(String(localized: "like rejected photos")) }
+        if !when.contents.isEmpty { parts.append(when.contents.joined(separator: " / ")) }
         if when.from != nil || when.to != nil { parts.append([when.from, when.to].map { $0 ?? "…" }.joined(separator: " – ")) }
         return parts.isEmpty ? String(localized: "No condition") : parts.joined(separator: " · ")
     }

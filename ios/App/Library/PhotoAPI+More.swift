@@ -342,6 +342,11 @@ extension PhotoAPI {
     }
 
     /// Saves the rules of a library; nil = back to MatPhoto's default.
+    /// Switches the image model of a library on or off (step 4; an Editor of it).
+    func setImageModel(_ library: String, _ on: Bool) async throws -> InboxRuleSet {
+        try await client.put("libraries/\(library)/inbox-rules", body: ["imageModel": on])
+    }
+
     func saveInboxRules(_ library: String, _ rules: [InboxRule]?) async throws -> InboxRuleSet {
         struct Body: Encodable {
             let rules: [InboxRule]?

@@ -557,4 +557,27 @@ final class RejectedTests: XCTestCase {
         XCTAssertEqual(olderNever["photoCount"] as? Int, NotBackedUp.maxSent + 10)
         XCTAssertNotEqual(body, body.withoutPhotoList)
     }
+
+    // MARK: - the image model (MatPhoto docs/INBOX-RULES.md, step 4)
+
+    /// The rules carry "like rejected photos" and "content"; the answer the state of the image model of the library.
+    func testTheRulesOfStep4AndTheImageModelAreReadAndWritten() throws {
+        let json = #"{"version":1,"rules":[{"name":"","enabled":true,"when":{"kinds":[],"sources":[],"cameras":[],"aspects":[],"from":null,"to":null,"contents":["Zähler","Heizung"],"similar":"strict"},"then":"discard"}],"custom":true,"canChange":true,"imageModel":{"enabled":true,"available":true,"done":120,"total":2974}}"#
+        let set = try JSONDecoder().decode(InboxRuleSet.self, from: Data(json.utf8))
+        XCTAssertEqual(set.imageModel, ImageModelState(enabled: true, available: true, done: 120, total: 2974))
+        let rule = try XCTUnwrap(set.rules.first)
+        XCTAssertEqual(rule.when.contents, ["Zähler", "Heizung"])
+        XCTAssertEqual(rule.when.similar, "strict")
+        XCTAssertTrue(rule.when.needsImageModel)
+        XCTAssertFalse(rule.when.isEmpty)
+
+        let written = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(rule)) as? [String: Any])
+        let when = try XCTUnwrap(written["when"] as? [String: Any])
+        XCTAssertEqual(Set(when.keys), ["contents", "similar"])
+
+        // an older MatPhoto: no image model, no new conditions
+        let older = try JSONDecoder().decode(InboxRuleSet.self, from: Data(#"{"rules":[{"when":{"kinds":["screenshots"]},"then":"suggest"}],"custom":false,"canChange":true}"#.utf8))
+        XCTAssertNil(older.imageModel)
+        XCTAssertFalse(older.rules[0].when.needsImageModel)
+    }
 }

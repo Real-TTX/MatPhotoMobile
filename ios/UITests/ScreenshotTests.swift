@@ -330,6 +330,12 @@ final class ScreenshotTests: XCTestCase {
         rule.element(boundBy: rule.count > 1 ? 1 : 0).tap()
         sleep(2)
         shot(app, "15e-inbox-rule")
+        // step 4: the conditions of the image model, at the end of the rule
+        for _ in 0..<4 {
+            app.swipeUp()
+        }
+        sleep(1)
+        shot(app, "15f-inbox-rule-model")
         app.terminate()
     }
 

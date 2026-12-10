@@ -11,6 +11,12 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                // the app at the top, as the head of the menu of the PWAs: logo, name, version and the MatPhoto shown
+                Section {
+                    MatAppHeader(logo: Image("Logo"), name: "MatPhoto", lines: [String(localized: "Version \(Self.version)")]
+                                 + (model.current.map { [$0.name + " · " + $0.detail] } ?? []))
+                }
+
                 Section {
                     ForEach(model.connections) { connection in
                         NavigationLink {

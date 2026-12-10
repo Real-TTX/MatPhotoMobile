@@ -528,3 +528,6 @@
 "Never backed up" = "Nie gesichert";
 "Photos of this iPhone" = "Fotos dieses iPhones";
 "The photos of the albums you choose here are never backed up, for every target – make an album “Never back up” in Photos and put such photos into it." = "Die Fotos der Alben, die du hier auswählst, werden nie gesichert – für jedes Ziel. Lege in Fotos ein Album „Nie sichern“ an und lege solche Fotos hinein.";
+
+/* Kopf der Einstellungen */
+"Version %@" = "Version %@";

@@ -54,6 +54,16 @@ struct BackupDeviceBody: Encodable, Equatable, Sendable {
         var screenshots: Bool
         var since: String?
         var wifiOnly: Bool
+        /// What this iPhone never backs up (MatPhoto docs/INBOX-RULES.md, step 2); nil sends nothing (as before).
+        var notBackedUp: NotBackedUp?
+
+        /// The albums of Photos by their names, the single photos by their ids in Photos (the newest marks first), how many, and that hidden photos never go.
+        struct NotBackedUp: Encodable, Equatable, Sendable {
+            var albums: [String]
+            var photos: [String]?
+            var photoCount: Int
+            var hidden = true
+        }
 
         func encode(to encoder: Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
@@ -67,9 +77,17 @@ struct BackupDeviceBody: Encodable, Equatable, Sendable {
             try container.encode(screenshots, forKey: .screenshots)
             try container.encode(since, forKey: .since)
             try container.encode(wifiOnly, forKey: .wifiOnly)
+            try container.encodeIfPresent(notBackedUp, forKey: .notBackedUp)
         }
 
-        private enum CodingKeys: String, CodingKey { case albums, videos, screenshots, since, wifiOnly }
+        private enum CodingKeys: String, CodingKey { case albums, videos, screenshots, since, wifiOnly, notBackedUp }
+    }
+
+    /// The same without the list of single photos (an older MatPhoto takes at most 16,000 characters of a selection); the count stays.
+    var withoutPhotoList: BackupDeviceBody {
+        var copy = self
+        copy.selection.notBackedUp?.photos = nil
+        return copy
     }
 
     var name: String

@@ -39,11 +39,13 @@ struct BackupTarget: Codable, Identifiable, Hashable, Sendable {
         return "\(root)/\(year)/\(year).\(String(format: "%02d", parts.month ?? 0))"
     }
 
-    /// What MatPhoto keeps of this device: its name, the library, what it backs up (the albums by their names in Photos).
-    func deviceBody(albumNames: [String]) -> BackupDeviceBody {
+    /// What MatPhoto keeps of this device: its name, the library, what it backs up (the albums by their names in Photos) and what it never backs up.
+    func deviceBody(albumNames: [String], notBackedUp: NotBackedUp = NotBackedUp.load()) -> BackupDeviceBody {
         BackupDeviceBody(name: DeviceIdentity.name, library: library ?? "",
                          selection: .init(albums: albumNames, videos: includeVideos, screenshots: includeScreenshots,
-                                          since: since.map { ISO8601DateFormatter().string(from: $0) }, wifiOnly: wifiOnly))
+                                          since: since.map { ISO8601DateFormatter().string(from: $0) }, wifiOnly: wifiOnly,
+                                          notBackedUp: .init(albums: notBackedUp.albumNames(), photos: Array(notBackedUp.photos.prefix(NotBackedUp.maxSent)),
+                                                             photoCount: notBackedUp.photos.count)))
     }
 
     /// The names of the albums chosen, as Photos shows them.
@@ -73,6 +75,69 @@ extension BackupTarget {
         includeScreenshots = try container.decodeIfPresent(Bool.self, forKey: .includeScreenshots) ?? true
         wifiOnly = try container.decodeIfPresent(Bool.self, forKey: .wifiOnly) ?? true
         since = try container.decodeIfPresent(Date.self, forKey: .since)
+    }
+}
+
+/// What this iPhone never backs up, for every target (MatPhoto docs/INBOX-RULES.md, step 2): albums of Photos ("Nicht sichern aus Album …") and single photos
+/// ("Nicht sichern"), by their local identifiers, kept in the app group. Photos hidden in Photos are never backed up anyway (they are never fetched).
+/// A photo backed up before stays where it went.
+struct NotBackedUp: Codable, Equatable, Sendable {
+    /// The albums of Photos whose photos are never backed up.
+    var albums: [String] = []
+    /// Single photos never backed up, the newest mark first.
+    var photos: [String] = []
+
+    /// The most photo ids MatPhoto keeps in the device's selection.
+    static let maxSent = 5000
+
+    private static let key = "backup.notBackedUp"
+
+    static func load() -> NotBackedUp {
+        guard let data = AppGroup.defaults.data(forKey: key), let stored = try? JSONDecoder().decode(NotBackedUp.self, from: data) else { return NotBackedUp() }
+        return stored
+    }
+
+    static func save(_ value: NotBackedUp) {
+        if let data = try? JSONEncoder().encode(value) {
+            AppGroup.defaults.set(data, forKey: key)
+        }
+    }
+
+    var isEmpty: Bool { albums.isEmpty && photos.isEmpty }
+
+    func contains(photo id: String) -> Bool { photos.contains(id) }
+
+    /// Marks a photo (or takes the mark away); the newest mark first.
+    mutating func toggle(photo id: String) {
+        if let index = photos.firstIndex(of: id) {
+            photos.remove(at: index)
+        } else {
+            photos.insert(id, at: 0)
+        }
+    }
+
+    /// Every photo never backed up: the ones marked and those in the albums chosen (read from Photos now: an album changes).
+    func assetIDs() -> Set<String> {
+        var ids = Set(photos)
+        guard !albums.isEmpty else { return ids }
+        PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: albums, options: nil).enumerateObjects { collection, _, _ in
+            PHAsset.fetchAssets(in: collection, options: nil).enumerateObjects { asset, _, _ in
+                ids.insert(asset.localIdentifier)
+            }
+        }
+
+        return ids
+    }
+
+    /// The names of the albums, as Photos shows them (MatPhoto shows them in Settings → Geräte).
+    func albumNames() -> [String] {
+        guard !albums.isEmpty else { return [] }
+        var names: [String] = []
+        PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: albums, options: nil).enumerateObjects { collection, _, _ in
+            names.append(collection.localizedTitle ?? "")
+        }
+
+        return names
     }
 }
 

@@ -526,4 +526,35 @@ final class RejectedTests: XCTestCase {
         XCTAssertEqual(InboxRule.words(" WhatsApp, download ,WhatsApp,, "), ["WhatsApp", "download"])
         XCTAssertTrue(InboxRule().when.isEmpty)
     }
+
+    // MARK: - never back up (MatPhoto docs/INBOX-RULES.md, step 2)
+
+    /// A mark goes first, a second tap takes it away; the device tells MatPhoto the photos (the newest marks first, at most 5000), how many, and that hidden ones never go.
+    func testPhotosNeverBackedUpGoIntoTheSelectionOfTheDevice() throws {
+        var never = NotBackedUp()
+        never.toggle(photo: "A/L0/001")
+        never.toggle(photo: "B/L0/001")
+        XCTAssertEqual(never.photos, ["B/L0/001", "A/L0/001"])
+        never.toggle(photo: "A/L0/001")
+        XCTAssertEqual(never.photos, ["B/L0/001"])
+        XCTAssertEqual(never.assetIDs(), ["B/L0/001"])
+
+        var many = NotBackedUp()
+        many.photos = (0..<(NotBackedUp.maxSent + 10)).map { "P\($0)/L0/001" }
+        let body = BackupTarget(connectionID: "c", library: "1").deviceBody(albumNames: [], notBackedUp: many)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(body)) as? [String: Any])
+        let selection = try XCTUnwrap(object["selection"] as? [String: Any])
+        let notBackedUp = try XCTUnwrap(selection["notBackedUp"] as? [String: Any])
+        XCTAssertEqual((notBackedUp["photos"] as? [String])?.count, NotBackedUp.maxSent)
+        XCTAssertEqual(notBackedUp["photoCount"] as? Int, NotBackedUp.maxSent + 10)
+        XCTAssertEqual(notBackedUp["hidden"] as? Bool, true)
+        XCTAssertEqual(notBackedUp["albums"] as? [String], [])
+
+        // an older MatPhoto: the same without the list, the count stays
+        let older = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(body.withoutPhotoList)) as? [String: Any])
+        let olderNever = try XCTUnwrap((older["selection"] as? [String: Any])?["notBackedUp"] as? [String: Any])
+        XCTAssertNil(olderNever["photos"])
+        XCTAssertEqual(olderNever["photoCount"] as? Int, NotBackedUp.maxSent + 10)
+        XCTAssertNotEqual(body, body.withoutPhotoList)
+    }
 }

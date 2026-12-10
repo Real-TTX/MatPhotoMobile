@@ -333,6 +333,47 @@ final class ScreenshotTests: XCTestCase {
         app.terminate()
     }
 
+    /// "Never back up" of the backup page (MatPhoto docs/INBOX-RULES.md, step 2): the section, two photos of this iPhone marked, the marked ones only, the albums.
+    /// The simulator needs photos and the access to them (`simctl addmedia`, `simctl privacy … grant photos`); the marks are taken away again at the end.
+    func test6NeverBackUp() throws {
+        try XCTSkipIf((environment["MATPHOTO_SERVER"] ?? "").isEmpty || (environment["MATPHOTO_TOKEN"] ?? "").isEmpty, "no MatPhoto to walk through")
+        let app = launch(signedIn: true)
+        let tabs = app.tabBars.buttons
+        expect(tabs.element(boundBy: 3), in: app, "16-never", timeout: 30)
+        tabs.element(boundBy: 3).tap()
+        let photosLink = app.buttons["notBackedUpPhotos"]
+        for _ in 0..<5 where !(photosLink.exists && photosLink.isHittable) {
+            app.swipeUp()
+        }
+        expect(photosLink, in: app, "16-never")
+        photosLink.tap()
+        let photo = app.buttons.matching(identifier: "devicePhoto")
+        expect(photo.firstMatch, in: app, "16b-never-photos", timeout: 15)
+        sleep(2)
+        photo.element(boundBy: 1).tap()
+        photo.element(boundBy: 4).tap()
+        sleep(1)
+        shot(app, "16b-never-photos")
+        app.segmentedControls.buttons.element(boundBy: 1).tap()
+        sleep(1)
+        shot(app, "16c-never-marked")
+        app.navigationBars.buttons.firstMatch.tap()
+        sleep(1)
+        shot(app, "16-never")
+        let albums = app.buttons["notBackedUpAlbums"]
+        albums.tap()
+        sleep(2)
+        shot(app, "16d-never-albums")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        // the marks go again (the next run starts the same)
+        photosLink.tap()
+        expect(photo.firstMatch, in: app, "16b-never-photos", timeout: 15)
+        photo.element(boundBy: 1).tap()
+        photo.element(boundBy: 4).tap()
+        app.terminate()
+    }
+
     /// Scrolls the grid a little (the handle shows), drags the handle down by a third of the screen and keeps the screen right after.
     private func scrub(_ app: XCUIApplication, _ name: String) {
         let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6))

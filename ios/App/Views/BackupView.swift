@@ -23,6 +23,7 @@ struct BackupView: View {
                 case .authorized, .limited:
                     warnings
                     targetsSection
+                    NotBackedUpSection()
                     waitingSection
                     if targets.contains(where: \.enabled) {
                         nowSection

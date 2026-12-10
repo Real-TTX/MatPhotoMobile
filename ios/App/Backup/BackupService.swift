@@ -644,7 +644,13 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         let id = state.target.id
         Task.detached(priority: .utility) {
             do {
-                let device = try await account.api.registerDevice(body)
+                let device: BackupDevice
+                do {
+                    device = try await account.api.registerDevice(body)
+                } catch let error as MatAPIError where error.status == 400 && (error.field ?? "").hasPrefix("selection") && body.selection.notBackedUp?.photos != nil {
+                    // an older MatPhoto takes at most 16,000 characters of a selection: without the list of single photos (the count stays)
+                    device = try await account.api.registerDevice(body.withoutPhotoList)
+                }
                 self.queue.async {
                     guard let state = self.states[id] else { return }
                     state.registering = false
@@ -1283,12 +1289,17 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
     /// Every photo of a target, newest first: all of the iPhone, or those of the albums chosen (a photo in two of them once).
     /// Every photo of the target, newest first, until `body` answers false; each in a pool of its own (a library of tens of thousands of photos would
     /// keep every PHAsset until the end).
+    /// What this iPhone never backs up (`NotBackedUp`: albums and single photos) is left out for every target.
     static func forEachAsset(of target: BackupTarget, _ body: (PHAsset) -> Bool) {
         let options = fetchOptions(target)
+        let never = NotBackedUp.load().assetIDs()
         guard !target.albums.isEmpty else {
             let result = PHAsset.fetchAssets(with: options)
             for index in 0..<result.count {
-                let more = autoreleasepool { body(result.object(at: index)) }
+                let more = autoreleasepool {
+                    let asset = result.object(at: index)
+                    return never.contains(asset.localIdentifier) ? true : body(asset)
+                }
                 if !more {
                     return
                 }
@@ -1301,7 +1312,7 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         var assets: [PHAsset] = []
         PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: target.albums, options: nil).enumerateObjects { collection, _, _ in
             PHAsset.fetchAssets(in: collection, options: options).enumerateObjects { asset, _, _ in
-                if seen.insert(asset.localIdentifier).inserted {
+                if !never.contains(asset.localIdentifier), seen.insert(asset.localIdentifier).inserted {
                     assets.append(asset)
                 }
             }

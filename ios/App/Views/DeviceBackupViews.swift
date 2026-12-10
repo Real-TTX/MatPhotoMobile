@@ -128,6 +128,8 @@ struct SortBackupSheet: View {
 /// The albums of Photos to back up: none chosen = every photo and video of the iPhone.
 struct AlbumSelectionView: View {
     @Binding var chosen: [String]
+    /// The albums never backed up ("Never back up", MatPhoto docs/INBOX-RULES.md step 2) instead of those a target backs up.
+    var excluding = false
 
     private struct PhotoAlbum: Identifiable {
         let id: String
@@ -140,6 +142,12 @@ struct AlbumSelectionView: View {
 
     var body: some View {
         List {
+            if excluding {
+                Section {
+                } footer: {
+                    Text("The photos of the albums you choose here are never backed up, for every target – make an album “Never back up” in Photos and put such photos into it.")
+                }
+            } else {
             Section {
                 Button {
                     chosen = []
@@ -155,6 +163,7 @@ struct AlbumSelectionView: View {
                 .foregroundStyle(.primary)
             } footer: {
                 Text("Or choose albums of Photos: only their photos are backed up, a photo in two of them once.")
+            }
             }
 
             if let albums {
@@ -192,7 +201,7 @@ struct AlbumSelectionView: View {
                 ProgressView()
             }
         }
-        .navigationTitle("Albums of this iPhone")
+        .navigationTitle(excluding ? String(localized: "Never back up") : String(localized: "Albums of this iPhone"))
         .navigationBarTitleDisplayMode(.inline)
         .task {
             albums = await Task.detached(priority: .userInitiated) { Self.load() }.value

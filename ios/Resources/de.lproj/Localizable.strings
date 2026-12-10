@@ -517,3 +517,14 @@
 "suggested" = "vorgeschlagen";
 "Import this file" = "Importieren";
 "Import as usual" = "Importieren";
+
+/* never back up (MatPhoto docs/INBOX-RULES.md, step 2) */
+"Never back up" = "Nie sichern";
+"Single photos" = "Einzelne Fotos";
+"The photos of these albums and the photos you mark are never backed up, whatever a target chooses. Photos hidden in Photos (“Hidden”) are never backed up either. What was backed up before stays." = "Die Fotos dieser Alben und die Fotos, die du markierst, werden nie gesichert – egal, was ein Ziel auswählt. Fotos, die in Fotos ausgeblendet sind („Ausgeblendet“), werden auch nie gesichert. Was schon gesichert ist, bleibt.";
+"No photo marked" = "Kein Foto markiert";
+"Tap a photo to never back it up." = "Tippe auf ein Foto, damit es nie gesichert wird.";
+"All photos" = "Alle Fotos";
+"Never backed up" = "Nie gesichert";
+"Photos of this iPhone" = "Fotos dieses iPhones";
+"The photos of the albums you choose here are never backed up, for every target – make an album “Never back up” in Photos and put such photos into it." = "Die Fotos der Alben, die du hier auswählst, werden nie gesichert – für jedes Ziel. Lege in Fotos ein Album „Nie sichern“ an und lege solche Fotos hinein.";

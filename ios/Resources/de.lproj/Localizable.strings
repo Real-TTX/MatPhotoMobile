@@ -586,3 +586,10 @@
 "Turbo: hand everything to iOS at once" = "Turbo: alles auf einmal an iOS übergeben";
 "MatPhoto prepares up to %lld photos (at most %@, always leaving %@ free) for the upload of iOS, which sends %lld at a time – also while the app sleeps. Each wake prepares the next ones. Uses more space and battery for a while; for a NAS nothing changes." = "MatPhoto bereitet bis zu %lld Fotos vor (höchstens %@, %@ bleiben immer frei) für den Upload von iOS, der %lld gleichzeitig sendet – auch während die App schläft. Jedes Aufwachen bereitet die nächsten vor. Braucht eine Weile mehr Platz und Akku; für ein NAS ändert sich nichts.";
 "What was backed up stays backed up; only the list of runs and the numbers per day go." = "Was gesichert ist, bleibt gesichert; nur die Liste der Läufe und die Zahlen pro Tag gehen.";
+
+/* the backup in the Dynamic Island and on the lock screen */
+"Paused – goes on in the background" = "Pausiert – geht im Hintergrund weiter";
+"All photos backed up" = "Alle Fotos gesichert";
+"%@ photos left · %@" = "Noch %@ Fotos · %@";
+"Progress in the Dynamic Island and on the lock screen" = "Fortschritt in der Dynamic Island und auf dem Sperrbildschirm";
+"%lld targets" = "%lld Ziele";

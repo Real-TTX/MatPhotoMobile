@@ -1309,6 +1309,7 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
             shown.estimate = shownEstimate
             shown.demoWorking = working
             shown.statsVersion = statsVersion
+            BackupLiveActivity.shared.refresh(shown)
         }
     }
 

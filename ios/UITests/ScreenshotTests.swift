@@ -445,6 +445,50 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
+    /// The backup in the Dynamic Island (`MATPHOTO_DEMO_STATS=1`: a backup under way – 91 %, 11 minutes left): the app opened on the backup page starts the
+    /// Live Activity, then the home screen with the island, the island held open, and the lock screen. Needs a backup target (`MATPHOTO_BACKUP_LIBRARY`).
+    func test8LiveActivity() throws {
+        try XCTSkipIf((environment["MATPHOTO_SERVER"] ?? "").isEmpty || (environment["MATPHOTO_TOKEN"] ?? "").isEmpty, "no MatPhoto to walk through")
+        try XCTSkipIf((environment["MATPHOTO_BACKUP_LIBRARY"] ?? "").isEmpty, "no backup target")
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(\(environment["SCREENSHOT_LANGUAGE"] ?? "de"))", "-AppleLocale", environment["SCREENSHOT_LOCALE"] ?? "de_DE"]
+        for (name, value) in environment where name.hasPrefix("MATPHOTO_") {
+            app.launchEnvironment[name] = value
+        }
+        app.launchEnvironment["MATPHOTO_DEMO_STATS"] = "1"
+        app.launch()
+
+        let tabs = app.tabBars.buttons
+        expect(tabs.element(boundBy: 3), in: app, "18-island", timeout: 30)
+        tabs.element(boundBy: 3).tap()
+        let estimate = app.descendants(matching: .any).matching(identifier: "backupEstimate").firstMatch
+        expect(estimate, in: app, "18-island", timeout: 60)
+        sleep(4) // the activity starts with the next state the backup publishes
+
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        shot(app, "18-island")
+
+        // held, the island opens
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.028)).press(forDuration: 1.2)
+        sleep(2)
+        shot(app, "18b-island-open")
+
+        // the lock screen
+        XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
+        sleep(2)
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        // the first Live Activity of an app: iOS asks once on the lock screen
+        let allow = springboard.buttons["Erlauben"]
+        if allow.waitForExistence(timeout: 3) {
+            allow.tap()
+            sleep(2)
+        }
+        shot(app, "18c-lock-screen")
+    }
+
     /// Scrolls the grid a little (the handle shows), drags the handle down by a third of the screen and keeps the screen right after.
     private func scrub(_ app: XCUIApplication, _ name: String) {
         let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6))

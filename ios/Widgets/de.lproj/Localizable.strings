@@ -46,3 +46,10 @@
 "Last backup %@" = "Letzte Sicherung %@";
 "Checked %@" = "Geprüft %@";
 "Photo backup" = "Fotosicherung";
+
+/* the backup in the Dynamic Island and on the lock screen */
+"Backing up photos" = "Fotos werden gesichert";
+"Paused – goes on in the background" = "Pausiert – geht im Hintergrund weiter";
+"All photos backed up" = "Alle Fotos gesichert";
+"%@ of %@ photos" = "%@ von %@ Fotos";
+"%@ photos left · %@" = "Noch %@ Fotos · %@";

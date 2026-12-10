@@ -10,12 +10,12 @@ struct MemoriesProvider: TimelineProvider {
 
     func getSnapshot(in context: Context, completion: @escaping (PhotoEntry) -> Void) {
         let feed = WidgetStore.feed()
-        completion(feed == nil && context.isPreview ? placeholder(in: context) : PhotoTimeline.memories(at: Date(), step: 0, feed: feed))
+        completion(feed == nil && context.isPreview ? placeholder(in: context) : PhotoTimeline.memories(at: Date(), feed: feed))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<PhotoEntry>) -> Void) {
         let feed = WidgetStore.feed()
-        completion(PhotoTimeline.hourly(from: Date()) { date, step in PhotoTimeline.memories(at: date, step: step, feed: feed) })
+        completion(PhotoTimeline.timeline(from: Date()) { PhotoTimeline.memories(at: $0, feed: feed) })
     }
 }
 
@@ -29,7 +29,7 @@ struct PhotoProvider: AppIntentTimelineProvider {
             return context.isPreview ? placeholder(in: context) : PhotoEntry(date: Date(), kind: .random, message: .notConnected)
         }
 
-        return entry(configuration, feed: feed, at: Date())
+        return PhotoTimeline.photo(configuration, feed: feed, at: Date())
     }
 
     func timeline(for configuration: PhotoWidgetIntent, in context: Context) async -> Timeline<PhotoEntry> {
@@ -37,36 +37,27 @@ struct PhotoProvider: AppIntentTimelineProvider {
             return Timeline(entries: [PhotoEntry(date: Date(), kind: .random, message: .notConnected)], policy: .never)
         }
 
-        // the photos of an album the app has not prepared (it was chosen since): a few fetched now, the rest at the next timeline
-        if configuration.source == .album, let id = configuration.album?.id, let album = feed.albums.first(where: { $0.id == id }) {
-            await WidgetPictures.fetch(album.photos, of: feed)
-        }
-
-        let first = entry(configuration, feed: feed, at: Date())
-        guard first.message == nil else {
-            return Timeline(entries: [first], policy: .atEnd)
-        }
-
-        return PhotoTimeline.hourly(from: Date()) { date, _ in entry(configuration, feed: feed, at: date) }
-    }
-
-    private func entry(_ configuration: PhotoWidgetIntent, feed: PhotoFeed, at date: Date) -> PhotoEntry {
+        // photos the app has not prepared (chosen since): a few fetched now, the rest at the next timeline
         switch configuration.source {
-        case .random:
-            guard !feed.random.isEmpty else { return PhotoEntry(date: date, feed: feed, kind: .random, message: .noPhotos) }
-            return PhotoEntry(date: date, feed: feed, photos: PhotoTimeline.rotated(PhotoTimeline.shown(feed.random, of: feed), by: 0, at: date), kind: .random)
-        case .favorites:
-            guard !feed.favorites.isEmpty else { return PhotoEntry(date: date, feed: feed, kind: .favorites, message: .noFavorites) }
-            return PhotoEntry(date: date, feed: feed, photos: PhotoTimeline.rotated(PhotoTimeline.shown(feed.favorites, of: feed), by: 0, at: date), kind: .favorites)
         case .album:
-            guard let chosen = configuration.album else { return PhotoEntry(date: date, feed: feed, kind: .album(name: ""), message: .chooseAlbum) }
-            guard let album = feed.albums.first(where: { $0.id == chosen.id }), !album.photos.isEmpty else {
-                return PhotoEntry(date: date, feed: feed, kind: .album(name: chosen.name), message: .albumGone(chosen.name))
+            if let id = configuration.album?.id, let album = feed.albums.first(where: { $0.id == id }) {
+                await WidgetPictures.fetch(album.photos, of: feed)
             }
-
-            return PhotoEntry(date: date, feed: feed, photos: PhotoTimeline.rotated(PhotoTimeline.shown(album.photos, of: feed), by: 0, at: date),
-                              kind: .album(name: album.name))
+        case .chosen:
+            if let chosen = feed.photos(of: configuration.selection) {
+                await WidgetPictures.fetch(chosen.photos, of: feed)
+            }
+        default:
+            break
         }
+
+        let first = PhotoTimeline.photo(configuration, feed: feed, at: Date())
+        guard first.message == nil else {
+            // the app writes the feed and asks for the timeline again; until then a look every hour
+            return Timeline(entries: [first], policy: .after(Date().addingTimeInterval(3600)))
+        }
+
+        return PhotoTimeline.timeline(from: Date(), every: configuration.interval) { PhotoTimeline.photo(configuration, feed: feed, at: $0) }
     }
 }
 
@@ -90,7 +81,7 @@ struct PhotoWidget: Widget {
             PhotoEntryView(entry: entry)
         }
         .configurationDisplayName("Photo")
-        .description("A photo by chance, your favorites or an album. A new one every hour.")
+        .description("By chance, your favorites, or the people, albums, keywords and lists you choose – as often as you like.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         .contentMarginsDisabled()
     }

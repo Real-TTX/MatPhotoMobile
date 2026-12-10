@@ -13,10 +13,13 @@ final class WidgetFeed {
     nonisolated static let perDay = 6
     nonisolated static let perSet = 12
     nonisolated static let perAlbum = 8
+    /// The photos of a selection the widget turns through (every quarter of an hour: one each six hours).
+    nonisolated static let perSelection = 24
 
     private var waiting: Task<Void, Never>?
     private var running: Task<Void, Never>?
     private var source: (connection: Connection, library: PhotoLibrary)?
+    private let people = WidgetPeople()
 
     /// The photos shown changed: the feed is made again a few seconds later (a sync changes the index more than once).
     func changed(_ library: PhotoLibrary, of connection: Connection, delay: Duration = .seconds(3)) {
@@ -57,17 +60,31 @@ final class WidgetFeed {
         let input = WidgetFeedBuilder.Input(connection: connection.id, connectionName: connection.name, items: library.index.sections.flatMap(\.items),
                                             all: library.index.items, albums: library.index.albums, hasFavorites: library.hasFavorites,
                                             libraryNames: library.libraries.count > 1 ? Dictionary(uniqueKeysWithValues: library.libraries.map { ($0.id, $0.name) }) : [:])
+        let lists = library.index.lists
         let api = library.api
+        let people = people
         let previous = running
         running = Task.detached(priority: .utility) {
             await previous?.value
-            let configured = await Self.configuredAlbums()
-            let feed = WidgetFeedBuilder.build(input, today: Date(), memoriesOf: Self.memoryDay, configured: configured)
+            let configured = await Self.configured()
+            var input = input
+            input.lists = lists
+            input.selections = configured.selections
+            input.previous = WidgetStore.feed().flatMap { $0.connection == input.connection ? $0.selections : nil } ?? []
+            input.people = await people.named(api, connection: input.connection)
+            input.personMedia = await people.media(Set(configured.selections.flatMap(\.people)), api: api, connection: input.connection)
+            let feed = WidgetFeedBuilder.build(input, today: Date(), memoriesOf: Self.memoryDay, configured: configured.albums)
             WidgetStore.save(feed)
             await Self.reload()
-            await Self.prepare(feed, configured: configured, api: api)
+            await Self.prepare(feed, configured: configured.albums, api: api)
             await Self.reload()
         }
+    }
+
+    /// The app came to the front: a widget may have been set to other photos meanwhile (the app hears nothing of it) – the feed is made again.
+    func activated() {
+        guard let source else { return }
+        changed(source.library, of: source.connection, delay: .seconds(1))
     }
 
     /// Screenshots (DEBUG): `MATPHOTO_WIDGET_DAY=2026-12-24` gives the memories of that day as those of today (a test MatPhoto has no photo of every day).
@@ -87,27 +104,34 @@ final class WidgetFeed {
         }
     }
 
-    /// The albums the photo widgets on the home screen show.
-    nonisolated private static func configuredAlbums() async -> Set<String> {
+    /// What the photo widgets on the home screen show: an album, or a selection of people, albums and more.
+    nonisolated private static func configured() async -> (albums: Set<String>, selections: [PhotoSelection]) {
         // iOS 17 has only the variant with a completion
         let widgets: [WidgetInfo] = await withCheckedContinuation { continuation in
             WidgetCenter.shared.getCurrentConfigurations { result in
                 continuation.resume(returning: (try? result.get()) ?? [])
             }
         }
-        return Set(widgets.compactMap { widget in
-            guard widget.kind == "MatPhotoPhoto", let intent = widget.widgetConfigurationIntent(of: PhotoWidgetIntent.self), intent.source == .album else {
-                return nil
+        let intents = widgets.compactMap { widget in
+            widget.kind == "MatPhotoPhoto" ? widget.widgetConfigurationIntent(of: PhotoWidgetIntent.self) : nil
+        }
+        let albums = Set(intents.compactMap { $0.source == .album ? $0.album?.id : nil })
+        var selections: [PhotoSelection] = []
+        for intent in intents where intent.source == .chosen {
+            let selection = intent.selection
+            if !selection.isEmpty && !selections.contains(selection) {
+                selections.append(selection)
             }
+        }
 
-            return intent.album?.id
-        })
+        return (albums, selections)
     }
 
     /// Fetches the pictures the widgets will show (from the pictures the app keeps, else from MatPhoto) and removes those no longer in the feed.
     nonisolated private static func prepare(_ feed: PhotoFeed, configured: Set<String>, api: PhotoAPI) async {
         var wanted: [WidgetPhoto] = feed.memories.flatMap(\.photos) + feed.favorites + feed.random
         wanted += feed.albums.filter { configured.contains($0.id) }.flatMap(\.photos)
+        wanted += (feed.selections ?? []).flatMap(\.photos)
         var seen: Set<URL> = []
         let missing = wanted.filter { seen.insert(feed.picture($0)).inserted && !FileManager.default.fileExists(atPath: feed.picture($0).path) }
         let namespace = feed.connection
@@ -128,10 +152,54 @@ final class WidgetFeed {
         }
 
         // the pictures of every photo of the feed stay (those of an album the widget fetched itself too), the rest goes
-        let kept = Set((feed.memories.flatMap(\.photos) + feed.favorites + feed.random + feed.albums.flatMap(\.photos)).map { feed.picture($0).lastPathComponent })
+        let shown = feed.memories.flatMap(\.photos) + feed.favorites + feed.random + feed.albums.flatMap(\.photos) + (feed.selections ?? []).flatMap(\.photos)
+        let kept = Set(shown.map { feed.picture($0).lastPathComponent })
         for name in (try? FileManager.default.contentsOfDirectory(atPath: WidgetStore.pictures.path)) ?? [] where !kept.contains(name) {
             try? FileManager.default.removeItem(at: WidgetStore.pictures.appendingPathComponent(name))
         }
+    }
+}
+
+/// The people of MatPhoto for the widgets: the named ones (read again after an hour) and the photos of those a widget shows (after ten minutes) – a
+/// sync makes the feed again often, MatPhoto is not asked each time. A MatPhoto without people (404) or offline: none, or what was read before.
+actor WidgetPeople {
+    private var cached: (connection: String, read: Date, people: [WidgetPerson])?
+    private var read: [String: (read: Date, refs: [MediaRef])] = [:]
+
+    func named(_ api: PhotoAPI, connection: String) async -> [WidgetPerson] {
+        if let cached, cached.connection == connection, Date().timeIntervalSince(cached.read) < 3600 {
+            return cached.people
+        }
+
+        do {
+            let people = try await api.people()
+                .filter { $0.hidden != true && !($0.name ?? "").trimmingCharacters(in: .whitespaces).isEmpty && $0.photoCount > 0 }
+                .sorted { ($0.photoCount, $1.name ?? "") > ($1.photoCount, $0.name ?? "") }
+                .prefix(300)
+                .map { WidgetPerson(id: $0.id, name: $0.name ?? "", count: $0.photoCount) }
+            cached = (connection, Date(), Array(people))
+            return Array(people)
+        } catch {
+            return cached?.connection == connection ? cached?.people ?? [] : []
+        }
+    }
+
+    /// The photos of each person; one that could not be read is missing.
+    func media(_ ids: Set<String>, api: PhotoAPI, connection: String) async -> [String: [MediaRef]] {
+        var result: [String: [MediaRef]] = [:]
+        for id in ids {
+            let key = "\(connection)/\(id)"
+            if let kept = read[key], Date().timeIntervalSince(kept.read) < 600 {
+                result[id] = kept.refs
+            } else if let refs = try? await api.personMedia(id) {
+                read[key] = (Date(), refs)
+                result[id] = refs
+            } else if let kept = read[key] {
+                result[id] = kept.refs
+            }
+        }
+
+        return result
     }
 }
 
@@ -148,6 +216,15 @@ enum WidgetFeedBuilder {
         let hasFavorites: Bool
         /// The names of the libraries when there are two or more.
         let libraryNames: [String: String]
+        var lists: [ListEntry] = []
+        /// The named people of MatPhoto (none from a MatPhoto without people).
+        var people: [WidgetPerson] = []
+        /// The photos of the people the selections name (`people/{id}/media`); a person missing here could not be read.
+        var personMedia: [String: [MediaRef]] = [:]
+        /// What the widgets on the home screen show.
+        var selections: [PhotoSelection] = []
+        /// The selections of the feed before: kept when a person of theirs could not be read now (offline).
+        var previous: [SelectionPhotos] = []
     }
 
     /// `memoriesOf`: the memories of the days from then, shown on the days from today (the screenshots).
@@ -161,9 +238,99 @@ enum WidgetFeedBuilder {
         }
         let favorites = DailyPick.pick(input.items.filter { $0.media.favorite == true }, count: WidgetFeed.perSet, seed: "favorites" + todayKey, id: \.id)
         let random = DailyPick.pick(input.items.filter { !$0.media.isVideo }, count: WidgetFeed.perSet, seed: "random" + todayKey, id: \.id)
-        return PhotoFeed(connection: input.connection, connectionName: input.connectionName, updated: today, memories: memories,
-                         favorites: favorites.map(photo), hasFavorites: input.hasFavorites, random: random.map(photo),
-                         albums: albums(input, seed: todayKey, configured: configured))
+        var feed = PhotoFeed(connection: input.connection, connectionName: input.connectionName, updated: today, memories: memories,
+                             favorites: favorites.map(photo), hasFavorites: input.hasFavorites, random: random.map(photo),
+                             albums: albums(input, seed: todayKey, configured: configured))
+        feed.people = input.people
+        feed.keywords = keywords(of: input.all)
+        let byID = Dictionary(input.all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        feed.lists = input.lists.map { entry in
+            WidgetList(id: entry.id, name: entry.list.name, libraryName: input.libraryNames[entry.library],
+                       count: listItems(entry, in: input.all, byID: byID).count, smart: entry.list.isSmart)
+        }
+        feed.selections = input.selections.compactMap { selection in
+            let unread = selection.people.contains { input.personMedia[$0] == nil }
+            if unread, let kept = input.previous.first(where: { $0.selection == selection }) {
+                return kept
+            }
+
+            return photos(of: selection, input, byID: byID, seed: todayKey)
+        }
+        return feed
+    }
+
+    /// The keywords of the photos (not the rejected ones), the most used first – the widget offers them to choose from.
+    static func keywords(of items: [PhotoItem], limit: Int = 500) -> [WidgetKeyword] {
+        var counts: [String: (name: String, count: Int)] = [:]
+        for item in items where !item.media.isRejected {
+            for keyword in Set((item.media.marks?.keywords ?? []).map { $0.trimmingCharacters(in: .whitespaces) }) where !keyword.isEmpty {
+                counts[keyword.lowercased(), default: (keyword, 0)].count += 1
+            }
+        }
+
+        return counts.values.sorted { ($0.count, $1.name) > ($1.count, $0.name) }.prefix(limit).map { WidgetKeyword(name: $0.name, count: $0.count) }
+    }
+
+    /// The photos of a list: a plain one by its ids, a smart one by its filter.
+    private static func listItems(_ entry: ListEntry, in all: [PhotoItem], byID: [String: PhotoItem]) -> [PhotoItem] {
+        if let filter = entry.list.smartFilter {
+            return all.filter { $0.library == entry.library && filter.matches($0.media) }
+        }
+
+        return entry.list.mediaIds.compactMap { byID["\(entry.library)/\($0)"] }
+    }
+
+    /// The photos of a selection: those of any of its sources (people together: those all of them are on), the rejected ones left out, only the
+    /// favorites when it says so; `perSelection` of them – by chance, others every day, or the newest.
+    static func photos(of selection: PhotoSelection, _ input: Input, byID: [String: PhotoItem], seed: String) -> SelectionPhotos {
+        var matched: [String: PhotoItem] = [:]
+        func add(_ items: some Sequence<PhotoItem>) {
+            for item in items {
+                matched[item.id] = item
+            }
+        }
+
+        if !selection.people.isEmpty {
+            let sets = selection.people.map { Set((input.personMedia[$0] ?? []).map(\.key)) }
+            let keys = selection.peopleTogether ? sets.dropFirst().reduce(sets[0]) { $0.intersection($1) } : sets.reduce(Set()) { $0.union($1) }
+            add(keys.compactMap { byID[$0] })
+        }
+
+        if !selection.albums.isEmpty {
+            let albums = Set(selection.albums)
+            add(input.all.filter { item in
+                // the photo is in the album or in a folder below it
+                let parts = item.media.albumPath.split(separator: "/")
+                guard !parts.isEmpty else { return false }
+                return (1...parts.count).contains { albums.contains("\(item.library)/\(parts[0..<$0].joined(separator: "/"))") }
+            })
+        }
+
+        if !selection.keywords.isEmpty {
+            let keywords = Set(selection.keywords)
+            add(input.all.filter { item in (item.media.marks?.keywords ?? []).contains { keywords.contains($0.trimmingCharacters(in: .whitespaces).lowercased()) } })
+        }
+
+        for id in selection.lists {
+            if let entry = input.lists.first(where: { $0.id == id }) {
+                add(listItems(entry, in: input.all, byID: byID))
+            }
+        }
+
+        if !selection.hasSources {
+            add(input.all)
+        }
+
+        let items = matched.values.filter { !$0.media.isRejected && (!selection.favoritesOnly || $0.media.favorite == true) }
+        let picked: [PhotoItem]
+        switch selection.pick {
+        case .byChance:
+            picked = DailyPick.pick(items, count: WidgetFeed.perSelection, seed: "selection" + seed, id: \.id)
+        case .newest:
+            picked = Array(items.sorted { ($0.media.takenDate, $0.id) > ($1.media.takenDate, $1.id) }.prefix(WidgetFeed.perSelection))
+        }
+
+        return SelectionPhotos(selection: selection, count: items.count, photos: picked.map(photo))
     }
 
     static func photo(_ item: PhotoItem) -> WidgetPhoto {

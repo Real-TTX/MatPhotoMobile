@@ -13,6 +13,8 @@ struct PhotoEntry: TimelineEntry {
         case random
         case favorites
         case album(name: String)
+        /// People, albums, keywords and lists chosen: their names (the people first); none = only the favorites.
+        case chosen(names: [String])
     }
 
     enum Message: Equatable {
@@ -21,6 +23,12 @@ struct PhotoEntry: TimelineEntry {
         case noFavorites
         case chooseAlbum
         case albumGone(String)
+        /// "People, albums and more" without anything chosen.
+        case chooseSources
+        /// Chosen since the app last ran: the app has to find the photos (of people it asks MatPhoto).
+        case openApp
+        /// Nothing matches what was chosen.
+        case nothingMatches
     }
 
     let date: Date
@@ -37,26 +45,54 @@ struct PhotoEntry: TimelineEntry {
 }
 
 enum PhotoTimeline {
-    /// An entry every hour for six hours, each with the next photo first; then the timeline is asked for again (four times a day, well within the
-    /// budget of WidgetKit). A day of large photos is too much: WidgetKit refuses a timeline of some 13 MB and shows the placeholder.
-    static let hours = 6
+    /// Six entries – one each interval (an hour: six hours; a quarter of an hour: an hour and a half) –, each with the next photo first; then the
+    /// timeline is asked for again (every quarter of an hour some 16 times a day, within the budget of WidgetKit). More is too much: a day of large
+    /// photos made a timeline of some 13 MB, which WidgetKit refuses (it shows the placeholder).
+    static let entries = 6
 
-    static func hourly(from now: Date, calendar: Calendar = .current, _ entry: (Date, Int) -> PhotoEntry) -> Timeline<PhotoEntry> {
-        let hour = calendar.dateInterval(of: .hour, for: now)?.start ?? now
-        var entries = [entry(now, 0)]
-        for step in 1..<hours {
-            if let date = calendar.date(byAdding: .hour, value: step, to: hour) {
-                entries.append(entry(date, step))
+    /// The moments the photo changes from `now` on: now, then the start of each next interval (a day: midnight).
+    static func moments(from now: Date, every interval: PhotoInterval, count: Int = entries, calendar: Calendar = .current) -> [Date] {
+        let day = calendar.startOfDay(for: now)
+        var moments = [now]
+        if interval == .day {
+            for step in 1..<count {
+                if let date = calendar.date(byAdding: .day, value: step, to: day) {
+                    moments.append(date)
+                }
+            }
+
+            return moments
+        }
+
+        let minutes = interval.minutes
+        let into = Int(now.timeIntervalSince(day) / 60) / minutes * minutes
+        for step in 1..<count {
+            if let date = calendar.date(byAdding: .minute, value: into + step * minutes, to: day) {
+                moments.append(date)
             }
         }
 
-        return Timeline(entries: entries, policy: .atEnd)
+        return moments
     }
 
-    /// The photos turned so that the one of this hour comes first.
-    static func rotated(_ photos: [WidgetPhoto], by step: Int, at date: Date, calendar: Calendar = .current) -> [WidgetPhoto] {
+    static func timeline(from now: Date, every interval: PhotoInterval = .hour, calendar: Calendar = .current, _ entry: (Date) -> PhotoEntry) -> Timeline<PhotoEntry> {
+        Timeline(entries: moments(from: now, every: interval, calendar: calendar).map(entry), policy: .atEnd)
+    }
+
+    /// Which interval `date` is in, counted on from long ago: the next interval shows the next photo, also across midnight.
+    static func slot(_ date: Date, every interval: PhotoInterval, calendar: Calendar = .current) -> Int {
+        // days since a fixed day here (`ordinality(of: .day, in: .era)` gave midnight the day before)
+        let reference = calendar.date(from: DateComponents(year: 2001, month: 1, day: 1)) ?? Date(timeIntervalSinceReferenceDate: 0)
+        let days = calendar.dateComponents([.day], from: reference, to: calendar.startOfDay(for: date)).day ?? 0
+        guard interval != .day else { return days }
+        let minutes = Int(date.timeIntervalSince(calendar.startOfDay(for: date)) / 60)
+        return days * (1440 / interval.minutes) + minutes / interval.minutes
+    }
+
+    /// The photos turned so that the one of this interval comes first.
+    static func rotated(_ photos: [WidgetPhoto], at date: Date, every interval: PhotoInterval = .hour, calendar: Calendar = .current) -> [WidgetPhoto] {
         guard photos.count > 1 else { return photos }
-        let index = (calendar.component(.hour, from: date) + step) % photos.count
+        let index = slot(date, every: interval, calendar: calendar) % photos.count
         return Array(photos[index...] + photos[..<index])
     }
 
@@ -66,9 +102,42 @@ enum PhotoTimeline {
         return there.isEmpty ? photos : there
     }
 
+    // MARK: - the photo widget
+
+    /// What the photo widget of `configuration` shows at `date`.
+    static func photo(_ configuration: PhotoWidgetIntent, feed: PhotoFeed, at date: Date) -> PhotoEntry {
+        let interval = configuration.interval
+        func entry(_ photos: [WidgetPhoto], _ kind: PhotoEntry.Kind) -> PhotoEntry {
+            PhotoEntry(date: date, feed: feed, photos: rotated(shown(photos, of: feed), at: date, every: interval), kind: kind)
+        }
+
+        switch configuration.source {
+        case .random:
+            guard !feed.random.isEmpty else { return PhotoEntry(date: date, feed: feed, kind: .random, message: .noPhotos) }
+            return entry(feed.random, .random)
+        case .favorites:
+            guard !feed.favorites.isEmpty else { return PhotoEntry(date: date, feed: feed, kind: .favorites, message: .noFavorites) }
+            return entry(feed.favorites, .favorites)
+        case .album:
+            guard let chosen = configuration.album else { return PhotoEntry(date: date, feed: feed, kind: .album(name: ""), message: .chooseAlbum) }
+            guard let album = feed.albums.first(where: { $0.id == chosen.id }), !album.photos.isEmpty else {
+                return PhotoEntry(date: date, feed: feed, kind: .album(name: chosen.name), message: .albumGone(chosen.name))
+            }
+
+            return entry(album.photos, .album(name: album.name))
+        case .chosen:
+            let selection = configuration.selection
+            let kind = PhotoEntry.Kind.chosen(names: configuration.chosenNames)
+            guard !selection.isEmpty else { return PhotoEntry(date: date, feed: feed, kind: kind, message: .chooseSources) }
+            guard let chosen = feed.photos(of: selection) else { return PhotoEntry(date: date, feed: feed, kind: kind, message: .openApp) }
+            guard !chosen.photos.isEmpty else { return PhotoEntry(date: date, feed: feed, kind: kind, message: .nothingMatches) }
+            return entry(chosen.photos, kind)
+        }
+    }
+
     // MARK: - memories
 
-    static func memories(at date: Date, step: Int, feed: PhotoFeed?) -> PhotoEntry {
+    static func memories(at date: Date, feed: PhotoFeed?) -> PhotoEntry {
         guard let feed else {
             return PhotoEntry(date: date, kind: .random, message: .notConnected)
         }
@@ -76,14 +145,14 @@ enum PhotoTimeline {
         let day = WidgetDays.day(date)
         if let memory = feed.memory(on: day), !memory.photos.isEmpty {
             let photos = shown(memory.photos, of: feed)
-            return PhotoEntry(date: date, feed: feed, photos: rotated(photos, by: 0, at: date), kind: .memories(day: day, exact: memory.exact, count: memory.count ?? memory.photos.count))
+            return PhotoEntry(date: date, feed: feed, photos: rotated(photos, at: date), kind: .memories(day: day, exact: memory.exact, count: memory.count ?? memory.photos.count))
         }
 
         guard !feed.random.isEmpty else {
             return PhotoEntry(date: date, feed: feed, kind: .library, message: .noPhotos)
         }
 
-        return PhotoEntry(date: date, feed: feed, photos: rotated(shown(feed.random, of: feed), by: 0, at: date), kind: .library)
+        return PhotoEntry(date: date, feed: feed, photos: rotated(shown(feed.random, of: feed), at: date), kind: .library)
     }
 }
 
@@ -142,7 +211,20 @@ struct PhotoEntryView: View {
             // the name of an album says something about the person: hidden while the iPhone is locked (StandBy)
             Caption(kicker: Text("Album"), kickerIcon: "rectangle.stack", title: Text(verbatim: name), detail: hero?.dayText, compact: compact)
                 .privacySensitive()
+        case let .chosen(names):
+            if names.isEmpty {
+                Caption(kicker: Text("Favorites"), kickerIcon: "heart.fill", detail: hero?.dayText, compact: compact)
+            } else {
+                // the names of people and albums: hidden while the iPhone is locked, as the name of an album
+                Caption(title: Text(verbatim: Self.names(names)), detail: hero?.dayText, compact: compact)
+                    .privacySensitive()
+            }
         }
+    }
+
+    /// "Anna, Ben" – "Anna, Ben +3" with more.
+    static func names(_ names: [String]) -> String {
+        names.count <= 2 ? names.joined(separator: ", ") : names.prefix(2).joined(separator: ", ") + " +\(names.count - 2)"
     }
 }
 
@@ -163,6 +245,14 @@ struct MessageEntryView: View {
         case let .albumGone(name):
             MessageView(icon: "rectangle.stack.badge.minus", title: Text(verbatim: name), detail: Text("This album has no photos or is gone."), family: family)
                 .privacySensitive()
+        case .chooseSources:
+            MessageView(icon: "person.2.crop.square.stack", title: Text("Choose what to show"), detail: Text("Hold the widget and choose Edit Widget."),
+                        family: family)
+        case .openApp:
+            MessageView(icon: "arrow.up.forward.app", title: Text("Open MatPhoto"), detail: Text("It finds the photos of your choice."), family: family)
+        case .nothingMatches:
+            MessageView(icon: "photo.badge.exclamationmark", title: Text("No matching photos"), detail: Text("Hold the widget and choose Edit Widget."),
+                        family: family)
         }
     }
 }

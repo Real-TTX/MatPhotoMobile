@@ -424,7 +424,7 @@
 "Photo" = "Foto";
 "By chance" = "Zufällig";
 "An album" = "Ein Album";
-"A photo of your MatPhoto: by chance, one of your favorites or of an album." = "Ein Foto aus deinem MatPhoto: zufällig, einer deiner Favoriten oder aus einem Album.";
+"A photo of your MatPhoto: by chance, your favorites, or of the people, albums, keywords and lists you choose." = "Ein Foto aus deinem MatPhoto: zufällig, deine Favoriten oder von den Personen, Alben, Stichwörtern und Listen, die du wählst.";
 
 /* Die Widgets (ihre Ansichten sind auch in der App: die Galerie der Screenshots) */
 "On this day" = "An diesem Tag";
@@ -432,7 +432,7 @@
 "From your library" = "Aus deiner Bibliothek";
 "No memories today" = "Heute keine Erinnerungen";
 "Your photos of this day in earlier years. A new one every hour." = "Deine Fotos von diesem Tag aus früheren Jahren. Jede Stunde ein neues.";
-"A photo by chance, your favorites or an album. A new one every hour." = "Ein Zufallsfoto, deine Favoriten oder ein Album. Jede Stunde ein neues.";
+"By chance, your favorites, or the people, albums, keywords and lists you choose – as often as you like." = "Zufällig, deine Favoriten oder die Personen, Alben, Stichwörter und Listen, die du wählst – so oft du willst.";
 "Not connected" = "Nicht verbunden";
 "Connect a MatPhoto in the app." = "Verbinde in der App ein MatPhoto.";
 "Tap the heart on a photo in MatPhoto." = "Tippe in MatPhoto auf das Herz eines Fotos.";
@@ -586,3 +586,24 @@
 "Turbo: hand everything to iOS at once" = "Turbo: alles auf einmal an iOS übergeben";
 "MatPhoto prepares up to %lld photos (at most %@, always leaving %@ free) for the upload of iOS, which sends %lld at a time – also while the app sleeps. Each wake prepares the next ones. Uses more space and battery for a while; for a NAS nothing changes." = "MatPhoto bereitet bis zu %lld Fotos vor (höchstens %@, %@ bleiben immer frei) für den Upload von iOS, der %lld gleichzeitig sendet – auch während die App schläft. Jedes Aufwachen bereitet die nächsten vor. Braucht eine Weile mehr Platz und Akku; für ein NAS ändert sich nichts.";
 "What was backed up stays backed up; only the list of runs and the numbers per day go." = "Was gesichert ist, bleibt gesichert; nur die Liste der Läufe und die Zahlen pro Tag gehen.";
+
+/* The photo widget: people, albums, keywords, lists and how often */
+"People, albums and more" = "Personen, Alben und mehr";
+"Which photos" = "Welche Fotos";
+"Any of them" = "Irgendwelche davon";
+"The newest" = "Die neuesten";
+"New photo" = "Neues Foto";
+"Every 15 minutes" = "Alle 15 Minuten";
+"Every 30 minutes" = "Alle 30 Minuten";
+"Every hour" = "Jede Stunde";
+"Every 3 hours" = "Alle 3 Stunden";
+"Once a day" = "Einmal am Tag";
+"Person" = "Person";
+"A person" = "Eine Person";
+"Keyword" = "Stichwort";
+"List" = "Liste";
+"All of them on one photo" = "Alle zusammen auf einem Foto";
+"Only favorites" = "Nur Favoriten";
+"Choose what to show" = "Wähle, was du sehen willst";
+"It finds the photos of your choice." = "Es sucht die Fotos deiner Auswahl heraus.";
+"No matching photos" = "Keine passenden Fotos";

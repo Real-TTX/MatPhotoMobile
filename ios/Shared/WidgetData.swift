@@ -30,6 +30,8 @@ struct MemoryDay: Codable, Hashable, Sendable {
     let day: String
     let exact: Bool
     let photos: [WidgetPhoto]
+    /// How many photos the day (or week) has, of which `photos` are a few (nil from an app of before 10.12.2026).
+    var count: Int? = nil
 }
 
 /// An album for the configuration of the photo widget, with a few of its photos (they change once a day).

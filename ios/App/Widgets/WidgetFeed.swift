@@ -156,7 +156,7 @@ enum WidgetFeedBuilder {
         var memories = memories(of: input.items, from: memoriesOf ?? today, calendar: calendar)
         if memoriesOf != nil {
             memories = memories.enumerated().map { offset, memory in
-                MemoryDay(day: WidgetDays.day(calendar.date(byAdding: .day, value: offset, to: today) ?? today), exact: memory.exact, photos: memory.photos)
+                MemoryDay(day: WidgetDays.day(calendar.date(byAdding: .day, value: offset, to: today) ?? today), exact: memory.exact, photos: memory.photos, count: memory.count)
             }
         }
         let favorites = DailyPick.pick(input.items.filter { $0.media.favorite == true }, count: WidgetFeed.perSet, seed: "favorites" + todayKey, id: \.id)
@@ -198,7 +198,7 @@ enum WidgetFeedBuilder {
             }
 
             guard !candidates.isEmpty else { return MemoryDay(day: day, exact: false, photos: []) }
-            return MemoryDay(day: day, exact: exact, photos: spread(candidates, seed: day).map(photo))
+            return MemoryDay(day: day, exact: exact, photos: spread(candidates, seed: day).map(photo), count: candidates.count)
         }
     }
 

@@ -490,6 +490,42 @@ final class ScreenshotTests: XCTestCase {
     }
 
     /// Scrolls the grid a little (the handle shows), drags the handle down by a third of the screen and keeps the screen right after.
+    /// A video in the viewer: opened through the link of the widgets (`SCREENSHOT_VIDEO` = its media id in library 1), played, the controls of the
+    /// player shown by a tap, the bars of the viewer back by another.
+    func test9Video() throws {
+        try XCTSkipIf((environment["MATPHOTO_SERVER"] ?? "").isEmpty || (environment["MATPHOTO_TOKEN"] ?? "").isEmpty, "no MatPhoto to walk through")
+        let media = try XCTUnwrap(environment["SCREENSHOT_VIDEO"], "SCREENSHOT_VIDEO names the video")
+        let app = launch(signedIn: true)
+        let tabs = app.tabBars.buttons
+        expect(tabs.element(boundBy: 0), in: app, "19-video", timeout: 30)
+        sleep(5) // the library is loaded
+        app.open(URL(string: "matphoto://photo?connection=test-matphoto&library=1&media=\(media)")!)
+
+        let play = app.buttons["Abspielen"]
+        expect(play, in: app, "19-video", timeout: 30)
+        shot(app, "19-video")
+        play.tap()
+        sleep(4)
+        shot(app, "19b-video-playing")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        sleep(1)
+        shot(app, "19c-video-tapped")
+        sleep(6)
+        shot(app, "19d-video-later")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        sleep(1)
+        shot(app, "19e-video-tapped-again")
+
+        // dragged along the time bar of the player: the video goes there, the viewer stays on it (no swipe to the next photo)
+        let bar = app.sliders.firstMatch
+        if bar.waitForExistence(timeout: 3) {
+            bar.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).press(forDuration: 0.3, thenDragTo: bar.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)))
+        }
+        sleep(1)
+        shot(app, "19f-video-scrubbed")
+        XCTAssertFalse(app.buttons["Abspielen"].exists, "the viewer swiped away from the video")
+    }
+
     private func scrub(_ app: XCUIApplication, _ name: String) {
         let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6))
         // held at the end: no gliding on

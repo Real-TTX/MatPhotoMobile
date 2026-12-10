@@ -188,6 +188,8 @@ final class PhotoLibrary {
     @ObservationIgnored private var snapshots: [String: LibrarySnapshot] = [:]
     @ObservationIgnored private var syncTask: Task<Void, Never>?
     @ObservationIgnored private var restoreTask: Task<Void, Never>?
+    /// Called after the index changed (the widgets take the photos shown from it).
+    @ObservationIgnored var onChange: (@MainActor () -> Void)?
 
     init(account: Account) {
         api = account.api
@@ -531,6 +533,7 @@ final class PhotoLibrary {
         let input = order.compactMap { id in snapshots[id].map { (library: id, snapshot: $0) } }
         index = await Task.detached(priority: .userInitiated) { LibraryIndex.build(input) }.value
         loadedCount = index.items.count
+        onChange?()
     }
 
     struct Restored: Sendable {
@@ -577,6 +580,7 @@ final class PhotoLibrary {
         snapshots = restored.snapshots
         index = restored.index
         loadedCount = index.items.count
+        onChange?()
     }
 
     private func save() {

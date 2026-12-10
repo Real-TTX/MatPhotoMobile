@@ -5,7 +5,7 @@
   No tracking, nothing collected: the photos go only to the person's own MatPhoto or NAS, never to the maker of the app.
   The reasons of the APIs it uses:
     UserDefaults  CA92.1  the app's own settings (columns of the grid, the last server, the library shown)
-                  1C8F.1  the connections in the app group, shared with the share extension (Account.swift)
+                  1C8F.1  the connections in the app group, shared with the share extension and the widgets (Account.swift)
     DiskSpace     E174.1  the backup checks there is room for the files it prepares (BackupService)
     FileTimestamp C617.1  the time of a prepared file in the app's container, given to the copy on the NAS (NASBackup)
   A new use of such an API (https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api) goes in here.

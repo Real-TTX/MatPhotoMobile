@@ -419,3 +419,9 @@
 "Newer year" = "Neueres Jahr";
 "Older year" = "Älteres Jahr";
 "No date" = "Ohne Datum";
+
+/* Die Einstellung des Foto-Widgets (WidgetShared, auch in der App) */
+"Photo" = "Foto";
+"By chance" = "Zufällig";
+"An album" = "Ein Album";
+"A photo of your MatPhoto: by chance, one of your favorites or of an album." = "Ein Foto aus deinem MatPhoto: zufällig, einer deiner Favoriten oder aus einem Album.";

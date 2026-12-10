@@ -12,6 +12,7 @@ struct BackupView: View {
     @State private var targets: [BackupTarget] = []
     @State private var adding = false
     @State private var notify = BackupTargets.notify
+    @State private var turbo = BackupTargets.turbo
     @State private var refreshAllowed = UIApplication.shared.backgroundRefreshStatus == .available
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     private var status: BackupStatus { BackupStatus.shared }
@@ -22,6 +23,9 @@ struct BackupView: View {
                 switch status.authorization {
                 case .authorized, .limited:
                     warnings
+                    if targets.contains(where: \.enabled) {
+                        progressSection
+                    }
                     targetsSection
                     NotBackedUpSection()
                     waitingSection
@@ -164,6 +168,20 @@ struct BackupView: View {
 
     // MARK: - now
 
+    /// How far it is, how long it still needs, today and yesterday – a tap opens the numbers and the history.
+    private var progressSection: some View {
+        Section {
+            if let estimate = status.estimate {
+                BackupEstimateCard(estimate: estimate, working: status.isWorking)
+            }
+            NavigationLink {
+                BackupHistoryView()
+            } label: {
+                BackupGlance()
+            }
+        }
+    }
+
     private var nowSection: some View {
         Section {
             if let run = status.run, run.ended == nil {
@@ -218,6 +236,20 @@ struct BackupView: View {
                 }
             })) {
                 Label("Notify after a backup in the background", systemImage: "bell")
+            }
+
+            Toggle(isOn: Binding(get: { turbo }, set: { on in
+                turbo = on
+                BackupTargets.turbo = on
+                BackupService.shared.resume()
+            })) {
+                Label("Turbo: hand everything to iOS at once", systemImage: "bolt.fill")
+            }
+            .accessibilityIdentifier("turbo")
+            if turbo {
+                Text("MatPhoto prepares up to \(BackupService.turboFiles) photos (at most \(ByteCountFormatter.string(fromByteCount: BackupService.turboBytes, countStyle: .file)), always leaving \(ByteCountFormatter.string(fromByteCount: BackupService.keepFree, countStyle: .file)) free) for the upload of iOS, which sends \(BackupService.uploadsPerServer) at a time – also while the app sleeps. Each wake prepares the next ones. Uses more space and battery for a while; for a NAS nothing changes.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             DisclosureGroup("How the backup runs in the background") {

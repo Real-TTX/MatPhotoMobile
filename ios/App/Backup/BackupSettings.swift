@@ -145,6 +145,7 @@ struct NotBackedUp: Codable, Equatable, Sendable {
 enum BackupTargets {
     private static let key = "backup.targets"
     private static let notifyKey = "backup.notify"
+    private static let turboKey = "backup.turbo"
 
     static func all() -> [BackupTarget] {
         migrate()
@@ -216,6 +217,13 @@ enum BackupTargets {
     static var notify: Bool {
         get { AppGroup.defaults.bool(forKey: notifyKey) }
         set { AppGroup.defaults.set(newValue, forKey: notifyKey) }
+    }
+
+    /// Turbo: everything the free space allows is handed to the upload of iOS at once (`BackupService.turboFiles`), which uploads it several files at a
+    /// time while MatPhoto sleeps – also after the app was left. Off: about 20 files ahead while the app is open, a few in the background.
+    static var turbo: Bool {
+        get { AppGroup.defaults.bool(forKey: turboKey) }
+        set { AppGroup.defaults.set(newValue, forKey: turboKey) }
     }
 
     /// Version 0.1 had one backup into one library: it becomes the first target, and what it did stays done.

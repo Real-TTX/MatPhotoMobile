@@ -380,6 +380,71 @@ final class ScreenshotTests: XCTestCase {
         app.terminate()
     }
 
+    /// The numbers of the backup (`MATPHOTO_DEMO_STATS=1`: a month of made-up days, so the bars have something to show; the estimate is the real one of
+    /// the simulator's photos and the test MatPhoto): the backup page with how long it still needs, the history with the tiles, the bars per day (one
+    /// tapped), the hours, and the switch Turbo – light and dark. Needs a backup target (`MATPHOTO_BACKUP_LIBRARY`) and the simulator's photos.
+    func test7BackupStats() throws {
+        try XCTSkipIf((environment["MATPHOTO_SERVER"] ?? "").isEmpty || (environment["MATPHOTO_TOKEN"] ?? "").isEmpty, "no MatPhoto to walk through")
+        try XCTSkipIf((environment["MATPHOTO_BACKUP_LIBRARY"] ?? "").isEmpty, "no backup target")
+        for (suffix, appearance) in [("", "light"), ("-dark", "dark")] {
+            let app = XCUIApplication()
+            app.launchArguments += ["-AppleLanguages", "(\(environment["SCREENSHOT_LANGUAGE"] ?? "de"))", "-AppleLocale", environment["SCREENSHOT_LOCALE"] ?? "de_DE"]
+            for (name, value) in environment where name.hasPrefix("MATPHOTO_") {
+                app.launchEnvironment[name] = value
+            }
+            app.launchEnvironment["MATPHOTO_DEMO_STATS"] = "1"
+            app.launchEnvironment["MATPHOTO_APPEARANCE"] = appearance
+            app.launch()
+
+            let tabs = app.tabBars.buttons
+            expect(tabs.element(boundBy: 3), in: app, "17-backup\(suffix)", timeout: 30)
+            tabs.element(boundBy: 3).tap()
+            let estimate = app.descendants(matching: .any).matching(identifier: "backupEstimate").firstMatch
+            expect(estimate, in: app, "17-backup\(suffix)", timeout: 60)
+            sleep(3)
+            shot(app, "17-backup\(suffix)")
+
+            let turbo = app.switches["turbo"]
+            for _ in 0..<6 where !(turbo.exists && turbo.isHittable) {
+                app.swipeUp()
+            }
+            if turbo.exists {
+                turbo.switches.firstMatch.tap()
+                sleep(1)
+                shot(app, "17f-turbo\(suffix)")
+                turbo.switches.firstMatch.tap()
+            }
+
+            let glance = app.descendants(matching: .any).matching(identifier: "backupGlance").firstMatch
+            for _ in 0..<6 where !(glance.exists && glance.isHittable) {
+                app.swipeDown()
+            }
+            glance.tap()
+            let tiles = app.descendants(matching: .any).matching(identifier: "backupTiles").firstMatch
+            expect(tiles, in: app, "17b-history\(suffix)", timeout: 15)
+            sleep(2)
+            shot(app, "17b-history\(suffix)")
+
+            let days = app.descendants(matching: .any).matching(identifier: "backupDays").firstMatch
+            for _ in 0..<4 where !(days.exists && days.isHittable && days.frame.maxY < app.frame.maxY - 120) {
+                app.swipeUp()
+            }
+            sleep(1)
+            shot(app, "17c-history-days\(suffix)")
+            days.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.6)).tap()
+            sleep(1)
+            shot(app, "17d-history-day\(suffix)")
+
+            let hours = app.descendants(matching: .any).matching(identifier: "backupHours").firstMatch
+            for _ in 0..<4 where !(hours.exists && hours.isHittable && hours.frame.maxY < app.frame.maxY - 160) {
+                app.swipeUp()
+            }
+            sleep(1)
+            shot(app, "17e-history-hours\(suffix)")
+            app.terminate()
+        }
+    }
+
     /// Scrolls the grid a little (the handle shows), drags the handle down by a third of the screen and keeps the screen right after.
     private func scrub(_ app: XCUIApplication, _ name: String) {
         let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6))

@@ -121,7 +121,8 @@ struct RunRow: View {
     }
 }
 
-/// Every run kept, by day: so the person sees whether and when iOS lets the backup run in the background.
+/// How far the backup is and how long it still needs, the numbers per day as bars, the hours it runs in, then every run kept by day: so the person sees
+/// whether and when iOS lets the backup run in the background.
 struct BackupHistoryView: View {
     @Environment(AppModel.self) private var model
     @State private var backgroundOnly = false
@@ -137,12 +138,22 @@ struct BackupHistoryView: View {
 
     var body: some View {
         List {
+            if let estimate = status.estimate {
+                Section {
+                    BackupEstimateCard(estimate: estimate, working: status.isWorking)
+                }
+            }
+
+            BackupStatsSections()
+
             Section {
                 Picker("Show", selection: $backgroundOnly) {
                     Text("All runs").tag(false)
                     Text("In the background").tag(true)
                 }
                 .pickerStyle(.segmented)
+            } header: {
+                Text("Runs")
             } footer: {
                 Text("A run in the background is kept even when there was nothing to do: it shows that iOS woke MatPhoto.")
             }
@@ -173,10 +184,12 @@ struct BackupHistoryView: View {
         .confirmationDialog("Clear the history?", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("Clear", role: .destructive) {
                 BackupHistory.shared.clear()
+                BackupStats.shared.clear()
                 status.history = []
+                status.statsVersion += 1
             }
         } message: {
-            Text("What was backed up stays backed up; only the list of runs goes.")
+            Text("What was backed up stays backed up; only the list of runs and the numbers per day go.")
         }
     }
 }

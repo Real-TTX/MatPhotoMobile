@@ -43,13 +43,19 @@ final class BackupStatus {
     var run: BackupRun?
     /// The runs kept, newest first.
     var history: [BackupRun] = BackupHistory.shared.all
+    /// How long it still needs (nil: nothing switched on).
+    var estimate: BackupEstimate?
+    /// The numbers per day changed (the bars read `BackupStats` again).
+    var statsVersion = 0
+    /// DEBUG: the screenshots show a backup under way.
+    var demoWorking = false
 
     func status(_ target: String) -> TargetStatus {
         targets[target] ?? TargetStatus()
     }
 
     var pending: Int { targets.values.map(\.pending).max() ?? 0 }
-    var isWorking: Bool { targets.values.contains { $0.running > 0 } }
+    var isWorking: Bool { demoWorking || targets.values.contains { $0.running > 0 } }
 }
 
 /// The backup of the photos of this iPhone (all, or the albums chosen) to every target switched on: every photo and video (a Live Photo with its video, under
@@ -73,6 +79,12 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
     /// What the app prepares for the upload session of the system while it is open (the system uploads it after the app was left).
     static let aheadFiles = 20
     static let aheadBytes: Int64 = 400_000_000
+    /// Turbo (`BackupTargets.turbo`): everything the free space allows is handed to the upload of iOS at once – it uploads them several at a time while
+    /// the app sleeps, and every wake prepares as many as it can again.
+    static let turboFiles = 400
+    static let turboBytes: Int64 = 8_000_000_000
+    /// Uploads at the same time per server in the session of the system.
+    static let uploadsPerServer = 6
     /// Below this much free space on the iPhone nothing is prepared ahead.
     static let keepFree: Int64 = 5_000_000_000
     /// How often the photos still to back up are counted through the whole library (the count shown); in between the plan stops once it has enough.
@@ -84,7 +96,7 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         let configuration = URLSessionConfiguration.background(withIdentifier: Self.sessionIdentifier)
         configuration.sessionSendsLaunchEvents = true
         configuration.isDiscretionary = false
-        configuration.httpMaximumConnectionsPerHost = Self.parallel
+        configuration.httpMaximumConnectionsPerHost = Self.uploadsPerServer
         configuration.timeoutIntervalForResource = 7 * 24 * 60 * 60
         let delegateQueue = OperationQueue()
         delegateQueue.maxConcurrentOperationCount = 1
@@ -137,6 +149,8 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
 
     /// The time the backup has: the app open, a background task until `deadline`, a continued task of the system.
     private var foreground = false
+    /// Counts every change of the numbers per day (the views read them again).
+    private var statsVersion = 0
     private var deadline: Date?
     private var continued: AnyObject?
     private var stopping = false
@@ -579,7 +593,13 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
     private func room(_ state: TargetState) -> Int {
         let inFlight = state.queued + state.preparing.count
         let ahead: Int
-        if foreground || continued != nil {
+        if BackupTargets.turbo {
+            // turbo: as much as the free space allows, also in a wake of the session (iOS goes on uploading while the app sleeps)
+            let free = (try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
+                .volumeAvailableCapacityForImportantUsage ?? 0
+            let room = min(Self.turboBytes, free - Self.keepFree)
+            ahead = Self.outboxBytes() < room ? Self.turboFiles : Self.parallel
+        } else if foreground || continued != nil {
             let free = (try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
                 .volumeAvailableCapacityForImportantUsage ?? 0
             ahead = free > Self.keepFree && Self.outboxBytes() < Self.aheadBytes ? Self.aheadFiles : Self.parallel
@@ -1118,7 +1138,13 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
 
         guard var run else { return }
         var result = run.results[state.target.id] ?? BackupRun.Result()
+        let before = result
         change(&result)
+        // the numbers per day (the bars of the history): what this change added
+        BackupStats.shared.add(uploaded: result.uploaded - before.uploaded, bytes: result.bytes - before.bytes,
+                               duplicates: result.duplicates - before.duplicates, failed: result.failed - before.failed,
+                               background: !foreground, target: state.target.id)
+        statsVersion += 1
         run.results[state.target.id] = result
         self.run = run
         BackupHistory.shared.keep(run)
@@ -1248,6 +1274,23 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         let run = run
         let history = BackupHistory.shared.all
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        let counted = states.values.filter { $0.counted != .distantPast && $0.blocked == nil }
+        let estimate = counted.isEmpty ? nil : BackupEstimate.make(
+            targets: counted.map { state in
+                let numbers = state.ledger.numbers
+                return (state.pending, state.ledger.doneAssets, numbers.uploaded, numbers.duplicates, numbers.bytes)
+            },
+            live: BackupStats.shared.speed(), runs: history)
+        #if DEBUG
+        // the screenshots: a backup under way (MATPHOTO_DEMO_STATS=1)
+        let shownEstimate = ProcessInfo.processInfo.environment["MATPHOTO_DEMO_STATS"] == "1"
+            ? BackupEstimate(pending: 1_284, done: 13_736, bytesLeft: 4_310_000_000, speed: 6_300_000, live: true) : estimate
+        let working = ProcessInfo.processInfo.environment["MATPHOTO_DEMO_STATS"] == "1"
+        #else
+        let shownEstimate = estimate
+        let working = false
+        #endif
+        let statsVersion = statsVersion
         // the widget: every target in the order of the settings
         let order = BackupTargets.all().map(\.id)
         let widgetTargets = states.values.sorted { (order.firstIndex(of: $0.target.id) ?? .max) < (order.firstIndex(of: $1.target.id) ?? .max) }.map { state in
@@ -1263,6 +1306,9 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
             shown.targets = targets
             shown.run = run
             shown.history = history
+            shown.estimate = shownEstimate
+            shown.demoWorking = working
+            shown.statsVersion = statsVersion
         }
     }
 

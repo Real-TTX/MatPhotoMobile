@@ -14,8 +14,6 @@ struct BackupView: View {
     @State private var notify = BackupTargets.notify
     @State private var turbo = BackupTargets.turbo
     @State private var liveActivity = BackupTargets.liveActivity
-    @State private var refreshAllowed = UIApplication.shared.backgroundRefreshStatus == .available
-    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     private var status: BackupStatus { BackupStatus.shared }
 
     var body: some View {
@@ -26,12 +24,12 @@ struct BackupView: View {
                     warnings
                     if targets.contains(where: \.enabled) {
                         progressSection
+                        nowSection
                     }
                     targetsSection
                     NotBackedUpSection()
                     waitingSection
                     if targets.contains(where: \.enabled) {
-                        nowSection
                         backgroundSection
                     }
                     DeviceNameSection()
@@ -55,8 +53,6 @@ struct BackupView: View {
     private func refresh() {
         status.authorization = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         targets = BackupTargets.all()
-        refreshAllowed = UIApplication.shared.backgroundRefreshStatus == .available
-        lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         BackupService.shared.refreshDevices()
     }
 
@@ -94,20 +90,11 @@ struct BackupView: View {
 
     @ViewBuilder
     private var warnings: some View {
-        if targets.contains(where: \.enabled) && (!refreshAllowed || lowPower || status.authorization == .limited) {
-            Section {
-                if !refreshAllowed {
-                    Label("Background App Refresh is off for MatPhoto: iOS does not wake it for the backup.", systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange)
-                    Button("Open Settings", action: openSettings)
-                }
-
-                if lowPower {
-                    Label("Low Power Mode is on: iOS holds back backups in the background until it is off.", systemImage: "battery.25")
-                        .foregroundStyle(.orange)
-                }
-
-                if status.authorization == .limited {
+        if targets.contains(where: \.enabled) {
+            // what the person can change (all of it, with what lies with iOS, in the history)
+            BackupBrakesSection(warningsOnly: true)
+            if status.authorization == .limited {
+                Section {
                     Label("You allowed only some photos: only those are backed up.", systemImage: "photo.badge.exclamationmark")
                 }
             }
@@ -183,21 +170,55 @@ struct BackupView: View {
         }
     }
 
+    /// "Back up in the background" (a continued task of iOS 26: it goes on after the app was left, iOS shows its progress) – big while photos are
+    /// left, the one way iOS lets the backup run on without a break; while it runs, that it does.
     private var nowSection: some View {
         Section {
             if let run = status.run, run.ended == nil {
                 RunRow(run: run, connections: model.connections, live: true)
             }
 
-            Button {
-                BackupService.shared.backUpNow()
-            } label: {
-                Label("Back up now", systemImage: "arrow.up.circle")
+            if status.run?.trigger == .continued && status.run?.ended == nil {
+                Label("Goes on in the background – you can leave the app. iOS shows how far it is.", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                    .accessibilityIdentifier("continuedRunning")
+            } else if status.pending > 0, Self.continues {
+                Button {
+                    BackupService.shared.backUpNow()
+                } label: {
+                    VStack(spacing: 4) {
+                        Label("Back up in the background", systemImage: "arrow.up.forward.app.fill")
+                            .font(.headline)
+                        Text("\(status.pending) photos left – you can leave the app, iOS shows the progress.")
+                            .font(.caption)
+                            .multilineTextAlignment(.center)
+                            .opacity(0.9)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(MatTheme.orchid)
+                .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+                .accessibilityIdentifier("backupNow")
+            } else {
+                Button {
+                    BackupService.shared.backUpNow()
+                } label: {
+                    Label("Back up now", systemImage: "arrow.up.circle")
+                }
+                .accessibilityIdentifier("backupNow")
             }
-            .accessibilityIdentifier("backupNow")
         } footer: {
-            Text("It goes on after you leave the app; iOS shows how far it is.")
+            Text(Self.continues ? String(localized: "It goes on after you leave the app; iOS shows how far it is.")
+                                : String(localized: "Keep the app open meanwhile: this iOS lets the backup go on only in the time it chooses."))
         }
+    }
+
+    /// A continued task of the system (iOS 26 and later): "Back up now" goes on after the app was left.
+    private static var continues: Bool {
+        if #available(iOS 26.0, *) { return true }
+        return false
     }
 
     // MARK: - background
@@ -261,13 +282,13 @@ struct BackupView: View {
             }
             .accessibilityIdentifier("turbo")
             if turbo {
-                Text("MatPhoto prepares up to \(BackupService.turboFiles) photos (at most \(ByteCountFormatter.string(fromByteCount: BackupService.turboBytes, countStyle: .file)), always leaving \(ByteCountFormatter.string(fromByteCount: BackupService.keepFree, countStyle: .file)) free) for the upload of iOS, which sends \(BackupService.uploadsPerServer) at a time – also while the app sleeps. Each wake prepares the next ones. Uses more space and battery for a while; for a NAS nothing changes.")
+                Text("While the app is open, MatPhoto prepares up to \(BackupService.turboFiles) photos instead of \(BackupService.aheadFiles) (at most \(ByteCountFormatter.string(fromByteCount: BackupService.turboBytes, countStyle: .file)), always leaving \(ByteCountFormatter.string(fromByteCount: BackupService.keepFree, countStyle: .file)) free) for the upload of iOS, which sends \(BackupService.uploadsPerServer) at a time – also after you leave the app. Uses more space for a while; for a NAS nothing changes.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
             DisclosureGroup("How the backup runs in the background") {
-                Text("MatPhoto: while the app is open it prepares many photos for the upload of iOS, which goes on after you leave the app; each finished upload wakes MatPhoto for the next ones. A NAS is written while the app is open, in the time iOS gives it in the background and after Back up now. Open MatPhoto now and then and leave the iPhone on the charger in Wi-Fi at night: then iOS gives it the most time.")
+                Text("MatPhoto: while the app is open it hands many photos to the upload of iOS, which sends them at once and goes on after you leave the app. When iOS gives MatPhoto time in the background – Back up in the background, a background task, the night at the charger – the app sends the photos itself; what is not finished then goes to iOS. What the app hands over in the background iOS often sends only at the charger and in Wi-Fi, and it wakes the app less often the more often it woke it – until you open it. A NAS is written while the app is open and in the time iOS gives it.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }

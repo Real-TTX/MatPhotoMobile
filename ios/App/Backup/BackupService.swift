@@ -29,6 +29,9 @@ struct TargetStatus: Equatable, Sendable {
     var skipped: [String] = []
     /// MatPhoto: this device as MatPhoto knows it (what waits in its import folder).
     var device: BackupDevice?
+    /// MatPhoto: the files handed to the upload of iOS and not answered yet, and of them the ones the app sends itself now.
+    var handed = 0
+    var direct = 0
 }
 
 /// What the backup views show.
@@ -47,6 +50,9 @@ final class BackupStatus {
     var estimate: BackupEstimate?
     /// The numbers per day changed (the bars read `BackupStats` again).
     var statsVersion = 0
+    /// The network now: none, or mobile data / a hotspot (a target "only in Wi-Fi" waits there).
+    var offline = false
+    var expensiveNetwork = false
     /// DEBUG: the screenshots show a backup under way.
     var demoWorking = false
 
@@ -76,13 +82,15 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
 
     /// Files read from the photo library at the same time; uploads at the same time per server.
     static let parallel = 3
-    /// What the app prepares for the upload session of the system while it is open (the system uploads it after the app was left).
-    static let aheadFiles = 20
-    static let aheadBytes: Int64 = 400_000_000
-    /// Turbo (`BackupTargets.turbo`): everything the free space allows is handed to the upload of iOS at once – it uploads them several at a time while
-    /// the app sleeps, and every wake prepares as many as it can again.
-    static let turboFiles = 400
-    static let turboBytes: Int64 = 8_000_000_000
+    /// What the app prepares for the upload session of the system while it is open – the system uploads it after the app was left, at once and one
+    /// after the other. Only what is handed over while the app is OPEN goes so: an upload handed over in the background is "discretionary" for iOS
+    /// whatever the session says (it waits, often for the charger and Wi-Fi), and the wakes of the session come further apart each time (iOS's rate
+    /// limiter; reset when the app is opened). So the app hands over much while it is open and little in a wake.
+    static let aheadFiles = 300
+    static let aheadBytes: Int64 = 4_000_000_000
+    /// Turbo (`BackupTargets.turbo`): everything the free space allows is handed to the upload of iOS while the app is open.
+    static let turboFiles = 1000
+    static let turboBytes: Int64 = 16_000_000_000
     /// Uploads at the same time per server in the session of the system.
     static let uploadsPerServer = 6
     /// Below this much free space on the iPhone nothing is prepared ahead.
@@ -92,15 +100,28 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
 
     // everything below is touched on `queue` only (the session delivers its events there too)
     private let queue = DispatchQueue(label: "info.schmoldt.matphoto.backup", qos: .utility)
+    private lazy var delegateQueue: OperationQueue = {
+        let delegateQueue = OperationQueue()
+        delegateQueue.maxConcurrentOperationCount = 1
+        delegateQueue.underlyingQueue = queue
+        return delegateQueue
+    }()
     private lazy var session: URLSession = {
         let configuration = URLSessionConfiguration.background(withIdentifier: Self.sessionIdentifier)
         configuration.sessionSendsLaunchEvents = true
         configuration.isDiscretionary = false
         configuration.httpMaximumConnectionsPerHost = Self.uploadsPerServer
         configuration.timeoutIntervalForResource = 7 * 24 * 60 * 60
-        let delegateQueue = OperationQueue()
-        delegateQueue.maxConcurrentOperationCount = 1
-        delegateQueue.underlyingQueue = queue
+        return URLSession(configuration: configuration, delegate: self, delegateQueue: delegateQueue)
+    }()
+    /// The uploads while iOS gives the app time in the background (a background task, a continued task, the half minute after leaving): sent at once by
+    /// the app itself – not "discretionary" as an upload handed to the session of the system in the background. What has not finished when the time
+    /// ends goes into the session of the system (`handOver`).
+    private lazy var direct: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.httpMaximumConnectionsPerHost = Self.uploadsPerServer
+        configuration.timeoutIntervalForRequest = 120
+        configuration.waitsForConnectivity = false
         return URLSession(configuration: configuration, delegate: self, delegateQueue: delegateQueue)
     }()
 
@@ -120,6 +141,8 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         /// The units handed to the upload session and not answered yet. Kept here (not read from the session each time: its list comes late, and a unit
         /// between being read and being handed over would be planned twice); the tasks of an earlier start of the app are taken over once.
         var inFlight: Set<String> = []
+        /// Of them the ones sent by the app itself (`direct`) now.
+        var direct: Set<String> = []
         var adoptedSession = false
         var queued: Int { inFlight.count }
         /// MatPhoto: the device as registered, with what was sent (a change of the settings or the name registers it again).
@@ -142,7 +165,10 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
     }
 
     private var states: [String: TargetState] = [:]
-    private var responses: [Int: Data] = [:]
+    /// The answers of the uploads, by session and task (two sessions count their tasks each from 1).
+    private var responses: [String: Data] = [:]
+    /// Direct uploads cancelled because they went into the session of the system (`handOver`): their end leaves the body and the unit alone.
+    private var moved: Set<String> = []
     private var observing = false
     private var refillPending = false
     private var backgroundCompletion: (() -> Void)?
@@ -248,7 +274,7 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
                     }
                 }
 
-                done()
+                self.handOver(done)
             }
         }
     }
@@ -294,9 +320,11 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
     /// Stops the uploads of a target (switched off, removed) or of all targets (signing out of everything).
     func stop(target id: String? = nil) {
         queue.async {
-            self.session.getAllTasks { tasks in
-                for task in tasks where id == nil || Ticket.decode(task.taskDescription)?.target == id {
-                    task.cancel()
+            for session in [self.session, self.direct] {
+                session.getAllTasks { tasks in
+                    for task in tasks where id == nil || Ticket.decode(task.taskDescription)?.target == id {
+                        task.cancel()
+                    }
                 }
             }
 
@@ -341,13 +369,14 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
             self.whenSettled {
                 self.end(note: nil)
                 self.deadline = nil
-                done()
+                self.handOver(done)
             }
         }
     }
 
-    /// The time iOS gave is over: the NAS stops after the file going now, the run is kept with the reason.
-    func expire() {
+    /// The time iOS gave is over: the NAS stops after the file going now, the uploads of the app go into the session of the system, the run is kept with
+    /// the reason; then `done`.
+    func expire(_ done: @escaping () -> Void = {}) {
         queue.async {
             self.stopping = true
             self.deadline = Date()
@@ -356,7 +385,44 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
             }
 
             self.end(note: String(localized: "iOS ended the time it gave the backup."))
+            self.handOver(done)
         }
+    }
+
+    /// The uploads the app sends itself go into the session of the system before iOS suspends the app (they start there anew; the body stays). Calls
+    /// `done` on the queue of the backup.
+    private func handOver(_ done: @escaping () -> Void) {
+        direct.getAllTasks { tasks in
+            self.queue.async {
+                for task in tasks where task.state == .running || task.state == .suspended {
+                    guard let ticket = Ticket.decode(task.taskDescription), let request = task.originalRequest else {
+                        task.cancel()
+                        continue
+                    }
+
+                    let body = Self.outbox.appendingPathComponent(ticket.body)
+                    let state = ticket.target.flatMap { self.states[$0] }
+                    state?.direct.remove(ticket.unit)
+                    guard FileManager.default.fileExists(atPath: body.path) else {
+                        task.cancel()
+                        continue
+                    }
+
+                    self.moved.insert(Self.key(self.direct, task))
+                    task.cancel()
+                    let handed = self.session.uploadTask(with: request, fromFile: body)
+                    handed.taskDescription = task.taskDescription
+                    handed.resume()
+                }
+
+                self.publish()
+                done()
+            }
+        }
+    }
+
+    private static func key(_ session: URLSession, _ task: URLSessionTask) -> String {
+        "\(session.configuration.identifier == nil ? "direct" : "system")-\(task.taskIdentifier)"
     }
 
     /// Asks MatPhoto again what waits in the import folder of the device of every MatPhoto target (after sorting, or when the backup page opens).
@@ -410,7 +476,9 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
 
                     self.end(note: String(localized: "iOS ended the time it gave the backup."))
                     self.continued = nil
-                    task.setTaskCompleted(success: false)
+                    self.handOver {
+                        task.setTaskCompleted(success: false)
+                    }
                 }
             }
 
@@ -420,7 +488,9 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
                 guard self.continued === task else { return }
                 self.end(note: nil)
                 self.continued = nil
-                task.setTaskCompleted(success: true)
+                self.handOver {
+                    task.setTaskCompleted(success: true)
+                }
             }
         }
     }
@@ -588,29 +658,36 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         }
     }
 
-    /// How many more uploads may be prepared for a target now: many while the app is open (the session uploads them after it was left), a few in the
-    /// background, never more than `parallel` read at once.
+    /// Whether an upload goes out through the app itself now: iOS gives it time in the background (a background task, a continued task, the half minute
+    /// after leaving). Open, it goes to the session of the system (not discretionary then, and it goes on after the app was left).
+    private var sendsDirectly: Bool {
+        !foreground && mayWork
+    }
+
+    /// How many more uploads may be prepared for a target now, never more than `parallel` read at once:
+    /// - open: many (`aheadFiles`/`aheadBytes`, Turbo `turboFiles`/`turboBytes`, the free space allowing) – the session of the system uploads them at
+    ///   once and after the app was left;
+    /// - time in the background: as many as the app sends at once, and a few ready behind them;
+    /// - a wake of the session: a few (handed over now they are discretionary for iOS).
     private func room(_ state: TargetState) -> Int {
+        let reading = Self.parallel - state.preparing.count
+        if sendsDirectly {
+            return max(0, min(Self.uploadsPerServer + Self.parallel - state.direct.count - state.preparing.count, reading))
+        }
+
         let inFlight = state.queued + state.preparing.count
         let ahead: Int
-        if BackupTargets.turbo {
-            // turbo: as much as the free space allows, also in a wake of the session (iOS goes on uploading while the app sleeps)
+        if foreground {
             let free = (try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
                 .volumeAvailableCapacityForImportantUsage ?? 0
-            let room = min(Self.turboBytes, free - Self.keepFree)
-            ahead = Self.outboxBytes() < room ? Self.turboFiles : Self.parallel
-        } else if foreground || continued != nil {
-            let free = (try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
-                .volumeAvailableCapacityForImportantUsage ?? 0
-            ahead = free > Self.keepFree && Self.outboxBytes() < Self.aheadBytes ? Self.aheadFiles : Self.parallel
-        } else if deadline != nil {
-            ahead = Self.parallel + 3
+            let room = min(BackupTargets.turbo ? Self.turboBytes : Self.aheadBytes, free - Self.keepFree)
+            ahead = Self.outboxBytes() < room ? (BackupTargets.turbo ? Self.turboFiles : Self.aheadFiles) : Self.parallel
         } else {
             // woken by the session: enough to keep it going until the next wake
             ahead = Self.parallel
         }
 
-        return max(0, min(ahead - inFlight, Self.parallel - state.preparing.count))
+        return max(0, min(ahead - inFlight, reading))
     }
 
     private static func outboxBytes() -> Int64 {
@@ -841,11 +918,16 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
                     request.allowsCellularAccess = !state.target.wifiOnly
                     request.allowsExpensiveNetworkAccess = !state.target.wifiOnly
                     request.allowsConstrainedNetworkAccess = !state.target.wifiOnly
-                    let task = self.session.uploadTask(with: request, fromFile: body)
+                    // with time in the background the app sends it itself; open (or in a wake) the session of the system takes it
+                    let direct = self.sendsDirectly
+                    let task = (direct ? self.direct : self.session).uploadTask(with: request, fromFile: body)
                     task.taskDescription = Ticket(target: state.target.id, unit: unit.key, asset: unit.asset, all: unit.all, body: body.lastPathComponent,
                                                   name: unit.name, bytes: size).encoded
                     task.resume()
                     state.inFlight.insert(unit.key)
+                    if direct {
+                        state.direct.insert(unit.key)
+                    }
                     self.fillMatPhoto(state)
                 }
             }
@@ -856,18 +938,27 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         // the answer is a small JSON; the size is bounded for safety
-        var buffer = responses[dataTask.taskIdentifier] ?? Data()
+        let key = Self.key(session, dataTask)
+        var buffer = responses[key] ?? Data()
         if buffer.count < 64 * 1024 {
             buffer.append(data)
         }
-        responses[dataTask.taskIdentifier] = buffer
+        responses[key] = buffer
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        let data = responses.removeValue(forKey: task.taskIdentifier) ?? Data()
+        let key = Self.key(session, task)
+        let data = responses.removeValue(forKey: key) ?? Data()
+        if moved.remove(key) != nil {
+            // it went into the session of the system (`handOver`): that task has the body and the unit now
+            return
+        }
+
         guard let ticket = Ticket.decode(task.taskDescription) else {
             return
         }
+
+        ticket.target.flatMap { states[$0] }?.direct.remove(ticket.unit)
 
         try? FileManager.default.removeItem(at: Self.outbox.appendingPathComponent(ticket.body))
         try? FileManager.default.removeItem(at: Self.sharedOutbox.appendingPathComponent(ticket.body))
@@ -929,7 +1020,7 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
             }
         case 400 where BackupLedger.brokeOff(MatAPIError.from(status: http.statusCode, data: data).message):
             // an older MatPhoto says this when the body broke off halfway (iOS paused a large video in the background): sent again later
-            note(state, "(ticket.name): (MatAPIError.from(status: http.statusCode, data: data).message)")
+            note(state, "\(ticket.name): \(MatAPIError.from(status: http.statusCode, data: data).message)")
             later(state)
         case 400, 413, 415:
             // this file cannot go (a kind MatPhoto does not take, too large): the photo is left out, the others go on
@@ -1185,17 +1276,24 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         }
     }
 
-    /// Calls `done` once nothing is read or sent to the NAS any more (or the deadline is reached); with `waitForUploads` also once nothing is pending.
-    private func whenSettled(waitForUploads: Bool = false, _ done: @escaping () -> Void) {
-        let working = states.values.contains { !$0.preparing.isEmpty || $0.nasTask != nil || $0.registering || $0.checkingKnown }
+    /// Calls `done` once nothing is read, sent by the app itself or to the NAS any more (or the deadline is reached); with `waitForUploads` also once
+    /// nothing is pending. Quiet for two seconds first: between a finished upload and the next one read nothing is busy for a moment.
+    private func whenSettled(waitForUploads: Bool = false, quietSince: Date? = nil, _ done: @escaping () -> Void) {
+        let working = states.values.contains { !$0.preparing.isEmpty || !$0.direct.isEmpty || $0.nasTask != nil || $0.registering || $0.checkingKnown }
         let waiting = waitForUploads && states.values.contains { ($0.pending > 0 || $0.queued > 0) && $0.blocked == nil }
         let timeLeft = deadline.map { $0 > Date() } ?? true
-        if (working || waiting) && timeLeft && !stopping {
-            queue.asyncAfter(deadline: .now() + 1) { self.whenSettled(waitForUploads: waitForUploads, done) }
+        guard timeLeft && !stopping else {
+            done()
             return
         }
 
-        done()
+        if working || waiting {
+            queue.asyncAfter(deadline: .now() + 1) { self.whenSettled(waitForUploads: waitForUploads, done) }
+        } else if let quietSince, Date().timeIntervalSince(quietSince) >= 2 {
+            done()
+        } else {
+            queue.asyncAfter(deadline: .now() + 1) { self.whenSettled(waitForUploads: waitForUploads, quietSince: quietSince ?? Date(), done) }
+        }
     }
 
     // MARK: - PHPhotoLibraryChangeObserver
@@ -1268,7 +1366,8 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
             targets[id] = TargetStatus(pending: state.pending, running: state.preparing.count + state.queued + (state.nasTask == nil ? 0 : 1),
                                        current: state.current, progress: state.progress, blocked: state.blocked, lastError: state.lastError,
                                        uploaded: numbers.uploaded, duplicates: numbers.duplicates, bytes: numbers.bytes, lastSuccess: numbers.lastSuccess,
-                                       done: state.ledger.doneAssets, skipped: Array(state.ledger.skipped.values).sorted(), device: state.device)
+                                       done: state.ledger.doneAssets, skipped: Array(state.ledger.skipped.values).sorted(), device: state.device,
+                                       handed: state.queued, direct: state.direct.count)
         }
 
         let run = run
@@ -1291,6 +1390,8 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         let working = false
         #endif
         let statsVersion = statsVersion
+        let offline = path.map { $0.status != .satisfied } ?? false
+        let expensive = path.map { $0.isExpensive || $0.usesInterfaceType(.cellular) } ?? false
         // the widget: every target in the order of the settings
         let order = BackupTargets.all().map(\.id)
         let widgetTargets = states.values.sorted { (order.firstIndex(of: $0.target.id) ?? .max) < (order.firstIndex(of: $1.target.id) ?? .max) }.map { state in
@@ -1309,6 +1410,8 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
             shown.estimate = shownEstimate
             shown.demoWorking = working
             shown.statsVersion = statsVersion
+            shown.offline = offline
+            shown.expensiveNetwork = expensive
             BackupLiveActivity.shared.refresh(shown)
         }
     }
@@ -1485,7 +1588,7 @@ enum BackupScheduler {
 
         BGTaskScheduler.shared.register(forTaskWithIdentifier: processing, using: nil) { task in
             // the time of a processing task is not said: the system ends it through the expiration handler
-            handle(task, trigger: .processing, seconds: 30 * 60)
+            handle(task, trigger: .processing, seconds: 60 * 60)
         }
     }
 
@@ -1500,7 +1603,8 @@ enum BackupScheduler {
 
         let night = BGProcessingTaskRequest(identifier: processing)
         night.requiresNetworkConnectivity = true
-        night.requiresExternalPower = false
+        // at the charger: iOS runs such a task far more surely (at night, the iPhone idle), and long
+        night.requiresExternalPower = true
         night.earliestBeginDate = Date(timeIntervalSinceNow: 30 * 60)
         try? BGTaskScheduler.shared.submit(night)
     }
@@ -1549,8 +1653,8 @@ enum BackupScheduler {
         }
 
         task.expirationHandler = {
-            BackupService.shared.expire()
-            complete(false)
+            // the uploads the app sends itself go into the session of the system first
+            BackupService.shared.expire { complete(false) }
         }
 
         BackupService.shared.runInBackground(trigger, seconds: seconds) { complete(true) }

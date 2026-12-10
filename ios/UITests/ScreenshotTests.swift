@@ -490,6 +490,51 @@ final class ScreenshotTests: XCTestCase {
     }
 
     /// Scrolls the grid a little (the handle shows), drags the handle down by a third of the screen and keeps the screen right after.
+    /// A background task played as iOS would (`-SimulateBackground refresh`: nothing goes while the app is open, so the big button shows the photos
+    /// left): the app is left, the handler sends the photos itself (not handed to the session of the system, where they would be discretionary), and the
+    /// history shows the run with what it backed up, and what slows the backup down. Needs photos on the simulator not backed up yet
+    /// (`simctl addmedia` of copies with bytes appended).
+    func test10BackgroundBackup() throws {
+        try XCTSkipIf((environment["MATPHOTO_SERVER"] ?? "").isEmpty || (environment["MATPHOTO_TOKEN"] ?? "").isEmpty, "no MatPhoto to walk through")
+        try XCTSkipIf((environment["MATPHOTO_BACKUP_LIBRARY"] ?? "").isEmpty, "no backup target")
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(\(environment["SCREENSHOT_LANGUAGE"] ?? "de"))", "-AppleLocale", environment["SCREENSHOT_LOCALE"] ?? "de_DE",
+                                "-SimulateBackground", "refresh"]
+        for (name, value) in environment where name.hasPrefix("MATPHOTO_") {
+            app.launchEnvironment[name] = value
+        }
+        app.launch()
+
+        let tabs = app.tabBars.buttons
+        expect(tabs.element(boundBy: 3), in: app, "20-background", timeout: 30)
+        tabs.element(boundBy: 3).tap()
+        let big = app.buttons["backupNow"]
+        expect(big, in: app, "20-background", timeout: 60)
+        sleep(4) // the photos left are counted
+        shot(app, "20-background")
+
+        // left: the handler runs 3 s later for 22 s
+        XCUIDevice.shared.press(.home)
+        sleep(32)
+        app.activate()
+        let history = app.buttons["history"]
+        for _ in 0..<6 where !history.isHittable {
+            app.swipeUp()
+        }
+        history.tap()
+        sleep(2)
+        shot(app, "20b-history")
+        // the runs come after the numbers: scrolled to the run of the background task, which backed up something
+        let run = app.staticTexts["Hintergrundaktualisierung"].firstMatch
+        for _ in 0..<8 where !run.exists {
+            app.swipeUp()
+        }
+        expect(run, in: app, "20c-history-run", timeout: 5)
+        let backedUp = app.staticTexts.matching(NSPredicate(format: "label MATCHES '^[1-9][0-9]* gesichert.*'")).firstMatch
+        expect(backedUp, in: app, "20c-history-run", timeout: 5)
+        shot(app, "20c-history-run")
+    }
+
     private func scrub(_ app: XCUIApplication, _ name: String) {
         let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6))
         // held at the end: no gliding on

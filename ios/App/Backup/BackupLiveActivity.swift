@@ -35,7 +35,8 @@ final class BackupLiveActivity {
 
     /// Called with every state the backup publishes.
     func refresh(_ status: BackupStatus, now: Date = Date()) {
-        guard BackupTargets.liveActivity, ActivityAuthorizationInfo().areActivitiesEnabled else {
+        // a continued task runs: iOS shows its progress itself – one display of the backup, not two
+        guard BackupTargets.liveActivity, !status.continuedRunning, ActivityAuthorizationInfo().areActivitiesEnabled else {
             endAll()
             return
         }

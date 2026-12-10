@@ -180,7 +180,7 @@ struct BackupView: View {
                 RunRow(run: run, connections: model.connections, live: true)
             }
 
-            if status.run?.trigger == .continued && status.run?.ended == nil {
+            if status.continuedRunning {
                 Label("Goes on in the background – you can leave the app. iOS shows how far it is.", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
                     .accessibilityIdentifier("continuedRunning")

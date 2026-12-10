@@ -54,6 +54,8 @@ final class BackupStatus {
     /// The network now: none, or mobile data / a hotspot (a target "only in Wi-Fi" waits there).
     var offline = false
     var expensiveNetwork = false
+    /// A continued task of iOS runs ("Back up in the background"): iOS shows its progress, the page says it goes on, the Live Activity of the app hides.
+    var continuedRunning = false
     /// DEBUG: the screenshots show a backup under way.
     var demoWorking = false
 
@@ -174,11 +176,16 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
     private var refillPending = false
     private var backgroundCompletion: (() -> Void)?
 
-    /// The time the backup has: the app open, a background task until `deadline`, a continued task of the system.
-    private var foreground = false
+    /// The time the backup has – the app open, background tasks until their end, a continued task of the system – and the rules that keep it ONE
+    /// backup whatever starts it (`BackupWindows`).
+    private var windows = BackupWindows()
+    private var foreground: Bool { windows.foreground }
+    private var deadline: Date? { windows.deadline() }
+    /// What ends each open window of a background task (`windows.tasks`): its task is finished, the request of the leaving app ended.
+    private var windowDone: [String: () -> Void] = [:]
     /// Counts every change of the numbers per day (the views read them again).
     private var statsVersion = 0
-    private var deadline: Date?
+    /// The continued task running (its identifier is `windows.continued`).
     private var continued: AnyObject?
     private var stopping = false
     private var run: BackupRun?
@@ -234,11 +241,16 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         if simulating != nil { return }
         #endif
         queue.async {
-            self.foreground = true
+            // the windows of background tasks close (their tasks are finished, the work goes on here); a continued task goes on and its run stays
+            let closed = self.windows.becameActive()
             self.stopping = false
             _ = self.session
             self.observe()
             self.begin(.app)
+            for id in closed {
+                self.windowDone.removeValue(forKey: id)?()
+            }
+
             self.go()
         }
     }
@@ -255,28 +267,16 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         }
         #endif
         queue.async {
-            self.foreground = false
-            guard self.continued == nil else {
+            // a continued task or a background task gives the time already: no window of its own
+            guard self.windows.enteredBackground() else {
+                self.go()
                 done()
                 return
             }
 
-            let leaving = self.deadline == nil
-            if leaving {
-                self.deadline = Date().addingTimeInterval(25)
-            }
-
+            self.windowDone[BackupWindows.leaving] = done
             self.go()
-            self.whenSettled {
-                if leaving {
-                    self.deadline = nil
-                    if self.run?.trigger == .app || self.run?.trigger == .manual {
-                        self.end(note: nil)
-                    }
-                }
-
-                self.handOver(done)
-            }
+            self.settle(BackupWindows.leaving)
         }
     }
 
@@ -302,19 +302,31 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
 
     /// "Back up now": a continued task of the system where there is one (iOS 26: it goes on after the app was left, with its progress shown by iOS),
     /// else a run while the app is open.
+    /// ONE continued task: a tap while one is asked for or runs starts none (the stops are forgotten, the backup goes on in it).
     func backUpNow() {
-        if BackupScheduler.submitContinued() {
-            return
-        }
-
         queue.async {
-            self.begin(.manual)
             for state in self.states.values {
                 state.blocked = nil
                 state.retryAt = nil
             }
 
-            self.go()
+            guard self.windows.backUpNow() == .submit else {
+                self.go()
+                return
+            }
+
+            self.publish()
+            DispatchQueue.main.async {
+                if BackupScheduler.submitContinued() {
+                    return
+                }
+
+                self.queue.async {
+                    self.windows.continuedRefused()
+                    self.begin(.manual)
+                    self.go()
+                }
+            }
         }
     }
 
@@ -355,10 +367,18 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         }
     }
 
-    /// A background task of the system (refresh, processing): works until `seconds` are over or nothing is left, then calls `done`.
+    /// A background task of the system (refresh, processing): works until `seconds` are over or nothing is left, then calls `done`. With the app open or
+    /// a continued task running the backup runs already: `done` at once. Several background tasks share one window.
     func runInBackground(_ trigger: BackupTrigger, seconds: TimeInterval, _ done: @escaping () -> Void) {
         queue.async {
-            self.deadline = Date().addingTimeInterval(seconds)
+            let id = trigger.rawValue
+            guard self.windows.taskStarted(id, until: Date().addingTimeInterval(seconds)) else {
+                done()
+                return
+            }
+
+            self.windowDone.removeValue(forKey: id)?()
+            self.windowDone[id] = done
             self.stopping = false
             _ = self.session
             self.begin(trigger)
@@ -367,27 +387,65 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
             }
 
             self.go()
-            self.whenSettled {
-                self.end(note: nil)
-                self.deadline = nil
-                self.handOver(done)
-            }
+            self.settle(id)
         }
     }
 
-    /// The time iOS gave is over: the NAS stops after the file going now, the uploads of the app go into the session of the system, the run is kept with
-    /// the reason; then `done`.
-    func expire(_ done: @escaping () -> Void = {}) {
+    /// The time iOS gave a background task is over: its window closes; was it the last, the NAS stops after the file going now, the uploads of the app go
+    /// into the session of the system and the run is kept with the reason. Then `done`.
+    func expire(_ trigger: BackupTrigger, _ done: @escaping () -> Void = {}) {
         queue.async {
-            self.stopping = true
-            self.deadline = Date()
-            for state in self.states.values {
-                state.nasTask?.cancel()
+            let id = trigger.rawValue
+            guard self.windowDone[id] != nil else {
+                done()
+                return
             }
 
-            self.end(note: String(localized: "iOS ended the time it gave the backup."))
-            self.handOver(done)
+            self.windowDone[id] = done
+            self.close(id, expired: true)
         }
+    }
+
+    /// Waits until the window `id` has nothing left to do (two quiet seconds) or its time is over, then closes it. Stops once it was closed otherwise (the
+    /// app came to the front).
+    private func settle(_ id: String, quietSince: Date? = nil) {
+        guard windowDone[id] != nil else { return }
+        guard let end = windows.tasks[id], end > Date(), !stopping else {
+            close(id, expired: false)
+            return
+        }
+
+        let working = states.values.contains { !$0.preparing.isEmpty || !$0.direct.isEmpty || $0.nasTask != nil || $0.registering || $0.checkingKnown }
+        if working {
+            queue.asyncAfter(deadline: .now() + 1) { self.settle(id) }
+        } else if let quietSince, Date().timeIntervalSince(quietSince) >= 2 {
+            close(id, expired: false)
+        } else {
+            queue.asyncAfter(deadline: .now() + 1) { self.settle(id, quietSince: quietSince ?? Date()) }
+        }
+    }
+
+    /// Closes the window of a background task. The last one ends the run (with the reason when iOS ended the time) and hands the uploads of the app to
+    /// iOS before its task is finished; another one only finishes its task.
+    private func close(_ id: String, expired: Bool) {
+        let done = windowDone.removeValue(forKey: id) ?? {}
+        guard windows.taskEnded(id) else {
+            done()
+            return
+        }
+
+        if expired {
+            stopping = true
+            for state in states.values {
+                state.nasTask?.cancel()
+            }
+        }
+
+        if run?.trigger != .continued {
+            end(note: expired ? String(localized: "iOS ended the time it gave the backup.") : nil)
+        }
+
+        handOver(done)
     }
 
     /// The uploads the app sends itself go into the session of the system before iOS suspends the app (they start there anew; the body stays). Calls
@@ -457,6 +515,13 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
     @available(iOS 26.0, *)
     func runContinued(_ task: BGContinuedProcessingTask) {
         queue.async {
+            // ONE continued task: a second one iOS starts anyway is finished at once (its progress would stand beside the first one's)
+            let id = task.identifier
+            guard self.windows.continuedStarted(id) else {
+                task.setTaskCompleted(success: true)
+                return
+            }
+
             self.continued = task
             self.stopping = false
             self.unitsDone = 0
@@ -470,16 +535,14 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
             // the service lives as long as the app (`shared`)
             task.expirationHandler = {
                 self.queue.async {
+                    guard self.continued === task else { return }
                     self.stopping = true
                     for state in self.states.values {
                         state.nasTask?.cancel()
                     }
 
                     self.end(note: String(localized: "iOS ended the time it gave the backup."))
-                    self.continued = nil
-                    self.handOver {
-                        task.setTaskCompleted(success: false)
-                    }
+                    self.finishContinued(task, success: false)
                 }
             }
 
@@ -488,11 +551,26 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
             self.whenSettled(waitForUploads: true) {
                 guard self.continued === task else { return }
                 self.end(note: nil)
-                self.continued = nil
-                self.handOver {
-                    task.setTaskCompleted(success: true)
-                }
+                self.finishContinued(task, success: true)
             }
+        }
+    }
+
+    /// The continued task ends: in the background with no other time left the uploads of the app go to iOS first; open, the run of the app goes on.
+    @available(iOS 26.0, *)
+    private func finishContinued(_ task: BGContinuedProcessingTask, success: Bool) {
+        continued = nil
+        let last = windows.continuedEnded(task.identifier)
+        if foreground {
+            stopping = false
+            begin(.app)
+        }
+
+        publish()
+        if last {
+            handOver { task.setTaskCompleted(success: success) }
+        } else {
+            task.setTaskCompleted(success: success)
         }
     }
 
@@ -539,7 +617,7 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
     /// Whether there is time to work: the app open, a background task, a continued task.
     private var mayWork: Bool {
         guard !stopping else { return false }
-        return foreground || continued != nil || (deadline.map { $0.timeIntervalSinceNow > 5 } ?? false)
+        return windows.mayWork()
     }
 
     /// Starts what can go on every target.
@@ -1211,7 +1289,8 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
 
     private func begin(_ trigger: BackupTrigger) {
         if let run, run.ended == nil {
-            if run.trigger == trigger || (run.trigger == .app && trigger == .app) {
+            // one run at a time: a continued run is replaced by nothing, a wake of the session joins whatever runs (`BackupWindows.begins`)
+            if !BackupWindows.begins(trigger, open: run.trigger) {
                 return
             }
 
@@ -1397,6 +1476,7 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         #endif
         let statsVersion = statsVersion
         let offline = path.map { $0.status != .satisfied } ?? false
+        let continuedRunning = !windows.showsLiveActivity
         let expensive = path.map { $0.isExpensive || $0.usesInterfaceType(.cellular) } ?? false
         // the widget: every target in the order of the settings
         let order = BackupTargets.all().map(\.id)
@@ -1417,6 +1497,7 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
             shown.demoWorking = working
             shown.statsVersion = statsVersion
             shown.offline = offline
+            shown.continuedRunning = continuedRunning
             shown.expensiveNetwork = expensive
             BackupLiveActivity.shared.refresh(shown)
         }
@@ -1685,7 +1766,7 @@ enum BackupScheduler {
 
         task.expirationHandler = {
             // the uploads the app sends itself go into the session of the system first
-            BackupService.shared.expire { complete(false) }
+            BackupService.shared.expire(trigger) { complete(false) }
         }
 
         BackupService.shared.runInBackground(trigger, seconds: seconds) { complete(true) }

@@ -41,5 +41,6 @@ struct MatPhotoWidgets: WidgetBundle {
         MemoriesWidget()
         PhotoWidget()
         BackupWidget()
+        BackupActivityWidget()
     }
 }

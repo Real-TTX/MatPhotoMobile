@@ -77,6 +77,119 @@ final class WidgetScreenshotTests: XCTestCase {
         }
     }
 
+    /// "People, albums and more" on the large photo widget of the last page (added by `test1AddWidgets`): its edit dialog, an album and a keyword
+    /// (`SCREENSHOT_ALBUM`, `SCREENSHOT_KEYWORD`), a new photo every 15 minutes – then the widget. `WIDGET_TESTS=selection` (the home screen stays).
+    func test4Selection() throws {
+        try XCTSkipIf((environment["MATPHOTO_SERVER"] ?? "").isEmpty, "no MatPhoto for the photos of the widgets")
+        let app = XCUIApplication()
+        for (name, value) in environment where name.hasPrefix("MATPHOTO_") {
+            app.launchEnvironment[name] = value
+        }
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "tile").firstMatch.waitForExistence(timeout: 60), "no photos")
+        // the feed with the people, keywords and lists to choose from
+        sleep(20)
+        guard let last = groups.indices.last else { return }
+        home(page: last)
+        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.53)).press(forDuration: 1.5)
+        let edit = button(["Edit Widget", "Widget bearbeiten"])
+        check(edit, "selection-edit-widget")
+        edit.tap()
+        sleep(2)
+        let source = springboard.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@ OR label CONTAINS[c] %@ OR label CONTAINS[c] %@",
+                                                              "Zufällig", "By chance", "Personen, Alben")).firstMatch
+        check(source, "selection-source")
+        if !source.label.contains("Personen, Alben") {
+            source.tap()
+            sleep(1)
+            let choice = springboard.descendants(matching: .any)
+                .matching(NSPredicate(format: "label ==[c] %@ OR label ==[c] %@", "Personen, Alben und mehr", "People, albums and more")).firstMatch
+            check(choice, "selection-choice")
+            choice.tap()
+            sleep(2)
+        }
+
+        shot("widget-edit-selection")
+        dump("widget-edit-selection")
+        choose(row: "Alben", entry: environment["SCREENSHOT_ALBUM"] ?? "Gardasee")
+        if let keyword = environment["SCREENSHOT_KEYWORD"], !keyword.isEmpty {
+            choose(row: "Stichwörter", entry: keyword)
+        }
+
+        if let interval = scrolled(to: { self.springboard.buttons.matching(NSPredicate(format: "label ==[c] %@", "Jede Stunde")).firstMatch }, "selection-interval") {
+            interval.tap()
+            sleep(1)
+            let quarter = springboard.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@", "Alle 15 Minuten")).firstMatch
+            if soft(quarter, "selection-quarter") {
+                quarter.tap()
+                sleep(2)
+            }
+        }
+
+        shot("widget-edit-selection-set")
+        dump("widget-edit-selection-set")
+        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap()
+        sleep(8)
+        // chosen since the app last ran: the widget asks for it, the app makes the photos of the selection when it comes to the front
+        shot("widget-selection-open-app")
+        app.activate()
+        sleep(25)
+        home(page: last)
+        sleep(6)
+        shot("widget-selection")
+    }
+
+    /// The list `row` of the edit dialog (a section with "Neues Objekt hinzufügen"): `entry` added to it. The dialog is scrolled until the button of
+    /// the section is there.
+    private func choose(row: String, entry: String) {
+        guard let add = scrolled(to: { self.addButton(below: row) }, "row-\(row)") else { return }
+        add.tap()
+        sleep(2)
+        dump("row-\(row)")
+        let item = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", entry)).firstMatch
+        guard soft(item, "entry-\(row)") else { return }
+        item.tap()
+        sleep(2)
+        shot("widget-edit-\(row)")
+        dump("row-\(row)-chosen")
+    }
+
+    /// The "add" button of the section `header` that is on the screen.
+    private func addButton(below header: String) -> XCUIElement? {
+        let title = springboard.otherElements.matching(NSPredicate(format: "label ==[c] %@", header)).firstMatch
+        guard title.exists else { return nil }
+        let adds = springboard.buttons.matching(identifier: "editor.list.add-item").allElementsBoundByIndex
+            .filter { $0.frame.minY > title.frame.minY && $0.isHittable }
+            .sorted { $0.frame.minY < $1.frame.minY }
+        return adds.first
+    }
+
+    /// Scrolls the edit dialog up a little at a time until `find` finds its element.
+    private func scrolled(to find: () -> XCUIElement?, _ name: String) -> XCUIElement? {
+        for _ in 0..<12 {
+            if let element = find(), element.isHittable {
+                return element
+            }
+
+            // a short drag held at its end: the dialog stops there (a swipe carries it past a section)
+            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
+                .press(forDuration: 0.3, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.54)), withVelocity: .slow,
+                       thenHoldForDuration: 0.5)
+            sleep(1)
+        }
+
+        shot("soft-" + name)
+        dump("soft-" + name)
+        return nil
+    }
+
+    private func dump(_ name: String) {
+        if let folder = environment["SCREENSHOT_DIR"] {
+            try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+            try? springboard.debugDescription.write(toFile: folder + "/tree-" + name + ".txt", atomically: true, encoding: .utf8)
+        }
+    }
+
     /// The home screen as it is (after the appearance was changed outside).
     func test2Shot() throws {
         for index in groups.indices {

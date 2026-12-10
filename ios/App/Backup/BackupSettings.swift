@@ -146,6 +146,7 @@ enum BackupTargets {
     private static let key = "backup.targets"
     private static let notifyKey = "backup.notify"
     private static let turboKey = "backup.turbo"
+    private static let liveActivityKey = "backup.liveActivity"
 
     static func all() -> [BackupTarget] {
         migrate()
@@ -224,6 +225,12 @@ enum BackupTargets {
     static var turbo: Bool {
         get { AppGroup.defaults.bool(forKey: turboKey) }
         set { AppGroup.defaults.set(newValue, forKey: turboKey) }
+    }
+
+    /// The backup in the Dynamic Island and on the lock screen (`BackupLiveActivity`); on unless switched off.
+    static var liveActivity: Bool {
+        get { AppGroup.defaults.object(forKey: liveActivityKey) as? Bool ?? true }
+        set { AppGroup.defaults.set(newValue, forKey: liveActivityKey) }
     }
 
     /// Version 0.1 had one backup into one library: it becomes the first target, and what it did stays done.

@@ -13,6 +13,7 @@ struct BackupView: View {
     @State private var adding = false
     @State private var notify = BackupTargets.notify
     @State private var turbo = BackupTargets.turbo
+    @State private var liveActivity = BackupTargets.liveActivity
     @State private var refreshAllowed = UIApplication.shared.backgroundRefreshStatus == .available
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     private var status: BackupStatus { BackupStatus.shared }
@@ -237,6 +238,19 @@ struct BackupView: View {
             })) {
                 Label("Notify after a backup in the background", systemImage: "bell")
             }
+
+            Toggle(isOn: Binding(get: { liveActivity }, set: { on in
+                liveActivity = on
+                BackupTargets.liveActivity = on
+                if on {
+                    BackupLiveActivity.shared.refresh(status)
+                } else {
+                    BackupLiveActivity.shared.endAll()
+                }
+            })) {
+                Label("Progress in the Dynamic Island and on the lock screen", systemImage: "platter.filled.top.iphone")
+            }
+            .accessibilityIdentifier("liveActivity")
 
             Toggle(isOn: Binding(get: { turbo }, set: { on in
                 turbo = on

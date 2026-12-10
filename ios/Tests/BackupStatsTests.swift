@@ -110,4 +110,37 @@ final class BackupStatsTests: XCTestCase {
         XCTAssertFalse(estimate.live)
         XCTAssertEqual(try XCTUnwrap(estimate.seconds), 10, accuracy: 0.5)
     }
+
+    // MARK: - the Live Activity
+
+    @MainActor
+    func testTheLiveActivityShowsThePhaseTheNumbersAndWhenItIsDone() {
+        let now = Date()
+        let estimate = BackupEstimate(pending: 50, done: 150, bytesLeft: 165_000_000, speed: 1_000_000, live: true)
+        let uploading = BackupLiveActivity.state(estimate: estimate, working: true, blocked: nil, now: now)
+        XCTAssertEqual(uploading.phase, .uploading)
+        XCTAssertEqual([uploading.done, uploading.total, uploading.pending], [150, 200, 50])
+        XCTAssertEqual(uploading.fraction, 0.75, accuracy: 0.0001)
+        XCTAssertEqual(uploading.endsAt?.timeIntervalSince(now) ?? 0, 165, accuracy: 0.5)
+        XCTAssertEqual(uploading.speed, 1_000_000)
+
+        // nothing going now: paused, no time left, no speed
+        let waiting = BackupLiveActivity.state(estimate: estimate, working: false, blocked: nil, now: now)
+        XCTAssertEqual(waiting.phase, .waiting)
+        XCTAssertNil(waiting.endsAt)
+        XCTAssertNil(waiting.speed)
+
+        // the usual speed of earlier runs gives no "done around" (only the speed of now does)
+        var usual = estimate
+        usual.live = false
+        XCTAssertNil(BackupLiveActivity.state(estimate: usual, working: true, blocked: nil, now: now).endsAt)
+
+        // everything done; a target stopped with its reason
+        let done = BackupLiveActivity.state(estimate: BackupEstimate(pending: 0, done: 200, bytesLeft: 0, speed: nil, live: false), working: false, blocked: nil, now: now)
+        XCTAssertEqual(done.phase, .done)
+        XCTAssertEqual(done.fraction, 1)
+        let stopped = BackupLiveActivity.state(estimate: estimate, working: true, blocked: "Abgemeldet", now: now)
+        XCTAssertEqual(stopped.phase, .stopped)
+        XCTAssertEqual(stopped.detail, "Abgemeldet")
+    }
 }

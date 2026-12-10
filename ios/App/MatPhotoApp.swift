@@ -20,6 +20,7 @@ struct MatPhotoApp: App {
             switch phase {
             case .active:
                 model.becameActive()
+                WidgetFeed.shared.activated()
             case .background:
                 BackupScheduler.schedule()
                 WidgetFeed.shared.flush()

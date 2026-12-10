@@ -14,6 +14,7 @@ struct MatPhotoApp: App {
                 .environment(model)
                 .tint(MatTheme.orchidText)
                 .preferredColorScheme(Self.appearance)
+                .onOpenURL { model.open($0) }
         }
         .onChange(of: phase) { _, phase in
             switch phase {
@@ -21,6 +22,7 @@ struct MatPhotoApp: App {
                 model.becameActive()
             case .background:
                 BackupScheduler.schedule()
+                WidgetFeed.shared.flush()
                 // the half minute iOS gives on request: what is being read goes into the upload session, the file going to the NAS is finished
                 let task = Box(UIBackgroundTaskIdentifier.invalid)
                 task.value = UIApplication.shared.beginBackgroundTask(withName: "backup") {
@@ -84,6 +86,8 @@ final class AppModel {
     private(set) var current: Connection?
     private(set) var account: Account?
     private(set) var library: PhotoLibrary?
+    /// What a tap on a widget asked to open (MainView opens it once the photo is in the library).
+    var link: WidgetLink?
 
     init() {
         reload()
@@ -112,11 +116,25 @@ final class AppModel {
             ImagePipeline.namespace = connection.id
             let library = PhotoLibrary(account: account)
             self.library = library
+            library.onChange = { [weak library] in
+                if let library { WidgetFeed.shared.changed(library, of: connection) }
+            }
             Task { await library.sync() }
         } else {
             account = nil
             library = nil
+            WidgetFeed.shared.clear()
         }
+    }
+
+    /// A tap on a widget: the photo (in the MatPhoto it is of) or the backup.
+    func open(_ url: URL) {
+        guard let link = WidgetLink(url) else { return }
+        if case let .photo(connection, _, _) = link, connection != current?.id, let other = matphotos.first(where: { $0.id == connection }) {
+            show(other)
+        }
+
+        self.link = link
     }
 
     /// A MatPhoto allowed this device: a new connection – or the one of that server and account again, with the new token (connected again after it was
@@ -200,6 +218,8 @@ struct MainView: View {
     @State private var reconnecting = false
     /// The tab shown, kept while the content of a tab changes (albums ↔ lists).
     @State private var tab = "photos"
+    /// A photo a widget opened.
+    @State private var opened: PhotoItem?
 
     var body: some View {
         TabView(selection: $tab) {
@@ -236,6 +256,41 @@ struct MainView: View {
         }
         .sheet(isPresented: $reconnecting) {
             SignInView(server: model.current?.serverURL) { reconnecting = false }
+        }
+        .fullScreenCover(item: $opened) { item in
+            if let library = model.library, let account = model.account {
+                // the photo among those of the timeline (a rejected one alone)
+                ViewerView(library: library, items: item.media.isRejected ? [item] : library.index.sections.flatMap(\.items), start: item, api: account.api)
+            }
+        }
+        .onChange(of: model.link, initial: true) { openLink() }
+        .onChange(of: model.library?.index.items.count) { openLink() }
+        .onChange(of: model.library?.isSyncing) { openLink() }
+    }
+
+    /// Opens what a widget asked for: the backup at once, a photo once the library has it (at a start it is read first; one it does not have after a
+    /// sync is gone, and nothing opens).
+    private func openLink() {
+        switch model.link {
+        case .backup:
+            opened = nil
+            tab = "backup"
+            model.link = nil
+        case let .photo(connection, library, media):
+            guard connection == model.current?.id, let photos = model.library else {
+                model.link = nil
+                return
+            }
+
+            tab = "photos"
+            if let item = photos.index.byID["\(library)/\(media)"] {
+                model.link = nil
+                opened = item
+            } else if !photos.isSyncing && !photos.index.items.isEmpty {
+                model.link = nil
+            }
+        case nil:
+            break
         }
     }
 }

@@ -1242,6 +1242,15 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         let run = run
         let history = BackupHistory.shared.all
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        // the widget: every target in the order of the settings
+        let order = BackupTargets.all().map(\.id)
+        let widgetTargets = states.values.sorted { (order.firstIndex(of: $0.target.id) ?? .max) < (order.firstIndex(of: $1.target.id) ?? .max) }.map { state in
+            let shown = targets[state.target.id] ?? TargetStatus()
+            return BackupSummary.Target(id: state.target.id, name: state.connection.name, nas: state.connection.kind == .nas,
+                                        pending: state.counted == .distantPast ? nil : state.pending, done: shown.done, running: shown.running,
+                                        lastSuccess: shown.lastSuccess, blocked: state.blocked, error: state.lastError, waiting: state.device?.counts.waiting)
+        }
+        BackupWidgetFeed.shared.update(BackupSummary(updated: Date(), allowed: status == .authorized || status == .limited, targets: widgetTargets))
         Task { @MainActor in
             let shown = BackupStatus.shared
             shown.authorization = status

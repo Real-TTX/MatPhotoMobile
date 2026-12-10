@@ -11,10 +11,9 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                // the app at the top, as the head of the menu of the PWAs: logo, name, version and the MatPhoto shown
+                // the app at the top, as the head of the menu of the PWAs: logo, name and version – never a server or its address (private)
                 Section {
-                    MatAppHeader(logo: Image("Logo"), name: "MatPhoto", lines: [String(localized: "Version \(Self.version)")]
-                                 + (model.current.map { [$0.name + " · " + $0.detail] } ?? []))
+                    MatAppHeader(logo: Image("Logo"), name: "MatPhoto", lines: [String(localized: "Version \(Self.version)")])
                 }
 
                 Section {

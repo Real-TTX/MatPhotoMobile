@@ -98,5 +98,21 @@
 			<string>%lld zum Einsortieren in MatPhoto</string>
 		</dict>
 	</dict>
+	<key>On this day: %lld photos</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>An diesem Tag: %lld Foto</string>
+			<key>other</key>
+			<string>An diesem Tag: %lld Fotos</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

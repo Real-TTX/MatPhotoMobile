@@ -629,3 +629,29 @@
 "Keep the app open meanwhile: this iOS lets the backup go on only in the time it chooses." = "Lass die App solange offen: Dieses iOS lässt die Sicherung nur in der Zeit weiterlaufen, die es selbst wählt.";
 "While the app is open, MatPhoto prepares up to %lld photos instead of %lld (at most %@, always leaving %@ free) for the upload of iOS, which sends %lld at a time – also after you leave the app. Uses more space for a while; for a NAS nothing changes." = "Solange die App offen ist, bereitet MatPhoto bis zu %lld statt %lld Fotos vor (höchstens %@, %@ bleiben immer frei) für den Upload von iOS, der %lld gleichzeitig sendet – auch nachdem du die App verlassen hast. Braucht eine Weile mehr Platz; für ein NAS ändert sich nichts.";
 "MatPhoto: while the app is open it hands many photos to the upload of iOS, which sends them at once and goes on after you leave the app. When iOS gives MatPhoto time in the background – Back up in the background, a background task, the night at the charger – the app sends the photos itself; what is not finished then goes to iOS. What the app hands over in the background iOS often sends only at the charger and in Wi-Fi, and it wakes the app less often the more often it woke it – until you open it. A NAS is written while the app is open and in the time iOS gives it." = "MatPhoto: Solange die App offen ist, übergibt sie viele Fotos an den Upload von iOS, der sie sofort sendet und weitermacht, nachdem du die App verlassen hast. Gibt iOS MatPhoto Zeit im Hintergrund – Im Hintergrund sichern, eine Hintergrundaufgabe, die Nacht am Ladegerät –, sendet die App die Fotos selbst; was dann nicht fertig ist, geht an iOS. Was die App im Hintergrund übergibt, sendet iOS oft erst am Ladegerät und im WLAN, und es weckt die App seltener, je öfter es sie geweckt hat – bis du sie öffnest. Ein NAS wird beschrieben, solange die App offen ist und in der Zeit, die iOS ihr gibt.";
+
+/* the schedule of the backup in the background */
+"Whenever iOS lets it" = "Wann immer iOS es zulässt";
+"At night from %@" = "Nachts ab %@";
+"Only while the app is open" = "Nur bei offener App";
+"at the charger" = "am Ladegerät";
+"Wi-Fi only" = "nur WLAN";
+"When" = "Wann";
+"At night" = "Nachts";
+"When the app is not open" = "Wenn die App nicht offen ist";
+"Only at the charger" = "Nur am Ladegerät";
+"Only in Wi-Fi" = "Nur im WLAN";
+"At the charger iOS gives the backup the most time – often an hour and more at night. Only in Wi-Fi applies to what the app sends in the background; a target set to Wi-Fi only stays so always." = "Am Ladegerät gibt iOS der Sicherung die meiste Zeit – nachts oft eine Stunde und mehr. „Nur im WLAN“ gilt für das, was die App im Hintergrund sendet; ein Ziel, das nur im WLAN sichert, bleibt immer dabei.";
+"iOS has not woken MatPhoto for a backup yet." = "iOS hat MatPhoto noch nicht für eine Sicherung geweckt.";
+"Nothing planned." = "Nichts geplant.";
+"Long backup planned" = "Lange Sicherung geplant";
+"Not yet" = "Noch nicht";
+"Short look planned" = "Kurzer Blick geplant";
+"Last and next" = "Zuletzt und als Nächstes";
+"iOS decides the exact moment: a planned run starts at the earliest then – mostly when the iPhone is idle, charging and in Wi-Fi – and Low Power Mode or rare use of the app put it off." = "iOS bestimmt den genauen Zeitpunkt: Ein geplanter Lauf beginnt frühestens dann – meist, wenn das iPhone ruht, lädt und im WLAN ist –, und der Stromsparmodus oder seltenes Öffnen der App schieben ihn hinaus.";
+"Schedule" = "Zeitplan";
+"MatPhoto asks iOS for a long backup and a short look now and then; iOS runs them when it suits the iPhone." = "MatPhoto bittet iOS ab und zu um eine lange Sicherung und einen kurzen Blick; iOS führt sie aus, wenn es dem iPhone passt.";
+"MatPhoto asks iOS for the backup from this time on; while photos are left it asks again until the morning." = "MatPhoto bittet iOS ab dieser Uhrzeit um die Sicherung; solange Fotos fehlen, fragt es bis zum Morgen erneut.";
+"No background tasks: the backup runs while the app is open, after Back up in the background, and what was already handed to iOS still goes." = "Keine Hintergrundaufgaben: Die Sicherung läuft bei offener App und nach „Im Hintergrund sichern“, und was schon bei iOS liegt, geht trotzdem hoch.";
+"not before %@" = "nicht vor %@";
+"not before tomorrow, %@" = "nicht vor morgen, %@";

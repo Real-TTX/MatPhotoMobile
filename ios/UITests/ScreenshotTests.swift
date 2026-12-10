@@ -535,6 +535,32 @@ final class ScreenshotTests: XCTestCase {
         shot(app, "20c-history-run")
     }
 
+    /// The schedule of the backup in the background: the line on the backup page, the page, "At night" with its time (it writes the schedule of the
+    /// simulator's app; set back to automatic at the end).
+    func test11Schedule() throws {
+        try XCTSkipIf((environment["MATPHOTO_SERVER"] ?? "").isEmpty || (environment["MATPHOTO_TOKEN"] ?? "").isEmpty, "no MatPhoto to walk through")
+        try XCTSkipIf((environment["MATPHOTO_BACKUP_LIBRARY"] ?? "").isEmpty, "no backup target")
+        let app = launch(signedIn: true)
+        let tabs = app.tabBars.buttons
+        expect(tabs.element(boundBy: 3), in: app, "21-schedule", timeout: 30)
+        tabs.element(boundBy: 3).tap()
+        let link = app.buttons["schedule"]
+        expect(app.buttons["backupNow"], in: app, "21-schedule", timeout: 30)
+        for _ in 0..<8 where !(link.exists && link.isHittable) {
+            app.swipeUp()
+        }
+        expect(link, in: app, "21-schedule", timeout: 5)
+        shot(app, "21-schedule")
+        link.tap()
+        let night = app.buttons["Nachts"].firstMatch
+        expect(night, in: app, "21b-schedule-page", timeout: 10)
+        shot(app, "21b-schedule-page")
+        night.tap()
+        sleep(1)
+        shot(app, "21c-schedule-night")
+        app.buttons["Wann immer iOS es zulässt"].firstMatch.tap()
+    }
+
     private func scrub(_ app: XCUIApplication, _ name: String) {
         let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6))
         // held at the end: no gliding on

@@ -4,6 +4,7 @@ import MatKit
 import Network
 import Observation
 import Photos
+import UIKit
 import UserNotifications
 
 /// The state of one target as the views show it.
@@ -664,6 +665,11 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         !foreground && mayWork
     }
 
+    /// Only in Wi-Fi: the target says so, or – in the background – the schedule (`BackupSchedule.wifiOnly`).
+    private func wifiOnly(_ state: TargetState) -> Bool {
+        state.target.wifiOnly || (!foreground && BackupSchedule.current.wifiOnly)
+    }
+
     /// How many more uploads may be prepared for a target now, never more than `parallel` read at once:
     /// - open: many (`aheadFiles`/`aheadBytes`, Turbo `turboFiles`/`turboBytes`, the free space allowing) – the session of the system uploads them at
     ///   once and after the app was left;
@@ -915,9 +921,9 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
                     }
 
                     var request = account.api.backupFile(contentType: multipart.contentType)
-                    request.allowsCellularAccess = !state.target.wifiOnly
-                    request.allowsExpensiveNetworkAccess = !state.target.wifiOnly
-                    request.allowsConstrainedNetworkAccess = !state.target.wifiOnly
+                    request.allowsCellularAccess = !self.wifiOnly(state)
+                    request.allowsExpensiveNetworkAccess = !self.wifiOnly(state)
+                    request.allowsConstrainedNetworkAccess = !self.wifiOnly(state)
                     // with time in the background the app sends it itself; open (or in a wake) the session of the system takes it
                     let direct = self.sendsDirectly
                     let task = (direct ? self.direct : self.session).uploadTask(with: request, fromFile: body)
@@ -1061,7 +1067,7 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
             return
         }
 
-        if state.target.wifiOnly, let path, path.isExpensive || path.usesInterfaceType(.cellular) {
+        if wifiOnly(state), let path, path.isExpensive || path.usesInterfaceType(.cellular) {
             state.lastError = String(localized: "Waiting for Wi-Fi.")
             _ = plan(state, busy: [], limit: 0)
             return
@@ -1592,21 +1598,33 @@ enum BackupScheduler {
         }
     }
 
-    static func schedule() {
-        guard BackupTargets.all().contains(where: \.enabled) else {
+    /// Asks iOS for the next background tasks as the schedule says (`BackupSchedule`): the long one ("not before" the next start; at the charger when
+    /// `onlyCharging` – iOS runs such a task far more surely, at night, the iPhone idle) and the short refresh as the fallback; none when it is off or
+    /// nothing is switched on. iOS decides the moment.
+    static func schedule(pending: Bool = true) {
+        let plan = BackupSchedule.current
+        let now = Date()
+        guard BackupTargets.all().contains(where: \.enabled), let start = plan.nextStart(after: now, pending: pending) else {
+            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: refresh)
+            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: processing)
             return
         }
 
         let soon = BGAppRefreshTaskRequest(identifier: refresh)
-        soon.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+        soon.earliestBeginDate = max(start, now.addingTimeInterval(15 * 60))
         try? BGTaskScheduler.shared.submit(soon)
 
-        let night = BGProcessingTaskRequest(identifier: processing)
-        night.requiresNetworkConnectivity = true
-        // at the charger: iOS runs such a task far more surely (at night, the iPhone idle), and long
-        night.requiresExternalPower = true
-        night.earliestBeginDate = Date(timeIntervalSinceNow: 30 * 60)
-        try? BGTaskScheduler.shared.submit(night)
+        let long = BGProcessingTaskRequest(identifier: processing)
+        long.requiresNetworkConnectivity = true
+        long.requiresExternalPower = plan.onlyCharging
+        long.earliestBeginDate = start
+        try? BGTaskScheduler.shared.submit(long)
+    }
+
+    /// What iOS has planned now (the schedule page): the earliest moment of the long task and of the short one.
+    static func planned() async -> (long: Date?, short: Date?) {
+        let requests = await BGTaskScheduler.shared.pendingTaskRequests()
+        return (requests.first { $0.identifier == processing }?.earliestBeginDate, requests.first { $0.identifier == refresh }?.earliestBeginDate)
     }
 
     /// "Back up now" as a continued task of the system (iOS 26): false where there is none or the system refuses it now (then the app backs up while open).
@@ -1642,6 +1660,19 @@ enum BackupScheduler {
 
     private static func handle(_ task: BGTask, trigger: BackupTrigger, seconds: TimeInterval) {
         schedule()
+        // the short task follows the schedule itself (the long one asked iOS for the charger): not at the charger, or outside the night = nothing
+        if trigger == .refresh {
+            let charging = DispatchQueue.main.sync {
+                UIDevice.current.isBatteryMonitoringEnabled = true
+                return UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full
+            }
+
+            guard BackupSchedule.current.allowsShortRun(at: Date(), charging: charging) else {
+                task.setTaskCompleted(success: true)
+                return
+            }
+        }
+
         let finished = Box(false)
         let lock = NSLock()
         let complete: (Bool) -> Void = { success in

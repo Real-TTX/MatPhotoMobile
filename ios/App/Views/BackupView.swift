@@ -14,6 +14,7 @@ struct BackupView: View {
     @State private var notify = BackupTargets.notify
     @State private var turbo = BackupTargets.turbo
     @State private var liveActivity = BackupTargets.liveActivity
+    @State private var schedule = BackupSchedule.current
     private var status: BackupStatus { BackupStatus.shared }
 
     var body: some View {
@@ -53,6 +54,7 @@ struct BackupView: View {
     private func refresh() {
         status.authorization = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         targets = BackupTargets.all()
+        schedule = BackupSchedule.current
         BackupService.shared.refreshDevices()
     }
 
@@ -225,6 +227,19 @@ struct BackupView: View {
 
     private var backgroundSection: some View {
         Section {
+            NavigationLink {
+                BackupScheduleView()
+                    .onDisappear { schedule = BackupSchedule.current }
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label("Schedule", systemImage: "calendar.badge.clock")
+                    Text(schedule.summary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityIdentifier("schedule")
+
             if let last = status.history.first(where: { $0.trigger.isBackground }) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Last run in the background")

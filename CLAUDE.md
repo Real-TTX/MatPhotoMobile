@@ -252,8 +252,8 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   linked into the UI-test target by project.yml –; skipped on an iPhone, the phone's tours do not
   run on an iPad – they tap the tab bar): across and upright (`XCUIDevice.orientation`), light and dark (`<APP>_APPEARANCE`), and a narrow window
   (`MATPHOTO_NARROW=1` / `MATDO_NARROW=1` / `MATPAPER_NARROW=1`, DEBUG: the horizontal size class compact – XCUITest cannot make Slide Over).
-  XCUIScreen gives a device held across as the upright panel: `upright` turns the picture before it is written. `scripts/ipad-shots.sh <app> <folder>
-  <names…>` makes JPEGs (≤ 1400 px, sips on the Mac) in `docs/images/ipad/` – never one with the address of a server (no settings, no sign-in).
+  XCUIScreen gives a device held across as the upright panel: `upright` turns the picture before it is written. `scripts/ipad-shots.sh <folder>
+  <names…>` makes JPEGs (≤ 1400 px, sips on the Mac) in `../docs/images/ipad/` – never one with the address of a server (no settings, no sign-in).
 - **Widgets** on the home screen: `SIM_UDID=D6F57B3A-2B8B-4939-8667-B0ACA7332BBA` ("MatPhoto Widgets iPhone 18 Pro Max", only for this: it is ERASED,
   set to German and its home screen changed) `MATPHOTO_SERVER=… MATPHOTO_TOKEN=… MATPHOTO_KEEP=1 MATPHOTO_BACKUP_LIBRARY=1 MATPHOTO_WIDGET_DAY=2026-12-24
   scripts/mac.sh widget-shots` (`WidgetScreenshotTests`): the app fills the feed, the test adds the widgets through the editing of the home screen

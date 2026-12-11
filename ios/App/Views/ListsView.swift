@@ -35,6 +35,7 @@ struct ListsView: View {
                             }
                         }
                     }
+                    .matReadableWidth()
                 }
             }
             .navigationTitle(library.filterName ?? String(localized: "Lists"))

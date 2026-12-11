@@ -99,6 +99,7 @@ struct InboxRulesView: View {
                 }
             }
         }
+        .matReadableWidth()
         .navigationTitle("Rules of the inbox")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -249,6 +250,7 @@ struct InboxRuleEditor: View {
                 }
             }
         }
+        .matReadableWidth()
         .disabled(!editable)
         .navigationTitle(rule.summary)
         .navigationBarTitleDisplayMode(.inline)

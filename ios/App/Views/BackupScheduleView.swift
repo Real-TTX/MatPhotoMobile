@@ -1,3 +1,4 @@
+import MatKit
 import SwiftUI
 
 extension BackupSchedule {
@@ -98,6 +99,7 @@ struct BackupScheduleView: View {
                 Text("iOS decides the exact moment: a planned run starts at the earliest then – mostly when the iPhone is idle, charging and in Wi-Fi – and Low Power Mode or rare use of the app put it off.")
             }
         }
+        .matReadableWidth()
         .navigationTitle("Schedule")
         .navigationBarTitleDisplayMode(.inline)
         .task { planned = await BackupScheduler.planned() }

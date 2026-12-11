@@ -196,6 +196,7 @@ struct AlbumSelectionView: View {
                 }
             }
         }
+        .matReadableWidth()
         .overlay {
             if albums == nil {
                 ProgressView()

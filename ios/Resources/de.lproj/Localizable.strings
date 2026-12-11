@@ -655,3 +655,7 @@
 "No background tasks: the backup runs while the app is open, after Back up in the background, and what was already handed to iOS still goes." = "Keine Hintergrundaufgaben: Die Sicherung läuft bei offener App und nach „Im Hintergrund sichern“, und was schon bei iOS liegt, geht trotzdem hoch.";
 "not before %@" = "nicht vor %@";
 "not before tomorrow, %@" = "nicht vor morgen, %@";
+
+/* the iPad: the arrows of a keyboard in the viewer */
+"Previous photo" = "Vorheriges Foto";
+"Next photo" = "Nächstes Foto";

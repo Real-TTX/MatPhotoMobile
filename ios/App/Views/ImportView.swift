@@ -105,6 +105,7 @@ struct ImportStartView: View {
                     }
                 }
             }
+            .matReadableWidth()
             .navigationTitle("Import")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -263,6 +264,7 @@ struct ImportFolderPicker: View {
                 }
             }
         }
+        .matReadableWidth()
         .overlay {
             if folders == nil && failure == nil {
                 ProgressView()
@@ -318,6 +320,7 @@ struct ImportRunView: View {
                 ProgressView()
             }
         }
+        .matReadableWidth()
         .navigationTitle(run?.source?.name ?? String(localized: "Import"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

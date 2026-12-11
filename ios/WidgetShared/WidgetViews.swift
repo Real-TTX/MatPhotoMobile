@@ -191,6 +191,24 @@ struct Collage<CaptionView: View>: View {
                     }
                 }
             }
+        case .systemExtraLarge where !single && rest.count >= 2:
+            // the iPad's widget across: the photo on the left, up to four beside it
+            GeometryReader { geometry in
+                HStack(spacing: gap) {
+                    heroView(hero)
+                        .frame(width: (geometry.size.width - gap) * 0.6)
+                    let side = Array(rest.prefix(4))
+                    VStack(spacing: gap) {
+                        ForEach(Array(stride(from: 0, to: side.count, by: 2)), id: \.self) { start in
+                            HStack(spacing: gap) {
+                                ForEach(Array(side[start..<min(start + 2, side.count)].enumerated()), id: \.offset) { _, photo in
+                                    PhotoCell(photo: photo, feed: feed)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         case .systemLarge where !single && !rest.isEmpty, .systemExtraLarge where !single && !rest.isEmpty:
             GeometryReader { geometry in
                 VStack(spacing: gap) {

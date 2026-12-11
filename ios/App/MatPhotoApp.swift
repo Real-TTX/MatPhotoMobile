@@ -210,6 +210,9 @@ struct RootView: View {
         // the screenshots of the widgets on the lock screen and in StandBy (WidgetGallery)
         if let page = ProcessInfo.processInfo.environment["MATPHOTO_WIDGET_GALLERY"].flatMap(Int.init), !model.connections.isEmpty {
             WidgetGallery(page: page)
+        } else if ProcessInfo.processInfo.environment["MATPHOTO_NARROW"] == "1" {
+            // the screenshots of a narrow window on the iPad (Slide Over, a third of the screen): XCUITest cannot make one
+            content.environment(\.horizontalSizeClass, .compact)
         } else {
             content
         }
@@ -230,31 +233,22 @@ struct RootView: View {
 
 struct MainView: View {
     @Environment(AppModel.self) private var model
+    @WideLayout private var wide
     @State private var reconnecting = false
-    /// The tab shown, kept while the content of a tab changes (albums ↔ lists).
+    /// The tab shown (on a wide screen the page of the sidebar), kept while the content of a tab changes (albums ↔ lists) and when the window changes
+    /// between wide and narrow.
     @State private var tab = "photos"
     /// A photo a widget opened.
     @State private var opened: PhotoItem?
 
     var body: some View {
-        TabView(selection: $tab) {
-            if let library = model.library, let account = model.account {
-                TimelineView(library: library, api: account.api)
-                    .tabItem { Label("Photos", systemImage: "photo.on.rectangle") }
-                    .tag("photos")
-                CollectionsView(library: library, api: account.api)
-                    .tabItem { Label("Albums", systemImage: "rectangle.stack") }
-                    .tag("albums")
-                ExploreView(library: library, api: account.api)
-                    .tabItem { Label("Explore", systemImage: "sparkles") }
-                    .tag("explore")
+        Group {
+            // an iPad (its app in a large window): the sidebar of Photos; an iPhone, Slide Over, a narrow window: the tabs as ever
+            if wide {
+                PhotoSplitView(tab: $tab)
+            } else {
+                tabs
             }
-            BackupView()
-                .tabItem { Label("Backup", systemImage: "icloud.and.arrow.up") }
-                .tag("backup")
-            SettingsView()
-                .tabItem { Label("Settings", systemImage: "gearshape") }
-                .tag("settings")
         }
         .id(model.current?.id ?? "none")
         .onAppear {
@@ -281,6 +275,28 @@ struct MainView: View {
         .onChange(of: model.link, initial: true) { openLink() }
         .onChange(of: model.library?.index.items.count) { openLink() }
         .onChange(of: model.library?.isSyncing) { openLink() }
+    }
+
+    private var tabs: some View {
+        TabView(selection: $tab) {
+            if let library = model.library, let account = model.account {
+                TimelineView(library: library, api: account.api)
+                    .tabItem { Label("Photos", systemImage: "photo.on.rectangle") }
+                    .tag("photos")
+                CollectionsView(library: library, api: account.api)
+                    .tabItem { Label("Albums", systemImage: "rectangle.stack") }
+                    .tag("albums")
+                ExploreView(library: library, api: account.api)
+                    .tabItem { Label("Explore", systemImage: "sparkles") }
+                    .tag("explore")
+            }
+            BackupView()
+                .tabItem { Label("Backup", systemImage: "icloud.and.arrow.up") }
+                .tag("backup")
+            SettingsView()
+                .tabItem { Label("Settings", systemImage: "gearshape") }
+                .tag("settings")
+        }
     }
 
     /// Opens what a widget asked for: the backup at once, a photo once the library has it (at a start it is read first; one it does not have after a

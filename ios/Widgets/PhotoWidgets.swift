@@ -70,7 +70,8 @@ struct MemoriesWidget: Widget {
         }
         .configurationDisplayName("On this day")
         .description("Your photos of this day in earlier years. A new one every hour.")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryCircular, .accessoryRectangular, .accessoryInline])
+        // extra large: only on the iPad (iOS offers it nowhere else)
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge, .accessoryCircular, .accessoryRectangular, .accessoryInline])
         .contentMarginsDisabled()
     }
 }
@@ -82,7 +83,7 @@ struct PhotoWidget: Widget {
         }
         .configurationDisplayName("Photo")
         .description("By chance, your favorites, or the people, albums, keywords and lists you choose – as often as you like.")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge])
         .contentMarginsDisabled()
     }
 }

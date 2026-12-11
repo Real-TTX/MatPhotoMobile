@@ -111,6 +111,7 @@ struct NASSetupView: View {
                     }
                 }
             }
+            .matReadableWidth()
             .navigationTitle(isNew ? String(localized: "Set up a NAS") : current.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -257,6 +258,7 @@ struct NASFolderPicker: View {
                 }
             }
         }
+        .matReadableWidth()
         .overlay {
             if loading {
                 ProgressView()

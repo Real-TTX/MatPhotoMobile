@@ -1,3 +1,4 @@
+import MatKit
 import SwiftUI
 
 extension BackupTrigger {
@@ -175,6 +176,7 @@ struct BackupHistoryView: View {
                 }
             }
         }
+        .matReadableWidth()
         .navigationTitle("History")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

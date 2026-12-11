@@ -58,6 +58,7 @@ struct SignInView<Extra: View>: View {
                     }
                 }
             }
+            .matReadableWidth()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if let onDone {

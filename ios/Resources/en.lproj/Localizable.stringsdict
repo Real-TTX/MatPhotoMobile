@@ -242,5 +242,317 @@
 			<string>On this day: %lld photos</string>
 		</dict>
 	</dict>
+	<!-- device: begin -->
+	<key>Albums of this iPhone</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>Albums of this iPhone</string>
+			<key>ipad</key>
+			<string>Albums of this iPad</string>
+		</dict>
+	</dict>
+	<key>All photos of this iPhone</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>All photos of this iPhone</string>
+			<key>ipad</key>
+			<string>All photos of this iPad</string>
+		</dict>
+	</dict>
+	<key>Back up this iPhone</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>Back up this iPhone</string>
+			<key>ipad</key>
+			<string>Back up this iPad</string>
+		</dict>
+	</dict>
+	<key>Back up this iPhone onto it</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>Back up this iPhone onto it</string>
+			<key>ipad</key>
+			<string>Back up this iPad onto it</string>
+		</dict>
+	</dict>
+	<key>Clear pictures on this iPhone</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>Clear pictures on this iPhone</string>
+			<key>ipad</key>
+			<string>Clear pictures on this iPad</string>
+		</dict>
+	</dict>
+	<key>Disconnect this iPhone?</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>Disconnect this iPhone?</string>
+			<key>ipad</key>
+			<string>Disconnect this iPad?</string>
+		</dict>
+	</dict>
+	<key>Each rule says when and then; the first that fits a file wins. Suggested files wait in “Tidy up?” of the review; a rule that rejects or discards acts by itself – also in the automatic sorting of this iPhone's backup.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>Each rule says when and then; the first that fits a file wins. Suggested files wait in “Tidy up?” of the review; a rule that rejects or discards acts by itself – also in the automatic sorting of this iPhone's backup.</string>
+			<key>ipad</key>
+			<string>Each rule says when and then; the first that fits a file wins. Suggested files wait in “Tidy up?” of the review; a rule that rejects or discards acts by itself – also in the automatic sorting of this iPad's backup.</string>
+		</dict>
+	</dict>
+	<key>Its backup stops and what is kept on this iPhone for viewing is removed. Your photos in MatPhoto stay.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>Its backup stops and what is kept on this iPhone for viewing is removed. Your photos in MatPhoto stay.</string>
+			<key>ipad</key>
+			<string>Its backup stops and what is kept on this iPad for viewing is removed. Your photos in MatPhoto stay.</string>
+		</dict>
+	</dict>
+	<key>MatPhoto Light: the photos of this iPhone go into a folder of your NAS over SMB, sorted by month. MatPhoto or ThixPhoto can open the folder as a library later.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>MatPhoto Light: the photos of this iPhone go into a folder of your NAS over SMB, sorted by month. MatPhoto or ThixPhoto can open the folder as a library later.</string>
+			<key>ipad</key>
+			<string>MatPhoto Light: the photos of this iPad go into a folder of your NAS over SMB, sorted by month. MatPhoto or ThixPhoto can open the folder as a library later.</string>
+		</dict>
+	</dict>
+	<key>MatPhoto asks iOS for a long backup and a short look now and then; iOS runs them when it suits the iPhone.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>MatPhoto asks iOS for a long backup and a short look now and then; iOS runs them when it suits the iPhone.</string>
+			<key>ipad</key>
+			<string>MatPhoto asks iOS for a long backup and a short look now and then; iOS runs them when it suits the iPad.</string>
+		</dict>
+	</dict>
+	<key>MatPhoto backs up the photos and videos of this iPhone into your MatPhoto or onto your NAS – originals, Live Photos with their video.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>MatPhoto backs up the photos and videos of this iPhone into your MatPhoto or onto your NAS – originals, Live Photos with their video.</string>
+			<key>ipad</key>
+			<string>MatPhoto backs up the photos and videos of this iPad into your MatPhoto or onto your NAS – originals, Live Photos with their video.</string>
+		</dict>
+	</dict>
+	<key>MatPhoto backs up the photos and videos of this iPhone into your library – originals, Live Photos with their video.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>MatPhoto backs up the photos and videos of this iPhone into your library – originals, Live Photos with their video.</string>
+			<key>ipad</key>
+			<string>MatPhoto backs up the photos and videos of this iPad into your library – originals, Live Photos with their video.</string>
+		</dict>
+	</dict>
+	<key>MatPhoto may not read your photos. Allow it in the Settings of the iPhone.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>MatPhoto may not read your photos. Allow it in the Settings of the iPhone.</string>
+			<key>ipad</key>
+			<string>MatPhoto may not read your photos. Allow it in the Settings of the iPad.</string>
+		</dict>
+	</dict>
+	<key>MatPhoto shows this iPhone under this name, and its photos wait in the folder “%@” until they are sorted into albums.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>MatPhoto shows this iPhone under this name, and its photos wait in the folder “%@” until they are sorted into albums.</string>
+			<key>ipad</key>
+			<string>MatPhoto shows this iPad under this name, and its photos wait in the folder “%@” until they are sorted into albums.</string>
+		</dict>
+	</dict>
+	<key>MatPhoto speaks German and English (for every other language of the iPhone). Change it in the settings of iOS.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>MatPhoto speaks German and English (for every other language of the iPhone). Change it in the settings of iOS.</string>
+			<key>ipad</key>
+			<string>MatPhoto speaks German and English (for every other language of the iPad). Change it in the settings of iOS.</string>
+		</dict>
+	</dict>
+	<key>Not on the charger: the long backup at night runs only while the iPhone charges.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>Not on the charger: the long backup at night runs only while the iPhone charges.</string>
+			<key>ipad</key>
+			<string>Not on the charger: the long backup at night runs only while the iPad charges.</string>
+		</dict>
+	</dict>
+	<key>Open MatPhoto, check that it shows this code and allow the iPhone. The app goes on by itself.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>Open MatPhoto, check that it shows this code and allow the iPhone. The app goes on by itself.</string>
+			<key>ipad</key>
+			<string>Open MatPhoto, check that it shows this code and allow the iPad. The app goes on by itself.</string>
+		</dict>
+	</dict>
+	<key>Photos of this iPhone</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>Photos of this iPhone</string>
+			<key>ipad</key>
+			<string>Photos of this iPad</string>
+		</dict>
+	</dict>
+	<key>The NAS cannot be reached. Is the iPhone in the same network?</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>The NAS cannot be reached. Is the iPhone in the same network?</string>
+			<key>ipad</key>
+			<string>The NAS cannot be reached. Is the iPad in the same network?</string>
+		</dict>
+	</dict>
+	<key>The backup stops and the photos kept on this iPhone for viewing are removed. Your photos in MatPhoto stay.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>The backup stops and the photos kept on this iPhone for viewing are removed. Your photos in MatPhoto stay.</string>
+			<key>ipad</key>
+			<string>The backup stops and the photos kept on this iPad for viewing are removed. Your photos in MatPhoto stay.</string>
+		</dict>
+	</dict>
+	<key>The last 30 days by the hour. Bars at night show that iOS backs up in the background while the iPhone charges.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>The last 30 days by the hour. Bars at night show that iOS backs up in the background while the iPhone charges.</string>
+			<key>ipad</key>
+			<string>The last 30 days by the hour. Bars at night show that iOS backs up in the background while the iPad charges.</string>
+		</dict>
+	</dict>
+	<key>The password stays in the keychain of this iPhone.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>The password stays in the keychain of this iPhone.</string>
+			<key>ipad</key>
+			<string>The password stays in the keychain of this iPad.</string>
+		</dict>
+	</dict>
+	<key>The photos wait in the import folder of the library until they are sorted into albums: by you with the review of the import, or by MatPhoto itself with its suggestions once the iPhone has not backed up for half an hour.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>The photos wait in the import folder of the library until they are sorted into albums: by you with the review of the import, or by MatPhoto itself with its suggestions once the iPhone has not backed up for half an hour.</string>
+			<key>ipad</key>
+			<string>The photos wait in the import folder of the library until they are sorted into albums: by you with the review of the import, or by MatPhoto itself with its suggestions once the iPad has not backed up for half an hour.</string>
+		</dict>
+	</dict>
+	<key>This iPhone</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>This iPhone</string>
+			<key>ipad</key>
+			<string>This iPad</string>
+		</dict>
+	</dict>
+	<key>This iPhone backs up into one library of a MatPhoto; another one is chosen in its target.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>This iPhone backs up into one library of a MatPhoto; another one is chosen in its target.</string>
+			<key>ipad</key>
+			<string>This iPad backs up into one library of a MatPhoto; another one is chosen in its target.</string>
+		</dict>
+	</dict>
+	<key>Whether the photos of this iPhone are backed up, and when they were last.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>Whether the photos of this iPhone are backed up, and when they were last.</string>
+			<key>ipad</key>
+			<string>Whether the photos of this iPad are backed up, and when they were last.</string>
+		</dict>
+	</dict>
+	<key>You allow this iPhone in MatPhoto in the browser. The app never sees your password.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>You allow this iPhone in MatPhoto in the browser. The app never sees your password.</string>
+			<key>ipad</key>
+			<string>You allow this iPad in MatPhoto in the browser. The app never sees your password.</string>
+		</dict>
+	</dict>
+	<key>Your photos from your own server – and the photos of this iPhone backed up there.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>Your photos from your own server – and the photos of this iPhone backed up there.</string>
+			<key>ipad</key>
+			<string>Your photos from your own server – and the photos of this iPad backed up there.</string>
+		</dict>
+	</dict>
+	<key>iOS decides the exact moment: a planned run starts at the earliest then – mostly when the iPhone is idle, charging and in Wi-Fi – and Low Power Mode or rare use of the app put it off.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>iOS decides the exact moment: a planned run starts at the earliest then – mostly when the iPhone is idle, charging and in Wi-Fi – and Low Power Mode or rare use of the app put it off.</string>
+			<key>ipad</key>
+			<string>iOS decides the exact moment: a planned run starts at the earliest then – mostly when the iPad is idle, charging and in Wi-Fi – and Low Power Mode or rare use of the app put it off.</string>
+		</dict>
+	</dict>
+	<key>iOS has not let MatPhoto run in the background for more than a day. Open the app now and then and put the iPhone on the charger at night.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>iOS has not let MatPhoto run in the background for more than a day. Open the app now and then and put the iPhone on the charger at night.</string>
+			<key>ipad</key>
+			<string>iOS has not let MatPhoto run in the background for more than a day. Open the app now and then and put the iPad on the charger at night.</string>
+		</dict>
+	</dict>
+	<key>iOS has not woken MatPhoto for a backup yet. It decides when – mostly when the iPhone is charging and in Wi-Fi.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>iOS has not woken MatPhoto for a backup yet. It decides when – mostly when the iPhone is charging and in Wi-Fi.</string>
+			<key>ipad</key>
+			<string>iOS has not woken MatPhoto for a backup yet. It decides when – mostly when the iPad is charging and in Wi-Fi.</string>
+		</dict>
+	</dict>
+	<!-- device: end -->
 </dict>
 </plist>

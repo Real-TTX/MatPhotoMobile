@@ -1,5 +1,6 @@
 import MatKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Photos day by day in a grid, with "Select" and what the chosen ones may get: onto a list, into another album, into the trash (in a list also off it).
 /// Opens the viewer. The timeline, an album and a list show their photos through it; `header` goes above the grid (the albums inside an album). A long
@@ -14,6 +15,9 @@ struct PhotoBrowser<Header: View>: View {
     @ViewBuilder var header: () -> Header
 
     @AppStorage("timeline.columns") private var columns = 4
+    @WideLayout private var wide
+    /// The width of the grid: on a wide screen more columns of the size of the phone's (`MatLayout.columns`), not larger tiles.
+    @State private var width: CGFloat = 0
     @State private var selecting = false
     @State private var selection: Set<String> = []
     @State private var opened: PhotoItem?
@@ -36,6 +40,11 @@ struct PhotoBrowser<Header: View>: View {
         self.header = header
     }
 
+    /// The columns shown: the size chosen (Large, Medium, Small) on a phone; as many of that size as fit on a wide screen.
+    private var shownColumns: Int {
+        wide ? MatLayout.columns(columns, width: width) : columns
+    }
+
     private var chosen: [PhotoItem] {
         sections.flatMap(\.items).filter { selection.contains($0.id) }
     }
@@ -54,7 +63,7 @@ struct PhotoBrowser<Header: View>: View {
         ScrollViewReader { proxy in
             ScrollView {
                 header()
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: columns), spacing: 2, pinnedViews: [.sectionHeaders]) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: shownColumns), spacing: 2, pinnedViews: [.sectionHeaders]) {
                     ForEach(sections) { section in
                         Section {
                             ForEach(section.items) { item in
@@ -65,6 +74,8 @@ struct PhotoBrowser<Header: View>: View {
                                         }
                                     }
                                     .onTapGesture { tap(item) }
+                                    .hoverEffect(.highlight)
+                                    .modifier(PhotoDragSource(item: item, api: api, enabled: wide && !selecting))
                                     .contextMenu {
                                         if !selecting && library.canWrite(item.library) {
                                             RejectButton(rejected: item.media.isRejected) {
@@ -85,10 +96,11 @@ struct PhotoBrowser<Header: View>: View {
                 .scrubberContent(scrubber)
             }
             .scrubberScroll(scrubber)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .scrollIndicators(scrubber.available ? .hidden : .automatic)
             .overlay {
                 // the months and years at the right edge; a jump goes to the newest day of a month (its header, pinned at the top)
-                TimelineScrubber(sections: sections, columns: columns, state: scrubber) { day in
+                TimelineScrubber(sections: sections, columns: shownColumns, state: scrubber) { day in
                     proxy.scrollTo(day, anchor: .top)
                 }
             }
@@ -361,5 +373,51 @@ enum AlbumPath {
     static func sibling(of album: AlbumEntry, named name: String) -> String {
         let clean = clean(name)
         return album.parent.isEmpty ? clean : "\(album.parent)/\(clean)"
+    }
+}
+
+/// A photo dragged out of a grid on the iPad – into Mail, Notes, Files or another app beside MatPhoto: its original (what the camera made), loaded from
+/// MatPhoto only when it is dropped. On a phone and while choosing photos a tile is not dragged (a long press is its menu).
+struct PhotoDragSource: ViewModifier {
+    let item: PhotoItem
+    let api: PhotoAPI
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.onDrag { Self.provider(item, api: api) }
+        } else {
+            content
+        }
+    }
+
+    static func provider(_ item: PhotoItem, api: PhotoAPI) -> NSItemProvider {
+        let provider = NSItemProvider()
+        let name = item.media.fileName
+        provider.suggestedName = (name as NSString).deletingPathExtension
+        let type = UTType(filenameExtension: (name as NSString).pathExtension) ?? (item.media.isVideo ? .movie : .image)
+        let request = api.original(item.library, item.media.id)
+        provider.registerFileRepresentation(forTypeIdentifier: type.identifier, fileOptions: [], visibility: .all) { done in
+            let task = URLSession.shared.downloadTask(with: request) { temp, response, error in
+                guard let temp, (response as? HTTPURLResponse)?.statusCode == 200 else {
+                    done(nil, false, error ?? URLError(.badServerResponse))
+                    return
+                }
+
+                // the file under its own name (the receiving app shows it); the system copies it before this returns
+                let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Drag-\(UUID().uuidString)", isDirectory: true)
+                let file = folder.appendingPathComponent(name)
+                do {
+                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    try FileManager.default.moveItem(at: temp, to: file)
+                    done(file, false, nil)
+                } catch {
+                    done(nil, false, error)
+                }
+            }
+            task.resume()
+            return task.progress
+        }
+        return provider
     }
 }

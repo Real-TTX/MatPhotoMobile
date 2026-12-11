@@ -30,6 +30,7 @@ struct TrashView: View {
                             }
                     }
                 }
+                .matReadableWidth()
                 .environment(\.editMode, $editMode)
             }
         }

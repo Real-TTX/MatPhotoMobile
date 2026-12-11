@@ -40,6 +40,7 @@ struct BackupView: View {
                     deniedSection
                 }
             }
+            .matReadableWidth()
             .navigationTitle("Backup")
             .onAppear(perform: refresh)
             .onChange(of: phase) { _, phase in
@@ -499,6 +500,7 @@ struct BackupTargetView: View {
                 }
             }
         }
+        .matReadableWidth()
         .navigationTitle(connection?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: load)
@@ -654,6 +656,7 @@ struct AddTargetView: View {
                     Button("Set up a NAS", systemImage: "plus") { addingNAS = true }
                 }
             }
+            .matReadableWidth()
             .navigationTitle("Add a target")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

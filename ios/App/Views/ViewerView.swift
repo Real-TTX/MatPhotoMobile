@@ -1,4 +1,5 @@
 import AVKit
+import MatKit
 import MapKit
 import SwiftUI
 
@@ -14,6 +15,7 @@ struct ViewerView: View {
     private let startID: String
 
     @Environment(\.dismiss) private var dismiss
+    @WideLayout private var wide
     @State private var current: String?
     @State private var zoomed = false
     @State private var chrome = true
@@ -78,13 +80,32 @@ struct ViewerView: View {
                 bars
                     .transition(.opacity)
             }
+
+            // a keyboard on the iPad: the arrows go to the photo before and after
+            Group {
+                Button("Previous photo") { step(-1) }
+                    .keyboardShortcut(.leftArrow, modifiers: [])
+                Button("Next photo") { step(1) }
+                    .keyboardShortcut(.rightArrow, modifiers: [])
+            }
+            .frame(width: 0, height: 0)
+            .opacity(0)
+            .accessibilityHidden(true)
         }
         .statusBarHidden(!chrome)
         .preferredColorScheme(.dark)
-        .sheet(isPresented: $showInfo) {
+        // the info: a sheet on a phone; on a wide screen a column beside the photo (the inspector), which stays open while swiping on
+        .sheet(isPresented: Binding(get: { showInfo && !wide }, set: { showInfo = $0 })) {
             if let item = currentItem {
                 InfoSheet(library: library, item: item)
                     .presentationDetents([.medium, .large])
+            }
+        }
+        .inspector(isPresented: Binding(get: { showInfo && wide }, set: { showInfo = $0 })) {
+            if let item = currentItem {
+                InfoSheet(library: library, item: item) { showInfo = false }
+                    .id(item.id)
+                    .inspectorColumnWidth(min: 320, ideal: 380, max: 460)
             }
         }
         .sheet(item: $sharing) { file in
@@ -139,6 +160,7 @@ struct ViewerView: View {
                 }
                 .accessibilityLabel("Close")
                 .accessibilityIdentifier("closeViewer")
+                .keyboardShortcut(.cancelAction)
                 Spacer()
                 if let item = currentItem {
                     VStack(spacing: 2) {
@@ -189,12 +211,13 @@ struct ViewerView: View {
                 }
 
                 Button {
-                    showInfo = true
+                    showInfo.toggle()
                 } label: {
                     Image(systemName: "info.circle")
                 }
                 .accessibilityLabel("Info")
                 .accessibilityIdentifier("info")
+                .keyboardShortcut("i", modifiers: .command)
 
                 if let item = currentItem, library.canWrite(item.library) {
                     // rejected: out of the memories (the timeline, the favourites, Explore, the people), into the view Rejected
@@ -258,6 +281,12 @@ struct ViewerView: View {
         }
         .accessibilityLabel("More")
         .accessibilityIdentifier("more")
+    }
+
+    /// The photo `offset` places on (a key of the keyboard), none past the ends; not while zoomed in.
+    private func step(_ offset: Int) {
+        guard !zoomed, let index = items.firstIndex(where: { $0.id == current }), items.indices.contains(index + offset) else { return }
+        withAnimation(.easeInOut(duration: 0.25)) { current = items[index + offset].id }
     }
 
     /// A photo that left what the viewer shows (into the trash, off the list): the next one comes, the viewer closes after the last.
@@ -440,12 +469,15 @@ struct VideoPage: View {
 struct InfoSheet: View {
     let library: PhotoLibrary
     let opened: PhotoItem
+    /// Closes the inspector of a wide screen (a sheet closes itself).
+    var onClose: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var failure: String?
 
-    init(library: PhotoLibrary, item: PhotoItem) {
+    init(library: PhotoLibrary, item: PhotoItem, onClose: (() -> Void)? = nil) {
         self.library = library
         opened = item
+        self.onClose = onClose
     }
 
     /// The photo as the library has it now: a mark set here shows at once.
@@ -524,7 +556,7 @@ struct InfoSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        dismiss()
+                        if let onClose { onClose() } else { dismiss() }
                     } label: {
                         Image(systemName: "xmark")
                     }

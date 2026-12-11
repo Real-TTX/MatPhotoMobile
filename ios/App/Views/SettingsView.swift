@@ -82,6 +82,7 @@ struct SettingsView: View {
                     Text(verbatim: "© Matthias Schmoldt")
                 }
             }
+            .matReadableWidth()
             .navigationTitle("Settings")
             .task {
                 cacheSize = await ImagePipeline.shared.diskSize()
@@ -320,6 +321,7 @@ struct ConnectionView: View {
                 Button("Remove connection", role: .destructive) { confirmRemove = true }
             }
         }
+        .matReadableWidth()
         .navigationTitle(current.name)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { name = current.name }

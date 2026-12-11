@@ -114,5 +114,17 @@
 			<string>On this day: %lld photos</string>
 		</dict>
 	</dict>
+	<!-- device: begin -->
+	<key>Whether the photos of this iPhone are backed up, and when they were last.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>Whether the photos of this iPhone are backed up, and when they were last.</string>
+			<key>ipad</key>
+			<string>Whether the photos of this iPad are backed up, and when they were last.</string>
+		</dict>
+	</dict>
+	<!-- device: end -->
 </dict>
 </plist>

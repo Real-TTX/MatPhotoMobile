@@ -10,7 +10,6 @@ struct ExploreView: View {
     @State private var explore: ExploreModel?
     @State private var failure: String?
     @State private var tooOld = false
-    @State private var loading = false
 
     var body: some View {
         NavigationStack {
@@ -67,16 +66,18 @@ struct ExploreView: View {
         }
     }
 
+    /// Loads Explore. A load cancelled because the page went away (the split view of the iPad makes it anew when it is chosen) says nothing: the
+    /// page that appears loads again.
     private func load() async {
-        guard !loading else { return }
-        loading = true
-        defer { loading = false }
         do {
             explore = try await api.explore()
             failure = nil
         } catch let error as MatAPIError where error.status == 404 {
             tooOld = true
         } catch {
+            if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
+                return
+            }
             failure = error.localizedDescription
         }
     }

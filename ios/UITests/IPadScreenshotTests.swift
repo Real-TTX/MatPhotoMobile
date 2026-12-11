@@ -1,3 +1,4 @@
+import MatTestSupport
 import XCTest
 
 /// The iPad's layout against the test MatPhoto (`SCREENSHOT_CLASS=IPadScreenshotTests`, on an iPad simulator of its own): the sidebar beside the

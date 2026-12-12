@@ -84,7 +84,7 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   taken over once; 401/403/404 stop until `resume()`, network/5xx retry after 60 s, 400/413/415 skip the asset. **NAS** (`NASBackup.swift`, SMBClient
   pinned to a commit of its main – it sets the file times): one file after the other into `<folder>/Imports/Backup <device>/<YYYY>/<YYYY.MM>` (MatPhoto's layout of import folders) while there
   is time (open, the half minute after leaving through `beginBackgroundTask`, a background task, a continued task), the original written by PhotoKit into a file with the time it was taken, uploaded under a
-  hidden name and renamed, the times set again; a file of that name and size there = the same photo (a duplicate), another size gets " (2)";
+  hidden name and renamed, the times set again (checked against the test Samba by `LiveNASTests`, `MATPHOTO_NAS_*`: created and written = the time taken, 12.12.2026); a file of that name and size there = the same photo (a duplicate), another size gets " (2)";
   `NASError` reads SMBClient's English NT-status sentences. `BackupScheduler`: BGAppRefresh, BGProcessing, and "Back up now" as a
   `BGContinuedProcessingTask` (iOS 26, `…backup.continued.<id>`, registered right before it is submitted; progress = units × 100). A notification after a
   run in the background that uploaded (`BackupTargets.notify`).

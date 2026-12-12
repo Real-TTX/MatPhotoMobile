@@ -188,6 +188,17 @@ final class NASSession {
         _ = try? await client.session.setInfo(path: smbPath, FileBasicInformation(data: data))
     }
 
+    /// The times of a file on the share (created, written), nil when there is none – what a file manager and MatPhoto's scan see.
+    func times(of path: String) async -> (created: Date, written: Date)? {
+        guard let stat = try? await client.fileStat(path: path) else { return nil }
+        return (stat.creationTime, stat.lastWriteTime)
+    }
+
+    /// Removes a file (the live test cleans up after itself).
+    func remove(_ path: String) async {
+        _ = try? await client.deleteFile(path: path)
+    }
+
     /// `IMG_1.HEIC`, `IMG_1 (2).HEIC`, `IMG_1 (3).HEIC` …
     static func numbered(_ name: String, _ attempt: Int) -> String {
         guard attempt > 1 else { return name }

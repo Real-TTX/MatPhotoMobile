@@ -68,7 +68,7 @@ The screenshots come from the UI test (`scripts/mac.sh screenshots`) against a t
 
 Changing anything (marks, albums, lists, the import, the trash) needs the account to be an Editor of the library; the heart and the names of people need
 less, as in the web. Needs a MatPhoto with the API for apps (`/api/apps/v1`); favourites, people, explore and the import need the additions of MatPhoto's
-`docs/APP-API.md` ("MatMobile") – an older MatPhoto shows the rest and says what needs an update; the backup into MatPhoto needs its backup of devices (MatPhoto `docs/DEVICE-BACKUP.md`).
+`docs/APP-API.md` ("MatPhoto for iOS") – an older MatPhoto shows the rest and says what needs an update; the backup into MatPhoto needs its backup of devices (MatPhoto `docs/DEVICE-BACKUP.md`).
 Languages: German and English (for every other language of the iPhone), chosen in the settings of iOS (Settings › Language in the app opens them).
 
 <p align="center">

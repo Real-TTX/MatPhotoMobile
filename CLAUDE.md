@@ -29,11 +29,11 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
 
 ## MatPhoto (`ios/`)
 
-- Server contract: MatPhoto's `/api/apps/v1` (ThixPhoto `docs/MATPHOTO-API.md`, MatPhoto `docs/APP-API.md` with its section for MatMobile; implemented in
+- Server contract: MatPhoto's `/api/apps/v1` (ThixPhoto `docs/MATPHOTO-API.md`, MatPhoto `docs/APP-API.md` with its sections "MatPhoto for iOS"; implemented in
   MatPhoto `Services/Apps/AppApiEndpoints.cs`). The app uses `device/*`, `libraries`, `…/media` (pages of 1000), `…/changes?since=`, `…/albums`,
   `…/media/{id}/thumb|preview|original|play`, `POST …/media` (upload); for an Editor `PUT …/media/{id}/marks` (EVERY part of the marks – what is left out is
   emptied; `Marks` keeps them all), `POST …/media/move`, `…/media/trash`, `…/trash` (+ `restore`, `empty`), `POST …/albums` (+ `rename`, `trash`),
-  `…/collections` (MatPhoto's lists; `SmartFilter` keeps the filter as it came, `matches` evaluates it like MatPhoto); and the additions for MatMobile
+  `…/collections` (MatPhoto's lists; `SmartFilter` keeps the filter as it came, `matches` evaluates it like MatPhoto); and the additions for MatPhoto for iOS
   (`App/Library/PhotoAPI+More.swift`): `PUT …/media/{id}/favorite` + `Media.favorite` (the heart shows only when the media has the field), `explore` (`?all=true`: every place, country and camera),
   `explore/media?scope=`, `people`, `people/{id}/media`, `PUT people/{id}`, `faces/{id}/picture|person|ignore`, `…/media/{id}/people`, `import/sources`,
   `import/sources/{storage}/folders`, `POST import`, `import/{token}` (+ `items/{id}/thumb`, `decide` – errors name `group:<id>` –, `cancel`),

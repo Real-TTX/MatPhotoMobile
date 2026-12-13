@@ -307,7 +307,8 @@
 "%lld failed" = "%lld fehlgeschlagen";
 "Show" = "Zeigen";
 "All runs" = "Alle Läufe";
-"A run in the background is kept even when there was nothing to do: it shows that iOS woke MatPhoto." = "Ein Lauf im Hintergrund wird auch festgehalten, wenn nichts zu tun war: Er zeigt, dass iOS MatPhoto geweckt hat.";
+"A run in the background is kept even when there was nothing to do: it shows that iOS woke MatPhoto. Older runs are deleted by themselves; the numbers per day stay." = "Ein Lauf im Hintergrund wird auch festgehalten, wenn nichts zu tun war: Er zeigt, dass iOS MatPhoto geweckt hat. Ältere Läufe werden von selbst gelöscht; die Zahlen pro Tag bleiben.";
+"Keep runs for" = "Läufe aufbewahren";
 "No run in the background yet." = "Noch kein Lauf im Hintergrund.";
 "No runs yet." = "Noch keine Läufe.";
 "Clear" = "Leeren";

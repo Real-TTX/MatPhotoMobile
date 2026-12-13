@@ -75,7 +75,7 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   `BackupTarget`s (`BackupSettings.swift`: this device in a library of a MatPhoto – one per MatPhoto – or a NAS, each with the albums of Photos chosen
   (empty = all), videos, screenshots, Wi-Fi only, since; `album`/`monthly` of 0.2 are only read; every field may be missing in an older setting), `BackupLedger` per target (append-only log of done files/assets, skipped assets
   with the reason, numbers), `BackupHistory` (the runs: `BackupTrigger` app/manual/refresh/processing/continued/session, per target uploaded, duplicates,
-  failed, bytes, errors; a run in the background is kept at its start, even with nothing to do; 300 at most). `BackupService` (one serial queue; `forEachAsset`: all photos or those
+  failed, bytes, errors; a run in the background is kept at its start, even with nothing to do; finished runs older than `BackupHistory.keepDays` – 7 by default, 1/7/30/90 under History › Runs, app group key `backup.historyDays` – go, 300 at most). `BackupService` (one serial queue; `forEachAsset`: all photos or those
   of the albums chosen, newest first): MatPhoto first registers the device (`PUT backup/device`, again when the choice or the name changed; 403/404/409
   of an upload register it once more, then stop with MatPhoto's message), asks once per target what MatPhoto has (`backup/known` in pieces of 1000,
   `ledger.knownChecked`: a new installation uploads nothing twice), then uploads to `backup/files` through the background `URLSession` `info.schmoldt.matphoto.backup` – while the app is open up to `aheadFiles`/`aheadBytes` prepared ahead (the
@@ -89,7 +89,7 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   `BGContinuedProcessingTask` (iOS 26, `…backup.continued.<id>`, registered right before it is submitted; progress = units × 100). A notification after a
   run in the background that uploaded (`BackupTargets.notify`).
 - **Numbers of the backup** (`App/Backup/BackupStats.swift`, `App/Views/BackupStatsViews.swift`): `BackupStats` keeps per day (`BackupDay`, `stats.json` in
-  the app group, 400 days – the history keeps only 300 runs) the files and bytes uploaded, of them in the background (the app not open), duplicates, failed,
+  the app group, 400 days – the history keeps only the runs of its days kept, at most 300) the files and bytes uploaded, of them in the background (the app not open), duplicates, failed,
   files per hour (all and background) and per target; `BackupService.record` adds what each change of a run's result added. The speed = the bytes of the
   uploads finished in the last 5 minutes (in memory, three or more). `BackupEstimate` (made in `publish` → `BackupStatus.estimate`): the photos left of
   the target with the most, a photo weighing what its files weighed so far (files per photo × bytes per file; 3 MB before any), ÷ the speed now or else the

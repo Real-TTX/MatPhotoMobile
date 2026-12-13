@@ -292,9 +292,10 @@ final class ConnectionAndBackupTests: XCTestCase {
 
     func testTheHistoryKeepsTheNewestRunsAndUpdatesOne() throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("history.json")
-        let history = BackupHistory(file: file)
+        let history = BackupHistory(file: file, keepDays: { 7 })
+        let start = Date().addingTimeInterval(-3600)
         for index in 0..<(BackupHistory.limit + 5) {
-            history.keep(BackupRun(id: "\(index)", trigger: .refresh, started: Date(timeIntervalSince1970: Double(index))))
+            history.keep(BackupRun(id: "\(index)", trigger: .refresh, started: start.addingTimeInterval(Double(index))))
         }
 
         XCTAssertEqual(history.all.count, BackupHistory.limit)
@@ -306,8 +307,37 @@ final class ConnectionAndBackupTests: XCTestCase {
         XCTAssertEqual(history.all.count, BackupHistory.limit)
         XCTAssertEqual(history.all.first?.uploaded, 4)
         // read again from the file
-        XCTAssertEqual(BackupHistory(file: file).all.first?.uploaded, 4)
+        XCTAssertEqual(BackupHistory(file: file, keepDays: { 7 }).all.first?.uploaded, 4)
         XCTAssertEqual(history.lastBackground?.id, newest.id)
+    }
+
+    func testTheHistoryLetsRunsOlderThanTheDaysKeptGo() {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("history.json")
+        var days = 7
+        let history = BackupHistory(file: file, keepDays: { days })
+        let now = Date()
+        func run(_ id: String, daysAgo: Double, ended: Bool = true) -> BackupRun {
+            var run = BackupRun(id: id, trigger: .refresh, started: now.addingTimeInterval(-daysAgo * 86_400))
+            run.ended = ended ? run.started.addingTimeInterval(60) : nil
+            return run
+        }
+
+        history.keep(run("old", daysAgo: 8))
+        history.keep(run("going", daysAgo: 9, ended: false))
+        history.keep(run("week", daysAgo: 6))
+        history.keep(run("today", daysAgo: 0.1))
+        // 7 days by default: the finished run of 8 days ago went, the one still going stays
+        XCTAssertEqual(Set(history.all.map(\.id)), ["going", "week", "today"])
+
+        days = 1
+        XCTAssertTrue(history.pruneNow(now: now))
+        XCTAssertEqual(Set(history.all.map(\.id)), ["going", "today"])
+        XCTAssertFalse(history.pruneNow(now: now))
+        // read again from the file
+        XCTAssertEqual(Set(BackupHistory(file: file, keepDays: { 1 }).all.map(\.id)), ["going", "today"])
+        // older than the days kept already in the file: they go when it is read
+        XCTAssertEqual(BackupHistory(file: file, keepDays: { 1 }).all.count, 2)
+        XCTAssertEqual(BackupHistory.defaultKeepDays, 7)
     }
 
     func testAConnectionSaysWhereItGoes() {

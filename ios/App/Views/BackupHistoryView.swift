@@ -128,6 +128,7 @@ struct BackupHistoryView: View {
     @Environment(AppModel.self) private var model
     @State private var backgroundOnly = false
     @State private var confirmClear = false
+    @State private var keepDays = BackupHistory.keepDays
     private var status: BackupStatus { BackupStatus.shared }
 
     private var days: [(day: Date, runs: [BackupRun])] {
@@ -155,10 +156,23 @@ struct BackupHistoryView: View {
                     Text("In the background").tag(true)
                 }
                 .pickerStyle(.segmented)
+
+                Picker("Keep runs for", selection: $keepDays) {
+                    ForEach(BackupHistory.keepDaysChoices, id: \.self) { days in
+                        Text("\(days) days").tag(days)
+                    }
+                }
+                .accessibilityIdentifier("history.keepDays")
+                .onChange(of: keepDays) { _, days in
+                    BackupHistory.keepDays = days
+                    if BackupHistory.shared.pruneNow() {
+                        status.history = BackupHistory.shared.all
+                    }
+                }
             } header: {
                 Text("Runs")
             } footer: {
-                Text("A run in the background is kept even when there was nothing to do: it shows that iOS woke MatPhoto.")
+                Text("A run in the background is kept even when there was nothing to do: it shows that iOS woke MatPhoto. Older runs are deleted by themselves; the numbers per day stay.")
             }
 
             if days.isEmpty {

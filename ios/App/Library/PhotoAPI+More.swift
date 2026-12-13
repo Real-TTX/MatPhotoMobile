@@ -1,7 +1,7 @@
 import Foundation
 import MatKit
 
-// The parts of MatPhoto's API for apps the iOS app added (MatPhoto docs/APP-API.md, "MatMobile"): explore, people, the smart import. A MatPhoto without them
+// The parts of MatPhoto's API for apps the iOS app added (MatPhoto docs/APP-API.md, "MatPhoto for iOS"): explore, people, the smart import. A MatPhoto without them
 // answers 404; the app then says it needs an update. Everything the app does not need is left out; what may be missing is optional.
 
 /// A photo named by its library and id (what explore, people and lists answer).

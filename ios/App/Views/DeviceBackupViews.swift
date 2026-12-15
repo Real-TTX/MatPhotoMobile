@@ -2,8 +2,10 @@ import MatKit
 import Photos
 import SwiftUI
 
-/// The name of this iPhone in MatPhoto and in the folder of its backup (`Imports/Backup Matthias iPhone`).
+/// The name of this iPhone in MatPhoto and on a NAS; `folder` the folder of its backup in MatPhoto (`Imports/Backup Matthias iPhone`) when it backs up there.
 struct DeviceNameSection: View {
+    var folder: String?
+
     @State private var name = DeviceIdentity.name
     @FocusState private var editing: Bool
 
@@ -21,7 +23,9 @@ struct DeviceNameSection: View {
         } header: {
             Text("This iPhone")
         } footer: {
-            Text("MatPhoto shows this iPhone under this name, and its photos wait in the folder “\(DeviceIdentity.folderName("Backup \(name)"))” until they are sorted into albums.")
+            if let folder, !folder.isEmpty {
+                Text("Folder in MatPhoto: “\(folder)”")
+            }
         }
         .onChange(of: editing) { _, editing in
             if !editing { save() }
@@ -35,93 +39,6 @@ struct DeviceNameSection: View {
         name = DeviceIdentity.name
         // registered again with the new name (the files backed up already stay in their folder)
         BackupService.shared.resume()
-    }
-}
-
-/// What waits in the import folder of this device in a MatPhoto, and "Sort into albums": MatPhoto's import with its review (the same as in the web).
-struct WaitingRow: View {
-    let target: BackupTarget
-    let connection: Connection
-    let device: BackupDevice
-
-    @Environment(AppModel.self) private var model
-    @State private var sorting = false
-
-    var body: some View {
-        Button {
-            sorting = true
-        } label: {
-            HStack {
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(device.counts.waiting) waiting")
-                        Text(connection.name)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                } icon: {
-                    Image(systemName: "tray.full")
-                }
-                Spacer()
-                Text("Sort into albums")
-                    .font(.callout.weight(.medium))
-            }
-        }
-        .disabled(device.counts.waiting == 0)
-        .accessibilityIdentifier("sortWaiting")
-        .sheet(isPresented: $sorting, onDismiss: { BackupService.shared.refreshDevices() }) {
-            SortBackupSheet(connection: connection) { sorting = false }
-        }
-    }
-}
-
-/// Starts the import of what waits in the folder of this device (`POST backup/sort`) and shows its review.
-struct SortBackupSheet: View {
-    let connection: Connection
-    let onDone: () -> Void
-
-    @Environment(AppModel.self) private var model
-    @State private var token: String?
-    @State private var targets: [ImportSources.Target] = []
-    @State private var failure: String?
-
-    var body: some View {
-        NavigationStack {
-            Group {
-                if let token, let library = model.library, let account = model.account {
-                    ImportRunView(token: token, library: library, api: account.api, targets: targets)
-                } else if let failure {
-                    ContentUnavailableView("That did not work", systemImage: "exclamationmark.triangle", description: Text(failure))
-                } else {
-                    ProgressView("MatPhoto reads the files …")
-                }
-            }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", action: onDone)
-                }
-            }
-        }
-        .task { await start() }
-    }
-
-    private func start() async {
-        // the review lives in the library of that MatPhoto: it is shown, as when it is chosen in the switcher
-        if model.current?.id != connection.id {
-            model.show(connection)
-        }
-
-        guard let account = Connections.account(connection) else {
-            failure = String(localized: "MatPhoto no longer accepts this device. Please connect it again.")
-            return
-        }
-
-        do {
-            targets = (try? await account.api.importSources().targets) ?? []
-            token = try await account.api.sortBackup()
-        } catch {
-            failure = error.localizedDescription
-        }
     }
 }
 
@@ -162,7 +79,7 @@ struct AlbumSelectionView: View {
                 }
                 .foregroundStyle(.primary)
             } footer: {
-                Text("Or choose albums of Photos: only their photos are backed up, a photo in two of them once.")
+                Text("Or back up only the chosen albums.")
             }
             }
 

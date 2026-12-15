@@ -139,9 +139,20 @@ final class ScreenshotTests: XCTestCase {
             let analyse = app.buttons["importStart"]
             if analyse.waitForExistence(timeout: 3) && analyse.isEnabled {
                 analyse.tap()
-                if app.textFields["importGroupName"].firstMatch.waitForExistence(timeout: 90) || app.buttons["importNow"].exists {
+                if app.buttons["importNow"].waitForExistence(timeout: 90) {
                     sleep(3)
                     shot(app, "10b-import-review")
+                    // a suggested album with all its files (its name, action, album above them)
+                    let group = app.buttons["importGroup"].firstMatch
+                    if group.waitForExistence(timeout: 5) {
+                        group.tap()
+                        if app.descendants(matching: .any).matching(identifier: "importTile").firstMatch.waitForExistence(timeout: 10) {
+                            sleep(2)
+                            shot(app, "10c-import-album")
+                        }
+                        app.navigationBars.buttons.firstMatch.tap() // back to the review
+                        sleep(1)
+                    }
                 }
                 app.navigationBars.buttons.firstMatch.tap() // back to the start of the import
                 sleep(1)
@@ -174,15 +185,15 @@ final class ScreenshotTests: XCTestCase {
         tabs.element(boundBy: 3).tap()
         sleep(3)
         shot(app, "13-backup")
-        // what waits in the import folder of this iPhone in MatPhoto: its import with the review (left in its review)
-        let sortWaiting = app.buttons["sortWaiting"]
-        if sortWaiting.waitForExistence(timeout: 5) && sortWaiting.isEnabled {
+        // "Waiting for you": what waits in MatPhoto (this iPhone's backup, uploads, reviews left open); a row opens its review (left in its review)
+        let sortWaiting = app.buttons["waitingFolder"].firstMatch
+        if sortWaiting.waitForExistence(timeout: 5) {
             sortWaiting.tap()
-            if app.textFields["importGroupName"].firstMatch.waitForExistence(timeout: 90) || app.buttons["importNow"].exists {
+            if app.buttons["importNow"].waitForExistence(timeout: 90) {
                 sleep(2)
                 shot(app, "13b-sort-review")
             }
-            app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "Schließen", "Close")).firstMatch.tap()
+            app.navigationBars.buttons.firstMatch.tap() // back to the backup
             sleep(2)
         }
 
@@ -274,8 +285,10 @@ final class ScreenshotTests: XCTestCase {
         app.terminate()
     }
 
-    /// The rules of the inbox and the fates of the review (MatPhoto docs/INBOX-RULES.md, step 3): an import of the first folder waiting, its review, the
-    /// folded "Tidy up?" opened, the menu of a photo, the rules of the library and one rule. The import stays in its review (a test MatPhoto with the rules).
+    /// Sorting an import and the import rules (MatPhoto docs/INBOX-RULES.md, step 3; CONTRACT §1 of 15.12.2026): the review of the first folder waiting
+    /// (Albums › + › Import), an album with all its files, a photo in the viewer, files chosen with the bar, "Clean up" opened, the files of one reason
+    /// with the menu of a photo, the import rules of the library and one rule. The import stays in its review. Needs a test MatPhoto with the sorting API
+    /// (move, merge, preview: MatPhoto feature/import-sorting), the rules and a folder waiting whose files a rule names (e.g. screenshots).
     func test5Inbox() throws {
         try XCTSkipIf((environment["MATPHOTO_SERVER"] ?? "").isEmpty || (environment["MATPHOTO_TOKEN"] ?? "").isEmpty, "no MatPhoto to walk through")
         let app = launch(signedIn: true)
@@ -295,6 +308,36 @@ final class ScreenshotTests: XCTestCase {
         sleep(3)
         shot(app, "15-inbox-review")
 
+        // an album with all its files; a photo large; two chosen with the bar
+        let group = app.buttons["importGroup"].firstMatch
+        expect(group, in: app, "15g-inbox-album")
+        group.tap()
+        let tiles = app.descendants(matching: .any).matching(identifier: "importTile")
+        expect(tiles.firstMatch, in: app, "15g-inbox-album", timeout: 15)
+        sleep(2)
+        shot(app, "15g-inbox-album")
+        tiles.firstMatch.tap()
+        let closeViewer = app.buttons["importViewerClose"]
+        if closeViewer.waitForExistence(timeout: 10) {
+            sleep(3)
+            shot(app, "15h-inbox-viewer")
+            closeViewer.tap()
+            sleep(1)
+        }
+        let select = app.buttons["importSelect"]
+        if select.waitForExistence(timeout: 5) {
+            select.tap()
+            for index in 0..<min(2, tiles.count) {
+                tiles.element(boundBy: index).tap()
+            }
+            sleep(1)
+            shot(app, "15i-inbox-select")
+            select.tap()
+            sleep(1)
+        }
+        app.navigationBars.buttons.firstMatch.tap() // back to the review
+        sleep(1)
+
         let cleanup = app.descendants(matching: .any).matching(identifier: "cleanup").firstMatch
         for _ in 0..<10 where !(cleanup.exists && cleanup.isHittable) {
             app.swipeUp()
@@ -306,18 +349,26 @@ final class ScreenshotTests: XCTestCase {
         sleep(2)
         shot(app, "15b-inbox-cleanup")
 
-        // a long press on a photo of "Tidy up?": its fate
-        let tiles = app.descendants(matching: .any).matching(identifier: "importTile")
-        if let tile = (0..<tiles.count).map({ tiles.element(boundBy: $0) }).last(where: { $0.isHittable }) {
-            tile.press(forDuration: 1.2)
+        // the files of one reason of "Clean up": a long press on a photo, what becomes of it
+        let reason = app.buttons["cleanupReason"].firstMatch
+        if reason.waitForExistence(timeout: 5) {
+            reason.tap()
+            expect(tiles.firstMatch, in: app, "15c-inbox-fate", timeout: 10)
+            sleep(2)
+            tiles.firstMatch.press(forDuration: 1.2)
             sleep(1)
             shot(app, "15c-inbox-fate")
-            app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "Importieren", "Import this file")).firstMatch.tap()
+            // the menu closes without a choice (a tap above it)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.04)).tap()
             sleep(1)
+            if !app.buttons["importNow"].exists {
+                app.navigationBars.buttons.firstMatch.tap() // back to the review
+                sleep(1)
+            }
         }
 
-        // the rules of the library
-        let rules = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", "Regeln des Eingangs", "Rules of the inbox")).firstMatch
+        // the import rules of the library
+        let rules = app.buttons["importRules"]
         for _ in 0..<4 where !(rules.exists && rules.isHittable) {
             app.swipeUp()
         }

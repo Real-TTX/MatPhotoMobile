@@ -500,7 +500,7 @@ final class RejectedTests: XCTestCase {
 
     // MARK: - the rules of the inbox and the fates of the review (MatPhoto docs/INBOX-RULES.md, step 3)
 
-    /// The review as MatPhoto answers it: fates, rules, "Tidy up?"; an older MatPhoto without them still reads.
+    /// The review as MatPhoto answers it: fates, rules, "Clean up"; an older MatPhoto without them still reads.
     func testTheReviewReadsFatesAndRulesAndAnOlderMatPhotoToo() throws {
         let json = #"{"token":"t","state":"review","total":3,"done":3,"imported":0,"skipped":0,"failed":0,"groups":[{"id":"5","name":"2026.12.01","include":true,"itemCount":3,"fate":"import","items":[{"id":"1","fileName":"Screenshot.png","rule":{"reason":"Bildschirmfotos","then":"suggest","dismissed":false}},{"id":"2","fileName":"IMG-WA.jpg","fate":"discard","rule":{"reason":"Kassenzettel","then":"discard","dismissed":false}},{"id":"3","fileName":"IMG.jpg"}]}],"cleanup":["1","2"],"rejected":0,"discarded":0}"#
         let run = try JSONDecoder().decode(ImportRun.self, from: Data(json.utf8))
@@ -512,10 +512,10 @@ final class RejectedTests: XCTestCase {
         let older = #"{"token":"t","state":"review","total":1,"done":1,"imported":0,"skipped":0,"failed":0,"groups":[{"id":"5","name":"A","include":false,"itemCount":1,"items":[{"id":"3","fileName":"IMG.jpg"}]}]}"#
         let old = try JSONDecoder().decode(ImportRun.self, from: Data(older.utf8))
         XCTAssertNil(old.cleanup)
-        XCTAssertNil(old.groups[0].fate(of: old.groups[0].items[0]), "a group left out imports nothing")
+        XCTAssertEqual(old.groups[0].fate(of: old.groups[0].items[0]), "skip", "a skipped group imports nothing")
     }
 
-    /// The decision sends every group with its fate and every file with a fate or a rule: `fate` null = as its group, `dismissed` = out of "Tidy up?".
+    /// The decision sends every group with its fate and every file with a fate or a rule: `fate` null = as its group, `dismissed` = out of "Clean up".
     func testTheDecisionSendsTheFatesOfGroupsAndFiles() throws {
         var group = ImportGroup(id: "5", position: 1, name: " Urlaub ", startDate: nil, endDate: nil, place: nil, reason: nil, reasonText: nil, include: true, existingAlbum: nil,
                                 itemCount: 3, items: [

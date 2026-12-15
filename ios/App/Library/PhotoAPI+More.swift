@@ -1,7 +1,7 @@
 import Foundation
 import MatKit
 
-// The parts of MatPhoto's API for apps the iOS app added (MatPhoto docs/APP-API.md, "MatPhoto for iOS"): explore, people, the smart import. A MatPhoto without them
+// The parts of MatPhoto's API for apps the iOS app added (MatPhoto docs/APP-API.md, "MatPhoto for iOS"): explore, people, the import. A MatPhoto without them
 // answers 404; the app then says it needs an update. Everything the app does not need is left out; what may be missing is optional.
 
 /// A photo named by its library and id (what explore, people and lists answer).
@@ -57,7 +57,7 @@ struct ExploreModel: Codable, Sendable {
     let people: [Person]
 }
 
-// MARK: - the smart import
+// MARK: - the import
 
 struct ImportSources: Codable, Sendable {
     struct Source: Codable, Identifiable, Hashable, Sendable {
@@ -89,15 +89,18 @@ struct ImportItem: Codable, Identifiable, Hashable, Sendable {
     let duplicate: Bool?
     let state: String?
     let error: String?
-    /// Its own fate (`import`, `reject`, `discard`) or nil: as its group (MatPhoto `docs/INBOX-RULES.md`, step 3; nil from an older MatPhoto).
+    /// Its own fate (`import`, `reject`, `discard`, `skip`) or nil: as its group (MatPhoto `docs/INBOX-RULES.md`, step 3; nil from an older MatPhoto).
+    /// `skip`: not imported, it stays waiting in the import folder.
     var fate: String?
-    /// The rule of the inbox that fits it: the file is in "Tidy up?" unless dismissed.
+    /// The import rule that fits it: the file is in "Clean up" unless dismissed.
     var rule: ImportRule?
+    /// Whether MatPhoto has a thumbnail of it (nil from an older MatPhoto: ask for it).
+    var hasThumb: Bool? = nil
 
     var isCleanup: Bool { rule.map { !$0.dismissed } ?? false }
 }
 
-/// Why a file is in "Tidy up?": the words of the rule, what it does (`suggest`, `reject`, `discard`), whether the person took it back out.
+/// Why a file is in "Clean up": the words of the rule, what it does (`suggest`, `reject`, `discard`), whether the person took it back out.
 struct ImportRule: Codable, Hashable, Sendable {
     let reason: String
     let then: String
@@ -123,15 +126,18 @@ struct ImportGroup: Codable, Identifiable, Hashable, Sendable {
     var existingAlbum: ImportAlbumRef?
     let itemCount: Int
     var items: [ImportItem]
-    /// What becomes of its files: `import`, `reject`, `discard` (nil from an older MatPhoto: import); `include` false = left out.
+    /// What becomes of its files: `import`, `reject`, `discard` (nil from an older MatPhoto: import); `include` false = skipped (the fate is kept).
     var fate: String?
 
-    /// What becomes of a file of this group: its own fate, else the group's; a file of a group left out only with a fate of its own `discard`.
-    func fate(of item: ImportItem) -> String? {
+    /// What becomes of a file of this group: its own fate, else the group's; every file of a skipped group is skipped unless its own fate is `discard`.
+    func fate(of item: ImportItem) -> String {
         if item.fate == "discard" { return "discard" }
-        guard include else { return nil }
+        guard include else { return "skip" }
         return item.fate ?? fate ?? "import"
     }
+
+    /// The action of the group as the review shows it: its fate, or `skip`.
+    var action: String { include ? (fate ?? "import") : "skip" }
 }
 
 struct ImportAlbumChoice: Codable, Identifiable, Hashable, Sendable {
@@ -170,13 +176,22 @@ struct ImportRun: Codable, Sendable {
     let albumChoices: [ImportAlbumChoice]?
     let duplicates: [ImportItem]?
     let unreadable: [ImportItem]?
-    /// The ids of the files of "Tidy up?"; the files the run rejected and discarded (nil from an older MatPhoto).
+    /// The ids of the files of "Clean up"; the files the run rejected and discarded (nil from an older MatPhoto).
     let cleanup: [String]?
     let rejected: Int?
     let discarded: Int?
+    /// The files lie in an import folder (a backup, an upload): what is skipped waits there (nil from an older MatPhoto).
+    let inbox: Bool?
+    /// False only for an upload into the data volume (a file not imported there is gone): the group action is "Don't import", no file is skipped.
+    /// Nil from an older MatPhoto, which can neither skip a file nor move or merge.
+    let canSkip: Bool?
+    /// The files of a done import that were skipped and still wait in the import folder (nil from an older MatPhoto).
+    let waiting: Int?
 
     var isWorking: Bool { state == "collecting" || state == "analyzing" || state == "importing" }
     var isFinished: Bool { state == "done" || state == "failed" || state == "cancelled" }
+    /// This MatPhoto skips single files, moves and merges (`import/{token}/move|merge`, `items/{id}/preview`).
+    var canSort: Bool { canSkip != nil }
 }
 
 struct ImportHistoryRow: Codable, Identifiable, Hashable, Sendable {
@@ -193,7 +208,7 @@ struct ImportHistoryRow: Codable, Identifiable, Hashable, Sendable {
     var id: String { token }
 }
 
-/// What the person decided on the review: the target and, per group, its name, whether it goes, into which album.
+/// What the person decided in the review: the target and, per group, its name, its action, into which album; the files with a fate of their own.
 struct ImportDecision: Encodable, Sendable {
     struct Target: Encodable, Sendable {
         let library: String?
@@ -220,7 +235,7 @@ struct ImportDecision: Encodable, Sendable {
         enum CodingKeys: String, CodingKey { case id, name, include, existingAlbum, fate }
     }
 
-    /// The fate of one file: `fate` null = as its group (the key is sent), `dismissed` true = taken out of "Tidy up?".
+    /// The fate of one file: `fate` null = as its group (the key is sent), `dismissed` true = taken out of "Clean up".
     struct Item: Encodable, Sendable {
         let id: String
         let fate: String?
@@ -249,6 +264,29 @@ struct ImportDecision: Encodable, Sendable {
                        start: start,
                        items: groups.flatMap(\.items).filter { $0.fate != nil || $0.rule != nil }.map { .init(id: $0.id, fate: $0.fate, dismissed: $0.rule?.dismissed) })
     }
+}
+
+/// Files of a review into another group (`group`), or into a new group of their own (`group` null; `name` nil: MatPhoto's suggestion).
+struct ImportMove: Encodable, Sendable {
+    let items: [String]
+    let group: String?
+    let name: String?
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(items, forKey: .items)
+        // null = a new group (the key is sent)
+        try container.encode(group, forKey: .group)
+        try container.encodeIfPresent(name, forKey: .name)
+    }
+
+    enum CodingKeys: String, CodingKey { case items, group, name }
+}
+
+/// Every file of one group of a review into another; the group is gone then.
+struct ImportMerge: Encodable, Sendable {
+    let group: String
+    let into: String
 }
 
 extension PhotoAPI {
@@ -323,8 +361,25 @@ extension PhotoAPI {
         return request
     }
 
+    /// The preview of a file of the review (404 when there is none, and from an older MatPhoto).
+    func importPreview(_ token: String, _ item: String) -> URLRequest {
+        var request = URLRequest(url: client.url("import/\(token)/items/\(item)/preview"))
+        client.authorize(&request)
+        return request
+    }
+
     func decide(_ token: String, _ decision: ImportDecision) async throws -> ImportRun {
         try await client.post("import/\(token)/decide", body: decision)
+    }
+
+    /// Files into another group or a new one; the answer is the whole review (404 from an older MatPhoto).
+    func moveImportItems(_ token: String, _ move: ImportMove) async throws -> ImportRun {
+        try await client.post("import/\(token)/move", body: move)
+    }
+
+    /// A group into another; the answer is the whole review (404 from an older MatPhoto).
+    func mergeImportGroups(_ token: String, _ merge: ImportMerge) async throws -> ImportRun {
+        try await client.post("import/\(token)/merge", body: merge)
     }
 
     func cancelImport(_ token: String) async throws {
@@ -335,7 +390,7 @@ extension PhotoAPI {
         try await client.get("import/history")
     }
 
-    // MARK: the rules of the inbox (MatPhoto `docs/INBOX-RULES.md`, step 3)
+    // MARK: the import rules (MatPhoto `docs/INBOX-RULES.md`, step 3)
 
     func inboxRules(_ library: String) async throws -> InboxRuleSet {
         try await client.get("libraries/\(library)/inbox-rules")

@@ -1,0 +1,705 @@
+import MatKit
+import SwiftUI
+
+/// One review of MatPhoto's import, shared by its pages (the groups, a group with all its files, the viewer): what MatPhoto answered and what the
+/// person changed and has not sent yet. Every edit marks it `edited`; the edits go to MatPhoto with `decide` (start false) before a move or a merge and
+/// when the review is left (`saveIfEdited`), one save after the other. Move and merge answer the whole review, which then replaces what is shown.
+@MainActor
+@Observable
+final class ImportReview {
+    let token: String
+    let api: PhotoAPI
+    private(set) var targets: [ImportSources.Target]
+
+    private(set) var run: ImportRun?
+    private(set) var groups: [ImportGroup] = []
+    private(set) var targetLibrary: String?
+    private(set) var targetFolder = ""
+    /// Changed here and not sent yet.
+    private(set) var edited = false
+    /// A request that changes the review is under way (start, move, merge): the pages wait for it.
+    private(set) var busy = false
+    /// What went wrong, for an alert; `failedGroup` the group a refusal names (`group:<id>`).
+    var failure: String?
+    private(set) var failedGroup: String?
+    /// The first load failed: nothing to show.
+    private(set) var loadFailure: String?
+    /// The libraries to import into could not be read.
+    private(set) var targetsFailure: String?
+    /// The pages of the review shown, the top one last: only it shows `failure` (the review, a group, the viewer).
+    private(set) var pages: [String] = []
+
+    private let onImported: () -> Void
+    /// Counts the edits: an answer to a save keeps what was changed while it was under way.
+    @ObservationIgnored private var revision = 0
+    @ObservationIgnored private var lastSave: Task<Bool, Never>?
+    @ObservationIgnored private var pollTask: Task<Void, Never>?
+    @ObservationIgnored private var importedSent = false
+
+    init(token: String, api: PhotoAPI, targets: [ImportSources.Target] = [], onImported: @escaping () -> Void = {}) {
+        self.token = token
+        self.api = api
+        self.targets = targets
+        self.onImported = onImported
+    }
+
+    // MARK: - what the pages read
+
+    /// This MatPhoto moves and merges, skips single files and has previews (an older one: none of it).
+    var canSort: Bool { run?.canSort == true }
+    /// Single files may be skipped (not for an upload into the data volume, whose files would be lost).
+    var canSkipFiles: Bool { run?.canSkip == true }
+
+    /// The words of the group action `skip`: "Don't import" where a skipped file would be lost.
+    var skipTitle: String {
+        run?.canSkip == false ? String(localized: "Don't import") : String(localized: "Skip")
+    }
+
+    func group(_ id: String) -> ImportGroup? {
+        groups.first { $0.id == id }
+    }
+
+    /// A file of the review with its group.
+    func entry(_ id: String) -> (item: ImportItem, group: ImportGroup)? {
+        for group in groups {
+            if let item = group.items.first(where: { $0.id == id }) {
+                return (item, group)
+            }
+        }
+
+        return nil
+    }
+
+    /// The files of "Clean up" (an import rule names them, not dismissed), by the reason of their rule.
+    var cleanup: [(reason: String, entries: [(item: ImportItem, group: ImportGroup)])] {
+        let files = groups.flatMap { group in group.items.filter(\.isCleanup).map { (item: $0, group: group) } }
+        let reasons = Dictionary(grouping: files, by: { $0.item.rule?.reason ?? "" })
+        return reasons.keys.sorted().map { (reason: $0, entries: reasons[$0] ?? []) }
+    }
+
+    func cleanupEntries(_ reason: String) -> [(item: ImportItem, group: ImportGroup)] {
+        cleanup.first { $0.reason == reason }?.entries ?? []
+    }
+
+    /// "Import" may start: a group imports or discards, a file is discarded – or nothing is left to decide (everything is in the library already).
+    var canStart: Bool {
+        groups.isEmpty || groups.contains { $0.include || $0.fate == "discard" } || groups.flatMap(\.items).contains { $0.fate == "discard" }
+    }
+
+    /// What may become of a file (the menu of a tile, the viewer): in a skipped group only discarding or "as the album" change something.
+    func actions(for item: ImportItem, in group: ImportGroup) -> [ImportFileAction] {
+        var actions: [ImportFileAction] = group.include ? [.include, .reject, .discard] : [.discard]
+        if group.include && canSkipFiles {
+            actions.append(.skip)
+        }
+
+        if item.fate != nil || item.rule?.dismissed == true {
+            actions.append(.asAlbum)
+        }
+
+        return actions
+    }
+
+    func pageShown(_ page: String) {
+        pages.removeAll { $0 == page }
+        pages.append(page)
+    }
+
+    func pageGone(_ page: String) {
+        pages.removeAll { $0 == page }
+    }
+
+    // MARK: - edits (sent with the next save)
+
+    func setName(_ name: String, of id: String) {
+        edit(id) { group in
+            guard group.name != name else { return false }
+            group.name = name
+            return true
+        }
+    }
+
+    /// The action of a group: `import`, `reject`, `discard`, or `skip` (the group stays out; its fate is kept).
+    func setAction(_ action: String, of id: String) {
+        edit(id) { group in
+            guard group.action != action else { return false }
+            if action == "skip" {
+                group.include = false
+            } else {
+                group.include = true
+                group.fate = action
+            }
+            return true
+        }
+    }
+
+    /// The album of a group: an existing one (`albumChoices`), nil = a new album.
+    func setAlbum(_ choice: ImportAlbumChoice?, of id: String) {
+        edit(id) { group in
+            guard group.existingAlbum?.id != choice?.id else { return false }
+            group.existingAlbum = choice.map { ImportAlbumRef(id: $0.id, library: $0.library, path: $0.path) }
+            return true
+        }
+    }
+
+    func setTargetLibrary(_ library: String) {
+        guard library != targetLibrary else { return }
+        targetLibrary = library
+        changed()
+    }
+
+    func setTargetFolder(_ folder: String) {
+        guard folder != targetFolder else { return }
+        targetFolder = folder
+        changed()
+    }
+
+    /// What becomes of files: their own fate (nil: as their group); `dismissed` true takes them out of "Clean up", false puts them back, nil leaves it.
+    func apply(_ action: ImportFileAction, to ids: [String]) {
+        switch action {
+        case .include: setFate("import", of: ids, dismissed: true)
+        case .reject: setFate("reject", of: ids, dismissed: nil)
+        case .discard: setFate("discard", of: ids, dismissed: nil)
+        case .skip: setFate("skip", of: ids, dismissed: nil)
+        case .asAlbum: setFate(nil, of: ids, dismissed: false)
+        }
+    }
+
+    /// Every file of "Clean up": discarded, rejected, or kept (out of "Clean up", as its album).
+    func setCleanup(_ fate: String?, keep: Bool = false) {
+        for g in groups.indices {
+            for i in groups[g].items.indices where groups[g].items[i].isCleanup {
+                groups[g].items[i].fate = keep ? nil : fate
+                if keep {
+                    groups[g].items[i].rule?.dismissed = true
+                }
+            }
+        }
+
+        changed()
+    }
+
+    private func setFate(_ fate: String?, of ids: [String], dismissed: Bool?) {
+        let chosen = Set(ids)
+        for g in groups.indices {
+            for i in groups[g].items.indices where chosen.contains(groups[g].items[i].id) {
+                groups[g].items[i].fate = fate
+                if let dismissed, groups[g].items[i].rule != nil {
+                    groups[g].items[i].rule?.dismissed = dismissed
+                }
+            }
+        }
+
+        changed()
+    }
+
+    private func edit(_ id: String, _ change: (inout ImportGroup) -> Bool) {
+        guard let index = groups.firstIndex(where: { $0.id == id }) else { return }
+        var group = groups[index]
+        if change(&group) {
+            groups[index] = group
+            changed()
+        }
+    }
+
+    private func changed() {
+        edited = true
+        revision += 1
+    }
+
+    // MARK: - talking to MatPhoto
+
+    /// The page shows: read the review (again every two seconds while MatPhoto works on it) and, once, the libraries to import into.
+    func appeared() {
+        watch()
+        if targets.isEmpty && targetsFailure == nil {
+            Task { await loadTargets() }
+        }
+    }
+
+    /// The page goes (closed, left, or covered by a page of a group): stop reading, keep what was changed.
+    func disappeared() {
+        stopWatching()
+        saveIfEdited()
+    }
+
+    /// Reads the review while MatPhoto works on it; never twice at the same time.
+    func watch() {
+        guard pollTask == nil else { return }
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                await self.refresh()
+                guard !Task.isCancelled, self.run?.isWorking == true else { break }
+                try? await Task.sleep(for: .seconds(2))
+            }
+
+            if !Task.isCancelled {
+                self?.pollTask = nil
+            }
+        }
+    }
+
+    func stopWatching() {
+        pollTask?.cancel()
+        pollTask = nil
+    }
+
+    func refresh() async {
+        do {
+            take(try await api.importRun(token))
+        } catch {
+            guard !Self.isCancellation(error) else { return }
+            if run == nil {
+                loadFailure = error.localizedDescription
+            } else {
+                failure = error.localizedDescription
+            }
+        }
+    }
+
+    private func loadTargets() async {
+        do {
+            targets = try await api.importSources().targets
+            if targetLibrary == nil || !targets.contains(where: { $0.id == targetLibrary }) {
+                targetLibrary = run?.target?.library ?? targets.first?.id
+            }
+        } catch {
+            guard !Self.isCancellation(error) else { return }
+            targetsFailure = error.localizedDescription
+        }
+    }
+
+    /// Saves what was changed (the review stays open), not waiting for it: the page may go meanwhile.
+    func saveIfEdited() {
+        guard edited, run?.state == "review" else { return }
+        Task { await flush() }
+    }
+
+    /// Sends what was changed and not sent yet (`decide`, start false) – after a save under way; false when MatPhoto refused it.
+    @discardableResult
+    func flush() async -> Bool {
+        let previous = lastSave
+        let save = Task { () -> Bool in
+            _ = await previous?.value
+            return await self.sendEdits()
+        }
+        lastSave = save
+        return await save.value
+    }
+
+    private func sendEdits() async -> Bool {
+        guard edited, run?.state == "review" else { return true }
+        let sent = revision
+        do {
+            let fresh = try await api.decide(token, decision(start: false))
+            if revision == sent {
+                accept(fresh)
+            } else {
+                run = fresh
+            }
+            return true
+        } catch {
+            report(error)
+            return false
+        }
+    }
+
+    /// "Import": the decision with `start` – MatPhoto imports, the page follows it.
+    func start() {
+        guard !busy else { return }
+        busy = true
+        failedGroup = nil
+        Task {
+            defer { busy = false }
+            _ = await lastSave?.value
+            do {
+                let fresh = try await api.decide(token, decision(start: true))
+                accept(fresh)
+                if fresh.isWorking {
+                    watch()
+                }
+            } catch {
+                report(error)
+            }
+        }
+    }
+
+    /// Files into another group, or into a new one (`group` nil; `name` nil: MatPhoto's suggestion).
+    @discardableResult
+    func move(_ ids: [String], to group: String?, name: String? = nil) async -> Bool {
+        let name = name.map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 }
+        return await change { [api, token] in try await api.moveImportItems(token, ImportMove(items: ids, group: group, name: name)) }
+    }
+
+    /// Every file of a group into another; the group is gone then.
+    @discardableResult
+    func merge(_ group: String, into: String) async -> Bool {
+        await change { [api, token] in try await api.mergeImportGroups(token, ImportMerge(group: group, into: into)) }
+    }
+
+    func cancelImport() {
+        Task {
+            do {
+                try await api.cancelImport(token)
+            } catch {
+                report(error)
+            }
+
+            edited = false
+            await refresh()
+        }
+    }
+
+    /// A move or a merge: the edits first, then the call, whose answer replaces the review; a refusal reads the review again.
+    private func change(_ call: @escaping () async throws -> ImportRun) async -> Bool {
+        guard !busy else { return false }
+        busy = true
+        failedGroup = nil
+        defer { busy = false }
+        guard await flush() else { return false }
+        do {
+            accept(try await call())
+            return true
+        } catch {
+            report(error)
+            await refresh()
+            return false
+        }
+    }
+
+    private func decision(start: Bool) -> ImportDecision {
+        ImportDecision.of(groups: groups, target: .init(library: targetLibrary, folder: AlbumPath.clean(targetFolder)), start: start)
+    }
+
+    /// What MatPhoto answered while reading: what the person changed and has not sent stays.
+    private func take(_ fresh: ImportRun) {
+        let entersReview = run?.state != "review" && fresh.state == "review"
+        if entersReview || !edited {
+            accept(fresh)
+        } else {
+            run = fresh
+        }
+    }
+
+    /// The answer of MatPhoto replaces the review.
+    private func accept(_ fresh: ImportRun) {
+        run = fresh
+        groups = fresh.groups
+        targetLibrary = fresh.target?.library ?? targetLibrary ?? targets.first?.id
+        targetFolder = fresh.target?.folder ?? ""
+        edited = false
+        loadFailure = nil
+        if fresh.state == "done" && !importedSent {
+            importedSent = true
+            onImported()
+        }
+    }
+
+    private func report(_ error: Error) {
+        guard !Self.isCancellation(error) else { return }
+        if let error = error as? MatAPIError {
+            failure = error.message
+            // "group:<id>": the group the refusal is about
+            if let field = error.field, field.hasPrefix("group:") {
+                failedGroup = String(field.dropFirst("group:".count))
+            }
+        } else {
+            failure = error.localizedDescription
+        }
+    }
+
+    /// A load cancelled because its page went away says nothing.
+    static func isCancellation(_ error: Error) -> Bool {
+        error is CancellationError || (error as? URLError)?.code == .cancelled
+    }
+}
+
+/// What becomes of a file of the review.
+enum ImportFileAction: String, Identifiable, CaseIterable {
+    case include, reject, discard, skip, asAlbum
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .include: String(localized: "Import")
+        case .reject: String(localized: "Reject")
+        case .discard: String(localized: "Discard")
+        case .skip: String(localized: "Skip")
+        case .asAlbum: String(localized: "As the album")
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .include: "checkmark.circle"
+        case .reject: "hand.thumbsdown"
+        case .discard: "trash"
+        case .skip: "forward.end"
+        case .asAlbum: "arrow.uturn.backward"
+        }
+    }
+
+    /// The fate a file shows when it has this action (`asAlbum` has none).
+    var fate: String? {
+        switch self {
+        case .include: "import"
+        case .reject: "reject"
+        case .discard: "discard"
+        case .skip: "skip"
+        case .asAlbum: nil
+        }
+    }
+}
+
+/// The pages of a review: a group with all its files, the files of one reason of "Clean up".
+enum ImportPage: Hashable {
+    case group(String)
+    case cleanup(String)
+}
+
+extension ImportGroup {
+    /// The name shown (a group without one: "Untitled").
+    var title: String {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? String(localized: "Untitled") : name
+    }
+
+    /// The days of its files, `1 Dec 2026 – 3 Dec 2026`.
+    var days: String? {
+        guard let start = startDate.flatMap(ImportGroup.day) else { return nil }
+        guard let end = endDate.flatMap(ImportGroup.day), end != start else { return start }
+        return "\(start) – \(end)"
+    }
+
+    /// Dates · place · number of files.
+    var details: String {
+        var parts: [String] = []
+        if let days {
+            parts.append(days)
+        }
+
+        if let place, !place.isEmpty {
+            parts.append(place)
+        }
+
+        parts.append(items.count == 1 ? String(localized: "1 file") : String(localized: "\(items.count) files"))
+        return parts.joined(separator: " · ")
+    }
+
+    static func day(_ text: String) -> String? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        guard let date = formatter.date(from: String(text.prefix(10))) else { return nil }
+        return date.formatted(date: .abbreviated, time: .omitted)
+    }
+}
+
+/// The words and the colour of an action of a group or a file.
+@MainActor
+enum ImportActionStyle {
+    /// `file`: the words of a single file ("Reject" instead of "Import and reject").
+    static func title(_ action: String, review: ImportReview, file: Bool = false) -> String {
+        switch action {
+        case "reject": file ? String(localized: "Reject") : String(localized: "Import and reject")
+        case "discard": String(localized: "Discard")
+        case "skip": review.skipTitle
+        default: String(localized: "Import")
+        }
+    }
+
+    static func color(_ action: String) -> Color {
+        switch action {
+        case "reject": .orange
+        case "discard": .red
+        case "skip": .secondary
+        default: MatTheme.orchidText
+        }
+    }
+}
+
+/// The action of a group as a small capsule.
+struct ImportActionChip: View {
+    let action: String
+    let review: ImportReview
+    var file = false
+
+    var body: some View {
+        Text(ImportActionStyle.title(action, review: review, file: file))
+            .font(.caption.weight(.medium))
+            .lineLimit(1)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .foregroundStyle(ImportActionStyle.color(action))
+            .background(ImportActionStyle.color(action).opacity(0.14), in: Capsule())
+    }
+}
+
+/// The thumbnail of a file of the review with what becomes of it: rejected dimmed with an X, discarded red with a bin, skipped dimmed.
+struct ImportThumbnail: View {
+    let review: ImportReview
+    let item: ImportItem
+    let fate: String
+
+    var body: some View {
+        Color.clear
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                if item.hasThumb == false {
+                    Rectangle()
+                        .fill(Color(.secondarySystemFill))
+                        .overlay {
+                            Image(systemName: item.kind == "video" ? "video" : "photo")
+                                .foregroundStyle(.secondary)
+                        }
+                } else {
+                    AuthImage(request: review.api.importThumb(review.token, item.id), key: "import/\(review.token)/\(item.id)", maxPixel: 240)
+                }
+            }
+            .clipped()
+            .overlay {
+                switch fate {
+                case "reject":
+                    Color.black.opacity(0.45)
+                    Image(systemName: "xmark").font(.title3.bold()).foregroundStyle(.white)
+                case "discard":
+                    Color.red.opacity(0.5)
+                    Image(systemName: "trash").font(.title3.bold()).foregroundStyle(.white)
+                case "skip":
+                    Color(.systemBackground).opacity(0.55)
+                    Image(systemName: "forward.end").font(.title3.bold()).foregroundStyle(.secondary)
+                default:
+                    EmptyView()
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if item.kind == "video" {
+                    Image(systemName: "play.fill").font(.caption2).foregroundStyle(.white).padding(4).shadow(radius: 1)
+                }
+            }
+            .accessibilityElement()
+            .accessibilityLabel(item.fileName)
+            .accessibilityValue(ImportThumbnail.fateText(fate))
+    }
+
+    static func fateText(_ fate: String) -> String {
+        switch fate {
+        case "reject": String(localized: "will be rejected")
+        case "discard": String(localized: "will be discarded")
+        case "skip": String(localized: "will be skipped")
+        default: ""
+        }
+    }
+}
+
+/// "Move to …": the other groups by name (their days below), and a new album of the files.
+struct ImportMoveMenu: View {
+    let review: ImportReview
+    let ids: [String]
+    /// The group the files are in (left out of the list), nil when they come from several.
+    let from: String?
+    let newAlbum: () -> Void
+
+    var body: some View {
+        Menu {
+            ForEach(review.groups.filter { $0.id != from }) { group in
+                Button {
+                    Task { await review.move(ids, to: group.id) }
+                } label: {
+                    Text(group.title)
+                    if let days = group.days {
+                        Text(days)
+                    }
+                }
+            }
+
+            Divider()
+
+            Button(ids.count > 1 ? String(localized: "New album from selection …") : String(localized: "New album …"), systemImage: "plus") {
+                newAlbum()
+            }
+        } label: {
+            Label("Move to …", systemImage: "folder")
+        }
+        .disabled(ids.isEmpty || review.busy)
+        .accessibilityIdentifier("importMove")
+    }
+}
+
+/// The menu of one file (a long press on its tile): its name, the reason of its rule, what may become of it, "Move to …".
+struct ImportFileMenu: View {
+    let review: ImportReview
+    let item: ImportItem
+    let group: ImportGroup
+    let newAlbum: () -> Void
+
+    var body: some View {
+        Text(item.fileName)
+        if let rule = item.rule, !rule.dismissed {
+            Text(rule.reason)
+        }
+
+        ForEach(review.actions(for: item, in: group)) { action in
+            Button(role: action == .discard ? .destructive : nil) {
+                review.apply(action, to: [item.id])
+            } label: {
+                Label(action.title, systemImage: action.icon)
+            }
+            .accessibilityIdentifier("importFile.\(action.rawValue)")
+        }
+
+        if review.canSort {
+            ImportMoveMenu(review: review, ids: [item.id], from: group.id, newAlbum: newAlbum)
+        }
+    }
+}
+
+/// "That did not work" of the review, on the page on top only (`ImportReview.pages`).
+struct ImportFailureAlert: ViewModifier {
+    let review: ImportReview
+    let page: String
+
+    func body(content: Content) -> some View {
+        content
+            .alert("That did not work", isPresented: Binding(get: { review.failure != nil && review.run != nil && review.pages.last == page },
+                                                             set: { if !$0 { review.failure = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(review.failure ?? "")
+            }
+            .onAppear { review.pageShown(page) }
+            .onDisappear { review.pageGone(page) }
+    }
+}
+
+/// The name of a new album of chosen files (empty: MatPhoto's suggestion).
+struct ImportNewAlbumAlert: ViewModifier {
+    @Binding var files: [String]?
+    let review: ImportReview
+    var done: () -> Void = {}
+
+    @State private var name = ""
+
+    func body(content: Content) -> some View {
+        content
+            .alert("New album", isPresented: Binding(get: { files != nil }, set: { if !$0 { files = nil } })) {
+                TextField("Album name", text: $name)
+                Button("Create") {
+                    let ids = files ?? []
+                    let chosen = name
+                    files = nil
+                    Task {
+                        if await review.move(ids, to: nil, name: chosen) {
+                            done()
+                        }
+                    }
+                }
+                Button("Cancel", role: .cancel) { files = nil }
+            }
+            .onChange(of: files == nil) { _, closed in
+                if !closed { name = "" }
+            }
+    }
+}

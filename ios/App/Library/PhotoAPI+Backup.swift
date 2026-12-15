@@ -147,17 +147,29 @@ struct BackupFileAnswer: Decodable, Sendable {
 }
 
 /// What waits in an import folder of the person (`GET import/waiting`): the backup of a device (`device`), the uploads of a day in the web (`web`), or –
-/// for an administrator – a folder nobody owns (`other`). Its import is `POST import { storage: library, path }`.
+/// for an administrator – a folder nobody owns (`other`). Its import is `POST import { storage: library, path, move: true }` (this device's own
+/// folder: `POST backup/sort`); `review` is the token of an open review holding files of it (a folder whose files are all held comes with `count` 0).
 struct ImportWaiting: Decodable, Identifiable, Hashable, Sendable {
     let library: String
     let libraryName: String?
     let folder: String
     let name: String
     let kind: String
+    /// MatPhoto's id of the device of a backup folder (`BackupDevice.id`).
     let device: String?
+    let deviceName: String?
     let count: Int
+    let bytes: Int64?
+    let owned: Bool?
+    /// The token of an open review of the person that holds files of this folder (nil: none, or an older MatPhoto).
+    let review: String?
+    /// The files held by that review.
+    let held: Int
 
     var id: String { "\(library)|\(folder)" }
+
+    /// Shown under "Waiting for you": files waiting, or a review left open (an older MatPhoto lists only folders with files).
+    var isShown: Bool { count > 0 || review != nil }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -167,10 +179,34 @@ struct ImportWaiting: Decodable, Identifiable, Hashable, Sendable {
         name = try container.decodeIfPresent(String.self, forKey: .name) ?? folder
         kind = try container.decodeIfPresent(String.self, forKey: .kind) ?? "web"
         device = try container.decodeLoose(.device)
+        deviceName = try container.decodeIfPresent(String.self, forKey: .deviceName)
         count = try container.decodeIfPresent(Int.self, forKey: .count) ?? 0
+        bytes = try container.decodeIfPresent(Int64.self, forKey: .bytes)
+        owned = try container.decodeIfPresent(Bool.self, forKey: .owned)
+        review = try container.decodeIfPresent(String.self, forKey: .review)
+        held = try container.decodeIfPresent(Int.self, forKey: .held) ?? 0
     }
 
-    private enum CodingKeys: String, CodingKey { case library, libraryName, path, name, kind, device, count }
+    private enum CodingKeys: String, CodingKey { case library, libraryName, path, name, kind, device, deviceName, count, bytes, owned, review, held }
+}
+
+/// The answer of `POST backup/sort`: the import started – or, `reopened`, the review of this device left open.
+struct BackupSort: Decodable, Equatable, Sendable {
+    let token: String
+    let reopened: Bool
+
+    init(token: String, reopened: Bool = false) {
+        self.token = token
+        self.reopened = reopened
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        token = try container.decode(String.self, forKey: .token)
+        reopened = try container.decodeIfPresent(Bool.self, forKey: .reopened) ?? false
+    }
+
+    private enum CodingKeys: String, CodingKey { case token, reopened }
 }
 
 extension KeyedDecodingContainer {
@@ -224,12 +260,10 @@ extension PhotoAPI {
         return request
     }
 
-    /// Starts the import of what waits in the folder of this device; the answer is the token of the import (`import/{token}`).
-    func sortBackup() async throws -> String {
+    /// Starts the import of what waits in the folder of this device (`import/{token}`); a review of this device left open is reopened instead.
+    func sortBackup() async throws -> BackupSort {
         struct Body: Encodable {}
-        struct Answer: Decodable { let token: String }
-        let answer: Answer = try await backupSend("backup/sort", method: "POST", body: MatClient.encoder.encode(Body()))
-        return answer.token
+        return try await backupSend("backup/sort", method: "POST", body: MatClient.encoder.encode(Body()))
     }
 
     /// The import folders of the person with the files waiting in them.

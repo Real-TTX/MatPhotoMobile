@@ -15,6 +15,9 @@ struct BackupView: View {
     @State private var turbo = BackupTargets.turbo
     @State private var liveActivity = BackupTargets.liveActivity
     @State private var schedule = BackupSchedule.current
+    /// "Waiting for you" of every MatPhoto connected, and the review a row opened.
+    @State private var waiting = WaitingList()
+    @State private var openedRow: WaitingList.Row?
     private var status: BackupStatus { BackupStatus.shared }
 
     var body: some View {
@@ -27,17 +30,19 @@ struct BackupView: View {
                         progressSection
                         nowSection
                     }
+                    waitingSection
                     targetsSection
                     NotBackedUpSection()
-                    waitingSection
                     if targets.contains(where: \.enabled) {
                         backgroundSection
                     }
-                    DeviceNameSection()
+                    DeviceNameSection(folder: targets.lazy.compactMap { status.status($0.id).device?.folder }.first)
                 case .notDetermined:
                     accessSection
+                    waitingSection
                 default:
                     deniedSection
+                    waitingSection
                 }
             }
             .matReadableWidth()
@@ -49,6 +54,13 @@ struct BackupView: View {
             .sheet(isPresented: $adding, onDismiss: refresh) {
                 AddTargetView { adding = false }
             }
+            .navigationDestination(item: $openedRow) { row in
+                ImportOpenView(row: row)
+            }
+            .onChange(of: openedRow == nil) { _, back in
+                // back from a review: what waits again
+                if back { Task { await waiting.load(model.matphotos) } }
+            }
         }
     }
 
@@ -57,6 +69,7 @@ struct BackupView: View {
         targets = BackupTargets.all()
         schedule = BackupSchedule.current
         BackupService.shared.refreshDevices()
+        Task { await waiting.load(model.matphotos) }
     }
 
     // MARK: - access
@@ -128,33 +141,16 @@ struct BackupView: View {
             Text("Targets")
         } footer: {
             if targets.isEmpty {
-                Text("A target is a library of a MatPhoto or a folder on your NAS. Several targets are backed up side by side.")
+                Text("A library in MatPhoto or a folder on a NAS.")
             }
         }
     }
 
-    // MARK: - waiting in MatPhoto
+    // MARK: - waiting for you
 
-    /// What waits in the import folder of this device in each MatPhoto, with "Sort into albums".
-    @ViewBuilder
+    /// What waits to be sorted in every MatPhoto connected (not only the backup of this iPhone), and the reviews left open.
     private var waitingSection: some View {
-        let rows = targets.compactMap { target -> (BackupTarget, Connection, BackupDevice)? in
-            guard target.enabled, let connection = model.connections.first(where: { $0.id == target.connectionID }), connection.kind == .matphoto,
-                  let device = status.status(target.id).device else { return nil }
-            return (target, connection, device)
-        }
-
-        if !rows.isEmpty {
-            Section {
-                ForEach(rows, id: \.0.id) { target, connection, device in
-                    WaitingRow(target: target, connection: connection, device: device)
-                }
-            } header: {
-                Text("Waiting in MatPhoto")
-            } footer: {
-                Text("The photos wait in the import folder of the library until you sort them into albums – here or on the page Import of MatPhoto. MatPhoto suggests albums by time and place, which you check first.")
-            }
-        }
+        WaitingSection(list: waiting) { openedRow = $0 }
     }
 
     // MARK: - now
@@ -298,14 +294,8 @@ struct BackupView: View {
             }
             .accessibilityIdentifier("turbo")
             if turbo {
-                Text("While the app is open, MatPhoto prepares up to \(BackupService.turboFiles) photos instead of \(BackupService.aheadFiles) (at most \(ByteCountFormatter.string(fromByteCount: BackupService.turboBytes, countStyle: .file)), always leaving \(ByteCountFormatter.string(fromByteCount: BackupService.keepFree, countStyle: .file)) free) for the upload of iOS, which sends \(BackupService.uploadsPerServer) at a time – also after you leave the app. Uses more space for a while; for a NAS nothing changes.")
+                Text("Prepares up to \(BackupService.turboFiles) photos (at most \(ByteCountFormatter.string(fromByteCount: BackupService.turboBytes, countStyle: .file))) for upload while the app is open. Uses more storage for a while.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            DisclosureGroup("How the backup runs in the background") {
-                Text("MatPhoto: while the app is open it hands many photos to the upload of iOS, which sends them at once and goes on after you leave the app. When iOS gives MatPhoto time in the background – Back up in the background, a background task, the night at the charger – the app sends the photos itself; what is not finished then goes to iOS. What the app hands over in the background iOS often sends only at the charger and in Wi-Fi, and it wakes the app less often the more often it woke it – until you open it. A NAS is written while the app is open and in the time iOS gives it.")
-                    .font(.callout)
                     .foregroundStyle(.secondary)
             }
         } header: {
@@ -401,6 +391,7 @@ struct BackupTargetView: View {
     @State private var libraries: [Library] = []
     @State private var askScope = false
     @State private var confirmRemove = false
+    @State private var failure: String?
     private var status: BackupStatus { BackupStatus.shared }
 
     private var connection: Connection? {
@@ -461,7 +452,7 @@ struct BackupTargetView: View {
                         }
                         LabeledContent("Folder", value: shown.device?.folder ?? "Imports")
                         if let device = shown.device {
-                            Toggle("Sort into albums by itself", isOn: Binding(get: { device.autoSort }, set: { on in setAutoSort(on, connection) }))
+                            Toggle("Auto-sort", isOn: Binding(get: { device.autoSort }, set: { on in setAutoSort(on, connection) }))
                                 .accessibilityIdentifier("autoSort")
                         }
                     } else {
@@ -472,8 +463,8 @@ struct BackupTargetView: View {
                     Text("Where")
                 } footer: {
                     Text(connection.kind == .matphoto
-                         ? String(localized: "The photos wait in the import folder of the library until they are sorted into albums: by you with the review of the import, or by MatPhoto itself with its suggestions once the iPhone has not backed up for half an hour.")
-                         : String(localized: "One folder per month, with the names the camera gave them. MatPhoto or ThixPhoto can open the folder as a library later and sort it with its import."))
+                         ? String(localized: "Photos wait in the import folder until you sort them. Auto-sort: 30 minutes after the last backup.")
+                         : String(localized: "One folder per month. MatPhoto Desktop sorts the folder into albums."))
                 }
 
                 Section("What") {
@@ -510,7 +501,7 @@ struct BackupTargetView: View {
             Button("Only new photos from now on") { enable(since: Date()) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("What is there already is left out, whichever you choose.")
+            Text("What is there already is not backed up again.")
         }
         .confirmationDialog("Remove this target?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove target", role: .destructive) {
@@ -519,6 +510,11 @@ struct BackupTargetView: View {
                 changed()
                 dismiss()
             }
+        }
+        .alert("That did not work", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(failure ?? "")
         }
     }
 
@@ -555,7 +551,11 @@ struct BackupTargetView: View {
     private func setAutoSort(_ on: Bool, _ connection: Connection) {
         guard let account = Connections.account(connection) else { return }
         Task {
-            _ = try? await account.api.setAutoSort(on)
+            do {
+                _ = try await account.api.setAutoSort(on)
+            } catch {
+                failure = error.localizedDescription
+            }
             BackupService.shared.refreshDevices()
         }
     }
@@ -577,7 +577,7 @@ struct SkippedSection: View {
                     BackupService.shared.retrySkipped(target)
                 }
             } header: {
-                Text("Left out (\(skipped.count))")
+                Text("Not backed up (\(skipped.count))")
             }
         }
     }
@@ -627,7 +627,7 @@ struct AddTargetView: View {
                         Text(connection.name)
                     } footer: {
                         if hasTarget {
-                            Text("This iPhone backs up into one library of a MatPhoto; another one is chosen in its target.")
+                            Text("One library per MatPhoto. Change it in the existing target.")
                         }
                     }
                 }
@@ -676,7 +676,7 @@ struct AddTargetView: View {
                 Button("Only new photos from now on") { add(since: Date()) }
                 Button("Cancel", role: .cancel) { chosen = nil }
             } message: {
-                Text("What is there already is left out, whichever you choose.")
+                Text("What is there already is not backed up again.")
             }
             .sheet(isPresented: $addingMatPhoto) {
                 SignInView(server: nil) { addingMatPhoto = false }

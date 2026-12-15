@@ -1,7 +1,7 @@
 import MatKit
 import SwiftUI
 
-/// Setting up a NAS ("MatPhoto Light"): its address and account, the share and the folder the photos go to. Saving checks that the app may write there;
+/// Setting up a NAS (a backup target without a server): its address and account, the share and the folder the photos go to. Saving checks that the app may write there;
 /// a new NAS becomes a target of the backup at once (switched off with the toggle).
 struct NASSetupView: View {
     let connection: Connection?
@@ -101,7 +101,7 @@ struct NASSetupView: View {
                 } header: {
                     Text("Where the photos go")
                 } footer: {
-                    Text("The photos go to \(example), one folder per month. MatPhoto or ThixPhoto can open the folder as a library later.")
+                    Text("The photos go to \(example), one folder per month. MatPhoto Desktop sorts the folder into albums.")
                 }
 
                 if isNew {

@@ -340,7 +340,7 @@ struct WelcomeView: View {
                 }
                 .accessibilityIdentifier("setUpNAS")
             } footer: {
-                Text("MatPhoto Light: the photos of this iPhone go into a folder of your NAS over SMB, sorted by month. MatPhoto or ThixPhoto can open the folder as a library later.")
+                Text("The photos of this iPhone go into a folder on your NAS over SMB, one folder per month.")
             }
         }
         .sheet(isPresented: $addingNAS) {

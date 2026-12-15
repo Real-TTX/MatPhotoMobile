@@ -140,9 +140,9 @@ struct InboxRule: Codable, Identifiable, Hashable, Sendable {
 
     static func actionName(_ action: String) -> String {
         switch action {
-        case "reject": String(localized: "Reject (imported, not in the memories)")
-        case "discard": String(localized: "Discard (into the trash, never again)")
-        default: String(localized: "Suggest (into “Tidy up?”)")
+        case "reject": String(localized: "Import and reject")
+        case "discard": String(localized: "Discard (trash)")
+        default: String(localized: "Suggest for clean-up")
         }
     }
 

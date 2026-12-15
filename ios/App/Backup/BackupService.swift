@@ -930,7 +930,7 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         case 403:
             state.blocked = String(localized: "Your account may not add photos to this library.")
         case 404:
-            state.blocked = String(localized: "This MatPhoto cannot take the backup of devices yet. Update it.")
+            state.blocked = String(localized: "Device backup needs a newer MatPhoto.")
         case 400, 409, 422:
             // the library has no import folder, or it is gone (MatPhoto says which)
             state.blocked = error.message

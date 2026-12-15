@@ -1,7 +1,7 @@
 import MatKit
 import SwiftUI
 
-/// The rules of the inbox of a library (MatPhoto `docs/INBOX-RULES.md`, step 3): read from MatPhoto, edited here, saved with "Save" (an Editor of the library).
+/// The import rules of a library (MatPhoto `docs/INBOX-RULES.md`, step 3): read from MatPhoto, edited here, saved with "Save" (an Editor of the library).
 /// MatPhoto's order: the first rule that fits wins – reordered by dragging, removed by swiping.
 struct InboxRulesView: View {
     let api: PhotoAPI
@@ -22,25 +22,25 @@ struct InboxRulesView: View {
     var body: some View {
         Form {
             if outdated {
-                Label("This MatPhoto has no rules of the inbox yet. Update MatPhoto.", systemImage: "exclamationmark.triangle")
+                Label("Import rules need a newer MatPhoto.", systemImage: "exclamationmark.triangle")
             } else if !loaded {
                 ProgressView()
             } else {
                 if let model {
                     Section {
                         if model.available {
-                            Toggle("Understand the pictures (image model)", isOn: Binding(get: { model.enabled }, set: { on in switchModel(on) }))
+                            Toggle("Use the image model", isOn: Binding(get: { model.enabled }, set: { on in switchModel(on) }))
                                 .disabled(!canChange)
                                 .accessibilityIdentifier("imageModel")
                             if model.enabled && model.total > 0 {
-                                LabeledContent("Looked at", value: "\(model.done) / \(model.total)")
+                                LabeledContent("Analysed", value: "\(model.done) / \(model.total)")
                             }
                         } else {
                             Text("The image model is not installed on this MatPhoto.")
                                 .foregroundStyle(.secondary)
                         }
                     } footer: {
-                        Text("A small model on the server looks at every photo of this library once. Only with it do “Like photos you rejected” and “Content” work.")
+                        Text("Required for “Like photos you rejected” and “Content”. Runs on the server.")
                     }
                 }
 
@@ -69,8 +69,8 @@ struct InboxRulesView: View {
                 } header: {
                     Text(libraryName)
                 } footer: {
-                    Text(custom ? String(localized: "Each rule says when and then; the first that fits a file wins. Suggested files wait in “Tidy up?” of the review; a rule that rejects or discards acts by itself – also in the automatic sorting of this iPhone's backup.")
-                         : String(localized: "This library has no rules of its own yet: screenshots are suggested."))
+                    Text(custom ? String(localized: "The first matching rule applies. Suggestions appear under “Clean up”; Reject and Discard apply at once, also when sorting automatically.")
+                         : String(localized: "Default: screenshots are suggested."))
                 }
 
                 if canChange {
@@ -100,7 +100,7 @@ struct InboxRulesView: View {
             }
         }
         .matReadableWidth()
-        .navigationTitle("Rules of the inbox")
+        .navigationTitle("Import rules")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if canChange {
@@ -184,7 +184,7 @@ struct InboxRuleEditor: View {
     var body: some View {
         Form {
             Section {
-                TextField("Name (the reason the review shows)", text: $rule.name)
+                TextField("Name (e.g. Receipts)", text: $rule.name)
                 Toggle("Rule on", isOn: $rule.enabled)
             }
 
@@ -204,7 +204,7 @@ struct InboxRuleEditor: View {
             } header: {
                 Text("When: source and camera")
             } footer: {
-                Text("Separated by commas: “WhatsApp, Download”, the folder of a phone's backup (“iPhone”).")
+                Text("Comma-separated, e.g. “WhatsApp, Download”.")
             }
 
             Section("When: aspect ratio") {
@@ -230,7 +230,7 @@ struct InboxRuleEditor: View {
             } header: {
                 Text("When: the image model")
             } footer: {
-                Text("Like the photos rejected or discarded in this library; content in words separated by commas: “Zähler, Heizung, Kassenzettel”. Only where the image model of the library is on.")
+                Text("Content comma-separated, e.g. “meter, receipt”. Only with the image model on.")
             }
 
             Section("Then") {

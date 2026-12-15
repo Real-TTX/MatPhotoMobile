@@ -143,7 +143,7 @@ struct BackupStatsSections: View {
         } header: {
             Text("Per day")
         } footer: {
-            Text("The strong colour: uploaded while MatPhoto was not open – by the upload of iOS, at night or after Back up now. Tap a bar for its day.")
+            Text("Strong colour: uploaded in the background.")
         }
 
         Section {

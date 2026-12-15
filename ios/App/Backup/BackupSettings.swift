@@ -27,7 +27,7 @@ struct BackupTarget: Codable, Identifiable, Hashable, Sendable {
     }
 
     /// The folder of a photo taken at `date` below the folder of a NAS: `Imports/Backup iPhone/2026/2026.12` – the layout of MatPhoto's import folders, so
-    /// the folder of the NAS can become a library of MatPhoto (or ThixPhoto) whose import sorts it.
+    /// the folder of the NAS is sorted into albums by MatPhoto Desktop.
     func nasPath(for date: Date?, device: String = DeviceIdentity.name, calendar: Calendar = .current) -> String {
         let root = "Imports/" + DeviceIdentity.folderName("Backup \(device)")
         guard let date else {

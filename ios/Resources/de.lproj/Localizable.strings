@@ -56,7 +56,6 @@
 "Which photos?" = "Welche Fotos?";
 "All photos of this iPhone" = "Alle Fotos dieses iPhones";
 "Only new photos from now on" = "Nur neue Fotos ab jetzt";
-"MatPhoto leaves out what it has already, whichever you choose." = "Was MatPhoto schon hat, lässt es aus – egal, was du wählst.";
 "MatPhoto backs up the photos and videos of this iPhone into your library – originals, Live Photos with their video." = "MatPhoto sichert die Fotos und Videos dieses iPhones in deine Bibliothek – Originale, Live Photos mit ihrem Video.";
 "Allow access to photos" = "Zugriff auf Fotos erlauben";
 "MatPhoto may not read your photos. Allow it in the Settings of the iPhone." = "MatPhoto darf deine Fotos nicht lesen. Erlaube es in den Einstellungen des iPhones.";
@@ -67,8 +66,6 @@
 "Where" = "Wohin";
 "Library" = "Bibliothek";
 "Camera roll" = "Kamerarolle";
-"A folder per month" = "Ein Ordner pro Monat";
-"New photos go to %@. Sort them into albums later with the import of MatPhoto." = "Neue Fotos landen in %@. In Alben sortierst du sie später mit dem Import von MatPhoto.";
 "What" = "Was";
 "Videos too" = "Auch Videos";
 "Only over Wi-Fi" = "Nur über WLAN";
@@ -81,7 +78,7 @@
 "Back up now" = "Jetzt sichern";
 "Status" = "Stand";
 "Try them again" = "Erneut versuchen";
-"Left out (%lld)" = "Ausgelassen (%lld)";
+"Not backed up (%lld)" = "Nicht gesichert (%lld)";
 "A photo without a file" = "Ein Foto ohne Datei";
 "MatPhoto no longer accepts this device. Please connect it again." = "MatPhoto nimmt dieses Gerät nicht mehr an. Bitte verbinde es neu.";
 "Your account may not add photos to this library." = "Dein Konto darf in diese Bibliothek keine Fotos hinzufügen.";
@@ -201,7 +198,6 @@
 "Connections" = "Verbindungen";
 "Connect a MatPhoto" = "MatPhoto verbinden";
 "Set up a NAS" = "NAS einrichten";
-"A MatPhoto shows its photos here and is a target of the backup; a NAS is a target of the backup without a server." = "Ein MatPhoto zeigt hier seine Fotos und ist ein Ziel der Sicherung; eine NAS ist ein Ziel der Sicherung ohne Server.";
 "Shown" = "Angezeigt";
 "Show its photos" = "Seine Fotos zeigen";
 "Server" = "Server";
@@ -221,9 +217,8 @@
 "MatPhoto" = "MatPhoto";
 "Save" = "Speichern";
 
-/* NAS (MatPhoto Light) */
+/* NAS */
 "Back up onto a NAS (without MatPhoto)" = "Auf eine NAS sichern (ohne MatPhoto)";
-"MatPhoto Light: the photos of this iPhone go into a folder of your NAS over SMB, sorted by month. MatPhoto or ThixPhoto can open the folder as a library later." = "MatPhoto Light: Die Fotos dieses iPhones kommen per SMB in einen Ordner deiner NAS, nach Monaten sortiert. MatPhoto oder ThixPhoto können den Ordner später als Bibliothek öffnen.";
 "NAS" = "NAS";
 "nas.local or 192.168.1.5" = "nas.local oder 192.168.1.5";
 "Its name or address in your network; another port after a colon (nas.local:4450)." = "Ihr Name oder ihre Adresse in deinem Netz; ein anderer Port nach einem Doppelpunkt (nas.local:4450).";
@@ -234,7 +229,6 @@
 "Load the shares of the NAS" = "Freigaben der NAS laden";
 "Choose a folder …" = "Ordner wählen …";
 "Where the photos go" = "Wohin die Fotos kommen";
-"The photos go to %@, one folder per month. MatPhoto or ThixPhoto can open the folder as a library later." = "Die Fotos kommen nach %@, ein Ordner pro Monat. MatPhoto oder ThixPhoto können den Ordner später als Bibliothek öffnen.";
 "Back up this iPhone onto it" = "Dieses iPhone darauf sichern";
 "Save anyway" = "Trotzdem speichern";
 "The top of the share" = "Oberste Ebene der Freigabe";
@@ -253,7 +247,6 @@
 /* Sicherung: Ziele */
 "Targets" = "Ziele";
 "Add a target" = "Ziel hinzufügen";
-"A target is a library of a MatPhoto or a folder on your NAS. Several targets are backed up side by side." = "Ein Ziel ist eine Bibliothek eines MatPhoto oder ein Ordner auf deiner NAS. Mehrere Ziele werden nebeneinander gesichert.";
 "MatPhoto backs up the photos and videos of this iPhone into your MatPhoto or onto your NAS – originals, Live Photos with their video." = "MatPhoto sichert die Fotos und Videos dieses iPhones in dein MatPhoto oder auf deine NAS – Originale, Live Photos mit ihrem Video.";
 "Off" = "Aus";
 "Everything is backed up · %@" = "Alles ist gesichert · %@";
@@ -268,10 +261,10 @@
 "Remove target" = "Ziel entfernen";
 "Remove this target?" = "Dieses Ziel entfernen?";
 "The photos backed up stay where they are." = "Die gesicherten Fotos bleiben, wo sie sind.";
-"What is there already is left out, whichever you choose." = "Was schon da ist, wird ausgelassen – egal, was du wählst.";
+"What is there already is not backed up again." = "Was schon da ist, wird nicht noch einmal gesichert.";
 "No library you may add photos to." = "Keine Bibliothek, in die du Fotos hinzufügen darfst.";
 "Is a target" = "Ist ein Ziel";
-"Sort into albums" = "In Alben einsortieren";
+"Sort into albums" = "Einsortieren";
 "The backup puts the photos into one folder per month. The import of MatPhoto suggests albums by time and place, which you check before it sorts." = "Die Sicherung legt die Fotos in einen Ordner pro Monat. Der Import von MatPhoto schlägt Alben nach Zeit und Ort vor, die du prüfst, bevor er einsortiert.";
 "It goes on after you leave the app; iOS shows how far it is." = "Sie läuft weiter, wenn du die App verlässt; iOS zeigt, wie weit sie ist.";
 
@@ -283,7 +276,6 @@
 "iOS has not woken MatPhoto for a backup yet. It decides when – mostly when the iPhone is charging and in Wi-Fi." = "iOS hat MatPhoto noch nicht für eine Sicherung geweckt. Es entscheidet selbst, wann – meist, wenn das iPhone lädt und im WLAN ist.";
 "History" = "Verlauf";
 "Notify after a backup in the background" = "Nach einer Sicherung im Hintergrund benachrichtigen";
-"How the backup runs in the background" = "So läuft die Sicherung im Hintergrund";
 "iOS ended the time it gave the backup." = "iOS hat die Zeit beendet, die es der Sicherung gab.";
 "Backing up photos" = "Fotos werden gesichert";
 "MatPhoto keeps going in the background." = "MatPhoto macht im Hintergrund weiter.";
@@ -307,7 +299,6 @@
 "%lld failed" = "%lld fehlgeschlagen";
 "Show" = "Zeigen";
 "All runs" = "Alle Läufe";
-"A run in the background is kept even when there was nothing to do: it shows that iOS woke MatPhoto. Older runs are deleted by themselves; the numbers per day stay." = "Ein Lauf im Hintergrund wird auch festgehalten, wenn nichts zu tun war: Er zeigt, dass iOS MatPhoto geweckt hat. Ältere Läufe werden von selbst gelöscht; die Zahlen pro Tag bleiben.";
 "Keep runs for" = "Läufe aufbewahren";
 "No run in the background yet." = "Noch kein Lauf im Hintergrund.";
 "No runs yet." = "Noch keine Läufe.";
@@ -347,45 +338,25 @@
 /* Alben und Listen */
 
 /* Import */
-"Import" = "Import";
+"Import" = "Importieren";
 "Storage" = "Speicher";
-"Inbox" = "Eingang";
 "From where" = "Woher";
-"Move the files (not copy)" = "Dateien verschieben (nicht kopieren)";
-"MatPhoto reads every file, recognises what the library has already and suggests albums by time and place. You check them before anything is imported." = "MatPhoto liest jede Datei, erkennt, was die Bibliothek schon hat, und schlägt Alben nach Zeit und Ort vor. Du prüfst sie, bevor etwas importiert wird.";
 "Analyse" = "Analysieren";
 "Recent imports" = "Zuletzt importiert";
 "The import needs a newer MatPhoto." = "Der Import braucht ein neueres MatPhoto.";
-"%lld imported · %lld left out · %lld failed" = "%lld importiert · %lld ausgelassen · %lld fehlgeschlagen";
 "The top of the storage" = "Oberste Ebene des Speichers";
-"MatPhoto reads the files …" = "MatPhoto liest die Dateien …";
-"MatPhoto imports …" = "MatPhoto importiert …";
-"You may leave this page: MatPhoto goes on, and the import waits under Recent imports." = "Du kannst diese Seite verlassen: MatPhoto macht weiter, und der Import wartet unter „Zuletzt importiert“.";
-"Into the library" = "In die Bibliothek";
 "New albums in" = "Neue Alben in";
 "Top of the library" = "Oberste Ebene";
-"%lld files in %lld suggested albums. Change the names, switch off what should not go, or put a group into an album there is already." = "%lld Dateien in %lld vorgeschlagenen Alben. Ändere die Namen, schalte aus, was nicht hinein soll, oder lege eine Gruppe in ein vorhandenes Album.";
-"Name of the album" = "Name des Albums";
-"Into" = "Wohin";
-"A new album" = "Ein neues Album";
 "%lld files" = "%lld Dateien";
-"%lld are in the library already" = "%lld sind schon in der Bibliothek";
-"They are not imported again." = "Sie werden nicht noch einmal importiert.";
-"%lld could not be read" = "%lld ließen sich nicht lesen";
-"Save for later" = "Für später speichern";
 "Cancel import" = "Import abbrechen";
 "Cancel this import?" = "Diesen Import abbrechen?";
 "Nothing has been imported yet; the files stay where they are." = "Noch ist nichts importiert; die Dateien bleiben, wo sie sind.";
 "Imported" = "Importiert";
 "Cancelled" = "Abgebrochen";
 "The import failed" = "Der Import ist fehlgeschlagen";
-"Left out" = "Ausgelassen";
 "Failed" = "Fehlgeschlagen";
-"Reading" = "Wird gelesen";
-"To check" = "Zu prüfen";
 "Importing" = "Wird importiert";
 
-"Import this album" = "Dieses Album importieren";
 "Start import" = "Importieren";
 "1 file" = "1 Datei";
 
@@ -393,25 +364,14 @@
 "Language" = "Sprache";
 "MatPhoto speaks German and English (for every other language of the iPhone). Change it in the settings of iOS." = "MatPhoto spricht Deutsch und Englisch (für jede andere Sprache des iPhones). Ändern kannst du sie in den Einstellungen von iOS.";
 
-"This MatPhoto cannot take the backup of devices yet. Update it." = "Dieses MatPhoto kann die Sicherung von Geräten noch nicht annehmen. Aktualisiere es.";
-"Waiting in MatPhoto" = "Wartet in MatPhoto";
-"The photos wait in the import folder of the library until you sort them into albums – here or on the page Import of MatPhoto. MatPhoto suggests albums by time and place, which you check first." = "Die Fotos warten im Import-Ordner der Bibliothek, bis du sie in Alben einsortierst – hier oder auf der Seite Import von MatPhoto. MatPhoto schlägt Alben nach Zeit und Ort vor, die du vorher prüfst.";
-"Sort into albums by itself" = "Automatisch einsortieren";
-"The photos wait in the import folder of the library until they are sorted into albums: by you with the review of the import, or by MatPhoto itself with its suggestions once the iPhone has not backed up for half an hour." = "Die Fotos warten im Import-Ordner der Bibliothek, bis sie in Alben einsortiert werden: von dir mit der Prüfung des Imports oder von MatPhoto selbst mit seinen Vorschlägen, sobald das iPhone eine halbe Stunde nichts mehr gesichert hat.";
-"One folder per month, with the names the camera gave them. MatPhoto or ThixPhoto can open the folder as a library later and sort it with its import." = "Ein Ordner pro Monat, mit den Namen, die die Kamera vergeben hat. MatPhoto oder ThixPhoto können den Ordner später als Bibliothek öffnen und mit ihrem Import einsortieren.";
 "%lld albums" = "%lld Alben";
 "Screenshots too" = "Auch Bildschirmfotos";
-"This iPhone backs up into one library of a MatPhoto; another one is chosen in its target." = "Dieses iPhone sichert in eine Bibliothek pro MatPhoto; eine andere wählst du in seinem Ziel.";
 "This iPhone" = "Dieses iPhone";
-"MatPhoto shows this iPhone under this name, and its photos wait in the folder “%@” until they are sorted into albums." = "MatPhoto zeigt dieses iPhone unter diesem Namen, und seine Fotos warten im Ordner „%@“, bis sie in Alben einsortiert werden.";
 "All photos and videos" = "Alle Fotos und Videos";
-"Or choose albums of Photos: only their photos are backed up, a photo in two of them once." = "Oder wähle Alben aus Fotos: Nur ihre Fotos werden gesichert, ein Foto in zwei Alben einmal.";
 "My albums" = "Meine Alben";
 "Media types" = "Medienarten";
 "Albums of this iPhone" = "Alben dieses iPhones";
-"%lld new" = "%lld neu";
 "Waiting for you" = "Wartet auf dich";
-"What your devices backed up and what you uploaded in the web waits in the import folder of its library until it is sorted into albums." = "Was deine Geräte gesichert und was du im Web hochgeladen hast, wartet im Import-Ordner seiner Bibliothek, bis es in Alben einsortiert wird.";
 
 /* Zeitleiste: der Scrubber am rechten Rand */
 "Timeline" = "Zeitleiste";
@@ -455,23 +415,16 @@
 "Checked %@" = "Geprüft %@";
 "Photo backup" = "Fotosicherung";
 /* the rules of the inbox and the fates of the review (MatPhoto docs/INBOX-RULES.md, step 3) */
-"Rules of the inbox" = "Regeln des Eingangs";
-"Rules of the inbox of %@" = "Regeln des Eingangs von %@";
-"This MatPhoto has no rules of the inbox yet. Update MatPhoto." = "Dieses MatPhoto hat noch keine Regeln des Eingangs. Aktualisiere MatPhoto.";
 "No rules: the import suggests nothing." = "Keine Regeln: Der Import schlägt nichts vor.";
-"Each rule says when and then; the first that fits a file wins. Suggested files wait in “Tidy up?” of the review; a rule that rejects or discards acts by itself – also in the automatic sorting of this iPhone's backup." = "Jede Regel sagt wenn und dann; die erste, die zu einer Datei passt, gewinnt. Vorgeschlagene Dateien warten in „Aufräumen?“ der Prüfung; eine Regel, die ablehnt oder verwirft, handelt von selbst – auch beim automatischen Einsortieren der Sicherung dieses iPhones.";
-"This library has no rules of its own yet: screenshots are suggested." = "Diese Bibliothek hat noch keine eigenen Regeln: Bildschirmfotos werden vorgeschlagen.";
 "Add a rule" = "Regel hinzufügen";
 "Back to the default" = "Zurück zum Standard";
 "Only an editor of this library can change its rules." = "Nur wer diese Bibliothek bearbeiten darf, kann ihre Regeln ändern.";
 "Rule %lld: %@" = "Regel %1$lld: %2$@";
-"Name (the reason the review shows)" = "Name (der Grund, den die Prüfung zeigt)";
 "Rule on" = "Regel an";
 "When: kind" = "Wenn: Art";
 "Source: words of the folder" = "Quelle: Wörter des Ordners";
 "Camera: words of the model" = "Kamera: Wörter des Modells";
 "When: source and camera" = "Wenn: Quelle und Kamera";
-"Separated by commas: “WhatsApp, Download”, the folder of a phone's backup (“iPhone”)." = "Mit Kommas getrennt: „WhatsApp, Download“, der Ordner der Sicherung eines Handys („iPhone“).";
 "When: aspect ratio" = "Wenn: Seitenverhältnis";
 "When: taken" = "Wenn: aufgenommen";
 "From" = "Ab";
@@ -491,16 +444,10 @@
 "Landscape" = "Querformat";
 "Very tall (1:2 and taller)" = "Sehr hoch (1:2 und höher)";
 "Very wide (2:1 and wider)" = "Sehr breit (2:1 und breiter)";
-"Reject (imported, not in the memories)" = "Ablehnen (importiert, nicht in den Erinnerungen)";
-"Discard (into the trash, never again)" = "Verwerfen (in den Papierkorb, nie wieder)";
-"Suggest (into “Tidy up?”)" = "Vorschlagen (in „Aufräumen?“)";
 "from “%@”" = "aus „%@“";
 "camera %@" = "Kamera %@";
 "No condition" = "Keine Bedingung";
-"What happens" = "Was passiert";
-"Import, but reject" = "Importieren, aber ablehnen";
 "Discard" = "Verwerfen";
-"Leave out" = "Auslassen";
 "Of them rejected" = "Davon abgelehnt";
 "Discarded" = "Verworfen";
 "As the album" = "Wie das Album";
@@ -509,14 +456,10 @@
 "Discard all" = "Alle verwerfen";
 "Reject all" = "Alle ablehnen";
 "Keep all" = "Alle behalten";
-"Tidy up? · %lld" = "Aufräumen? · %lld";
 "Videos" = "Videos";
-"The rules of the inbox suggest these files. Discard or reject them all, or keep single ones (a long press on a photo)." = "Die Regeln des Eingangs schlagen diese Dateien vor. Verwirf oder lehne sie alle ab, oder behalte einzelne (lange auf ein Foto drücken).";
 "rejected by the rule" = "von der Regel abgelehnt";
 "discarded by the rule" = "von der Regel verworfen";
 "suggested" = "vorgeschlagen";
-"Import this file" = "Importieren";
-"Import as usual" = "Importieren";
 
 /* never back up (MatPhoto docs/INBOX-RULES.md, step 2) */
 "Never back up" = "Nie sichern";
@@ -533,15 +476,11 @@
 "Version %@" = "Version %@";
 
 /* the image model (MatPhoto docs/INBOX-RULES.md, step 4) */
-"Understand the pictures (image model)" = "Bilder verstehen (Bildmodell)";
-"Looked at" = "Angesehen";
 "The image model is not installed on this MatPhoto." = "Das Bildmodell ist auf diesem MatPhoto nicht installiert.";
-"A small model on the server looks at every photo of this library once. Only with it do “Like photos you rejected” and “Content” work." = "Ein kleines Modell auf dem Server sieht sich jedes Foto dieser Bibliothek einmal an. Nur damit wirken „Ähnlich wie abgelehnte Fotos“ und „Inhalt“.";
 "Like photos you rejected" = "Ähnlich wie abgelehnte Fotos";
 "No" = "Nein";
 "Content: what the picture shows" = "Inhalt: was das Bild zeigt";
 "When: the image model" = "Wenn: das Bildmodell";
-"Like the photos rejected or discarded in this library; content in words separated by commas: “Zähler, Heizung, Kassenzettel”. Only where the image model of the library is on." = "Ähnlich den Fotos, die in dieser Bibliothek abgelehnt oder verworfen wurden; Inhalt in Wörtern mit Kommas: „Zähler, Heizung, Kassenzettel“. Nur wenn das Bildmodell der Bibliothek an ist.";
 "Loose (roughly alike)" = "Locker (ungefähr ähnlich)";
 "Strict (almost the same)" = "Streng (fast gleich)";
 "Normal" = "Normal";
@@ -564,7 +503,6 @@
 "14 days" = "14 Tage";
 "30 days" = "30 Tage";
 "Per day" = "Pro Tag";
-"The strong colour: uploaded while MatPhoto was not open – by the upload of iOS, at night or after Back up now. Tap a bar for its day." = "Die kräftige Farbe: hochgeladen, während MatPhoto nicht offen war – vom Upload von iOS, nachts oder nach „Jetzt sichern“. Tippe auf einen Balken für seinen Tag.";
 "When it backs up" = "Wann gesichert wird";
 "The last 30 days by the hour. Bars at night show that iOS backs up in the background while the iPhone charges." = "Die letzten 30 Tage nach Uhrzeit. Balken in der Nacht zeigen, dass iOS im Hintergrund sichert, während das iPhone lädt.";
 "Records" = "Rekorde";
@@ -619,17 +557,13 @@
 "Mobile data: a target backs up only in Wi-Fi." = "Mobile Daten: Ein Ziel sichert nur im WLAN.";
 "iOS has not let MatPhoto run in the background for more than a day. Open the app now and then and put the iPhone on the charger at night." = "iOS hat MatPhoto seit mehr als einem Tag nicht im Hintergrund arbeiten lassen. Öffne die App ab und zu und leg das iPhone nachts ans Ladegerät.";
 "iOS last let MatPhoto run in the background %@." = "iOS hat MatPhoto zuletzt %@ im Hintergrund arbeiten lassen.";
-"Files with iOS for the upload: %lld. What was handed over while the app was open goes at once; what the app handed over in the background iOS often sends only at the charger and in Wi-Fi." = "Dateien bei iOS zum Hochladen: %lld. Was bei offener App übergeben wurde, geht sofort; was die App im Hintergrund übergeben hat, sendet iOS oft erst am Ladegerät und im WLAN.";
 "Not on the charger: the long backup at night runs only while the iPhone charges." = "Nicht am Ladegerät: Die lange Sicherung in der Nacht läuft nur, während das iPhone lädt.";
 "Nothing slows the backup down." = "Nichts bremst die Sicherung.";
 "What slows it down" = "Was bremst";
-"iOS decides when MatPhoto may work in the background, and it wakes it less often the more often it woke it – until you open the app. Fastest: Back up in the background – then you can leave the app." = "iOS entscheidet, wann MatPhoto im Hintergrund arbeiten darf, und weckt die App seltener, je öfter es sie geweckt hat – bis du sie öffnest. Am schnellsten: Im Hintergrund sichern – dann kannst du die App verlassen.";
 "Goes on in the background – you can leave the app. iOS shows how far it is." = "Läuft im Hintergrund weiter – du kannst die App verlassen. iOS zeigt, wie weit es ist.";
 "Back up in the background" = "Im Hintergrund sichern";
 "%lld photos left – you can leave the app, iOS shows the progress." = "Noch %lld Fotos – du kannst die App verlassen, iOS zeigt den Fortschritt.";
 "Keep the app open meanwhile: this iOS lets the backup go on only in the time it chooses." = "Lass die App solange offen: Dieses iOS lässt die Sicherung nur in der Zeit weiterlaufen, die es selbst wählt.";
-"While the app is open, MatPhoto prepares up to %lld photos instead of %lld (at most %@, always leaving %@ free) for the upload of iOS, which sends %lld at a time – also after you leave the app. Uses more space for a while; for a NAS nothing changes." = "Solange die App offen ist, bereitet MatPhoto bis zu %lld statt %lld Fotos vor (höchstens %@, %@ bleiben immer frei) für den Upload von iOS, der %lld gleichzeitig sendet – auch nachdem du die App verlassen hast. Braucht eine Weile mehr Platz; für ein NAS ändert sich nichts.";
-"MatPhoto: while the app is open it hands many photos to the upload of iOS, which sends them at once and goes on after you leave the app. When iOS gives MatPhoto time in the background – Back up in the background, a background task, the night at the charger – the app sends the photos itself; what is not finished then goes to iOS. What the app hands over in the background iOS often sends only at the charger and in Wi-Fi, and it wakes the app less often the more often it woke it – until you open it. A NAS is written while the app is open and in the time iOS gives it." = "MatPhoto: Solange die App offen ist, übergibt sie viele Fotos an den Upload von iOS, der sie sofort sendet und weitermacht, nachdem du die App verlassen hast. Gibt iOS MatPhoto Zeit im Hintergrund – Im Hintergrund sichern, eine Hintergrundaufgabe, die Nacht am Ladegerät –, sendet die App die Fotos selbst; was dann nicht fertig ist, geht an iOS. Was die App im Hintergrund übergibt, sendet iOS oft erst am Ladegerät und im WLAN, und es weckt die App seltener, je öfter es sie geweckt hat – bis du sie öffnest. Ein NAS wird beschrieben, solange die App offen ist und in der Zeit, die iOS ihr gibt.";
 
 /* the schedule of the backup in the background */
 "Whenever iOS lets it" = "Wann immer iOS es zulässt";
@@ -649,14 +583,75 @@
 "Not yet" = "Noch nicht";
 "Short look planned" = "Kurzer Blick geplant";
 "Last and next" = "Zuletzt und als Nächstes";
-"iOS decides the exact moment: a planned run starts at the earliest then – mostly when the iPhone is idle, charging and in Wi-Fi – and Low Power Mode or rare use of the app put it off." = "iOS bestimmt den genauen Zeitpunkt: Ein geplanter Lauf beginnt frühestens dann – meist, wenn das iPhone ruht, lädt und im WLAN ist –, und der Stromsparmodus oder seltenes Öffnen der App schieben ihn hinaus.";
 "Schedule" = "Zeitplan";
-"MatPhoto asks iOS for a long backup and a short look now and then; iOS runs them when it suits the iPhone." = "MatPhoto bittet iOS ab und zu um eine lange Sicherung und einen kurzen Blick; iOS führt sie aus, wenn es dem iPhone passt.";
-"MatPhoto asks iOS for the backup from this time on; while photos are left it asks again until the morning." = "MatPhoto bittet iOS ab dieser Uhrzeit um die Sicherung; solange Fotos fehlen, fragt es bis zum Morgen erneut.";
-"No background tasks: the backup runs while the app is open, after Back up in the background, and what was already handed to iOS still goes." = "Keine Hintergrundaufgaben: Die Sicherung läuft bei offener App und nach „Im Hintergrund sichern“, und was schon bei iOS liegt, geht trotzdem hoch.";
 "not before %@" = "nicht vor %@";
 "not before tomorrow, %@" = "nicht vor morgen, %@";
 
 /* the iPad: the arrows of a keyboard in the viewer */
 "Previous photo" = "Vorheriges Foto";
 "Next photo" = "Nächstes Foto";
+
+/* Import: the review, sorting it, waiting for you (CONTRACT §5) */
+"Whole storage" = "Ganzer Speicher";
+"Move files (instead of copying)" = "Dateien verschieben (statt kopieren)";
+"%lld imported · %lld duplicates · %lld failed" = "%lld importiert · %lld Duplikate · %lld fehlgeschlagen";
+"Analysing" = "Wird analysiert";
+"Analysing …" = "Wird analysiert …";
+"Importing …" = "Wird importiert …";
+"Continues in MatPhoto when you leave this page." = "Läuft weiter, auch wenn du die Seite verlässt.";
+"Moving photos and merging albums need a newer MatPhoto." = "Fotos verschieben und Alben zusammenführen braucht ein neueres MatPhoto.";
+"Destination" = "Ziel";
+"Action" = "Aktion";
+"Album name" = "Albumname";
+"Untitled" = "Ohne Namen";
+"Import and reject" = "Importieren und ablehnen";
+"Skip" = "Überspringen";
+"Don't import" = "Nicht importieren";
+"will be skipped" = "wird übersprungen";
+"Move to …" = "Verschieben nach …";
+"New album …" = "Neues Album …";
+"New album from selection …" = "Neues Album aus Auswahl …";
+"Merge into …" = "Zusammenführen mit …";
+"Select all" = "Alle auswählen";
+"Deselect all" = "Keine auswählen";
+"Clean up · %lld" = "Aussortieren · %lld";
+"Import rules" = "Importregeln";
+"Import rules: %@" = "Importregeln: %@";
+"%lld already in the library" = "%lld schon vorhanden";
+"%lld unreadable" = "%lld nicht lesbar";
+"Duplicates" = "Duplikate";
+"Continue review" = "Weiter prüfen";
+
+/* Import rules */
+"Import rules need a newer MatPhoto." = "Importregeln brauchen ein neueres MatPhoto.";
+"The first matching rule applies. Suggestions appear under “Clean up”; Reject and Discard apply at once, also when sorting automatically." = "Die erste passende Regel gilt. Vorschläge erscheinen unter „Aussortieren“; Ablehnen und Verwerfen wirken sofort, auch beim automatischen Einsortieren.";
+"Default: screenshots are suggested." = "Standard: Bildschirmfotos werden vorgeschlagen.";
+"Name (e.g. Receipts)" = "Name (z. B. Kassenzettel)";
+"Comma-separated, e.g. “WhatsApp, Download”." = "Mit Kommas getrennt, z. B. „WhatsApp, Download“.";
+"Discard (trash)" = "Verwerfen (Papierkorb)";
+"Suggest for clean-up" = "Zum Aussortieren vorschlagen";
+"Use the image model" = "Bildmodell verwenden";
+"Analysed" = "Analysiert";
+"Required for “Like photos you rejected” and “Content”. Runs on the server." = "Nötig für „Ähnlich wie abgelehnte Fotos“ und „Inhalt“. Läuft auf dem Server.";
+"Content comma-separated, e.g. “meter, receipt”. Only with the image model on." = "Inhalt mit Kommas getrennt, z. B. „Zähler, Kassenzettel“. Nur mit eingeschaltetem Bildmodell.";
+
+/* Backup, waiting files, NAS */
+"Device backup needs a newer MatPhoto." = "Die Gerätesicherung braucht ein neueres MatPhoto.";
+"Auto-sort" = "Automatisch einsortieren";
+"Photos wait in the import folder until you sort them. Auto-sort: 30 minutes after the last backup." = "Die Fotos warten im Importordner, bis du sie einsortierst. Automatisch: 30 Minuten nach der letzten Sicherung.";
+"One folder per month. MatPhoto Desktop sorts the folder into albums." = "Ein Ordner pro Monat. MatPhoto Desktop sortiert den Ordner ein.";
+"One library per MatPhoto. Change it in the existing target." = "Eine Bibliothek pro MatPhoto. Ändern im vorhandenen Ziel.";
+"Folder in MatPhoto: “%@”" = "Ordner in MatPhoto: „%@“";
+"Or back up only the chosen albums." = "Oder nur ausgewählte Alben sichern.";
+"A library in MatPhoto or a folder on a NAS." = "Eine Bibliothek in MatPhoto oder ein Ordner auf einer NAS.";
+"A NAS is a backup target only." = "Eine NAS ist nur Ziel der Sicherung.";
+"The photos of this iPhone go into a folder on your NAS over SMB, one folder per month." = "Die Fotos dieses iPhones kommen per SMB in einen Ordner deiner NAS, ein Ordner pro Monat.";
+"The photos go to %@, one folder per month. MatPhoto Desktop sorts the folder into albums." = "Die Fotos kommen nach %@, ein Ordner pro Monat. MatPhoto Desktop sortiert den Ordner ein.";
+"Prepares up to %lld photos (at most %@) for upload while the app is open. Uses more storage for a while." = "Bereitet bei offener App bis zu %lld Fotos (höchstens %@) zum Hochladen vor. Braucht vorübergehend mehr Speicher.";
+"iOS decides when the backup runs in the background. Fastest: Back up in the background." = "iOS bestimmt, wann im Hintergrund gesichert wird. Am schnellsten: „Im Hintergrund sichern“.";
+"Waiting with iOS for upload: %lld" = "Bei iOS zum Hochladen: %lld";
+"iOS decides the exact time." = "iOS bestimmt den genauen Zeitpunkt.";
+"From this time until morning." = "Ab dieser Uhrzeit, bis morgens.";
+"Backs up only while the app is open." = "Sichert nur bei offener App.";
+"Older runs are deleted automatically; the daily numbers stay." = "Ältere Läufe werden automatisch gelöscht; die Zahlen pro Tag bleiben.";
+"Strong colour: uploaded in the background." = "Kräftig: im Hintergrund hochgeladen.";

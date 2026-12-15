@@ -54,7 +54,9 @@ struct BackupScheduleView: View {
             } header: {
                 Text("When the app is not open")
             } footer: {
-                Text(footer)
+                if let footer {
+                    Text(footer)
+                }
             }
 
             if schedule.mode != .off {
@@ -96,7 +98,7 @@ struct BackupScheduleView: View {
             } header: {
                 Text("Last and next")
             } footer: {
-                Text("iOS decides the exact moment: a planned run starts at the earliest then – mostly when the iPhone is idle, charging and in Wi-Fi – and Low Power Mode or rare use of the app put it off.")
+                Text("iOS decides the exact time.")
             }
         }
         .matReadableWidth()
@@ -110,14 +112,15 @@ struct BackupScheduleView: View {
         }
     }
 
-    private var footer: String {
+    /// What a mode does when its name does not say it.
+    private var footer: String? {
         switch schedule.mode {
         case .automatic:
-            String(localized: "MatPhoto asks iOS for a long backup and a short look now and then; iOS runs them when it suits the iPhone.")
+            nil
         case .nightly:
-            String(localized: "MatPhoto asks iOS for the backup from this time on; while photos are left it asks again until the morning.")
+            String(localized: "From this time until morning.")
         case .off:
-            String(localized: "No background tasks: the backup runs while the app is open, after Back up in the background, and what was already handed to iOS still goes.")
+            String(localized: "Backs up only while the app is open.")
         }
     }
 

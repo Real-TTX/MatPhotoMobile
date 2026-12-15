@@ -172,7 +172,7 @@ struct BackupHistoryView: View {
             } header: {
                 Text("Runs")
             } footer: {
-                Text("A run in the background is kept even when there was nothing to do: it shows that iOS woke MatPhoto. Older runs are deleted by themselves; the numbers per day stay.")
+                Text("Older runs are deleted automatically; the daily numbers stay.")
             }
 
             if days.isEmpty {

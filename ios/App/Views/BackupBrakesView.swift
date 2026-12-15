@@ -52,7 +52,7 @@ struct BackupBrakesSection: View {
                     }
                 } footer: {
                     if !warningsOnly {
-                        Text("iOS decides when MatPhoto may work in the background, and it wakes it less often the more often it woke it – until you open the app. Fastest: Back up in the background – then you can leave the app.")
+                        Text("iOS decides when the backup runs in the background. Fastest: Back up in the background.")
                     }
                 }
             }

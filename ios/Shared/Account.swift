@@ -23,7 +23,7 @@ enum AppGroup {
 }
 
 /// A place the app works with: a **MatPhoto** (its photos, albums and lists, and a target of the backup) or a folder on a **NAS** over SMB – "Light", no server:
-/// the backup writes the photos there in album folders, which MatPhoto or ThixPhoto can open as a library later. The secrets (the token of the device sign-in,
+/// the backup writes the photos there in album folders, which MatPhoto Desktop sorts into albums. The secrets (the token of the device sign-in,
 /// the password of the NAS) are in the keychain, never in this record.
 struct Connection: Codable, Identifiable, Hashable, Sendable {
     enum Kind: String, Codable, Sendable {

@@ -36,11 +36,11 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   `…/collections` (MatPhoto's lists; `SmartFilter` keeps the filter as it came, `matches` evaluates it like MatPhoto); and the additions for MatPhoto for iOS
   (`App/Library/PhotoAPI+More.swift`): `PUT …/media/{id}/favorite` + `Media.favorite` (the heart shows only when the media has the field), `explore` (`?all=true`: every place, country and camera),
   `explore/media?scope=`, `people`, `people/{id}/media`, `PUT people/{id}`, `faces/{id}/picture|person|ignore`, `…/media/{id}/people`, `import/sources`,
-  `import/sources/{storage}/folders`, `POST import`, `import/{token}` (+ `items/{id}/thumb`, `decide` – errors name `group:<id>` –, `cancel`),
-  `import/history`, `import/waiting`; and MatPhoto's **backup of devices** (`App/Library/PhotoAPI+Backup.swift`, MatPhoto `docs/DEVICE-BACKUP.md`, every call
+  `import/sources/{storage}/folders`, `POST import`, `import/{token}` (+ `items/{id}/thumb|preview`, `decide` – errors name `group:<id>` –, `move`, `merge`,
+  `cancel`), `import/history`, `import/waiting`; and MatPhoto's **backup of devices** (`App/Library/PhotoAPI+Backup.swift`, MatPhoto `docs/DEVICE-BACKUP.md`, every call
   with the header `X-Mat-Device: <DeviceIdentity.id>`): `PUT|GET|PATCH backup/device`, `POST backup/known`, `POST backup/files` (multipart asset, resource
-  `photo|video|pairedVideo`, takenDate, modified, file → `waiting|there`), `POST backup/sort` (→ the token of an import). A 404 of them = an older MatPhoto:
-  the view says it needs an update. Ids may come as numbers (`decodeLoose`).
+  `photo|video|pairedVideo`, takenDate, modified, file → `waiting|there`), `POST backup/sort` (→ `{token, reopened}`: a review of this device left open is
+  reopened). A 404 of them = an older MatPhoto: the view says it needs an update. Ids may come as numbers (`decodeLoose`).
 - **Connections** (`Shared/Account.swift`, compiled into the app and the share extension): `Connection` (kind `matphoto` or `nas`, a name, the address; never a
   secret) in the app group's defaults, the token (`token.<id>`) and the NAS password (`password.<id>`) in the keychain with the app group as access group
   (falling back to the app's own keychain when unsigned). `Connections.currentID` = the MatPhoto shown. The single MatPhoto of version 0.1 is taken over
@@ -67,8 +67,8 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   tab bar hides while choosing), `ViewerView` (the photo live from the library; heart, "…" menu; a video – `VideoPage` – plays in the band between the bars, so the controls of the player are never under them (`ViewerPage.bars`), and with the sound of `.playback` also on silent), `InfoSheet` + `MarksSection` + `FacesSection`,
   `AlbumsView` + `ListsView` (one "+" at the top right: `CollectionsAddMenu` – new album, new list, import; `NewAlbumButton` inside a
   folder; the context menu of a card), `ListDetailView`, `ExploreView` (`FavoritesCard`, `PeopleRow`, every heading an `ExploreHeading` – title and chevron – that opens all of it: `PeopleView` (a grid of `PersonCard`s as MatPhoto's page People – the face in a circle of up to 112 points, the name centred, "who is this?" grey and in italics, the number –, a search with more than 12), `ExploreAllView` (a grid, a search with more than 12, `explore?all=true` for places, countries and cameras); MatPhoto's order, countries only with two or more;
-  `CardRow` → `ScopeView`, `PeopleView`, `PersonView`), `ImportStartView` ("Waiting for you": the import folders of the person from `import/waiting`, one tap = an import of that folder) →
-  `ImportRunView` (polls every 2 s while MatPhoto works; the review keeps what the person changed), `TrashView`, `LibrarySwitcher` (MatPhotos and libraries; only with two or more), `SettingsView` (connections, `ConnectionView`),
+  `CardRow` → `ScopeView`, `PeopleView`, `PersonView`), `ImportStartView` (Albums › + › Import: "Waiting for you", a folder of a storage, the recent imports) →
+  `ImportRunView` (see "Sorting an import"), `TrashView`, `LibrarySwitcher` (MatPhotos and libraries; only with two or more), `SettingsView` (connections, `ConnectionView`),
   `NASSetupView` (+ `NASFolderPicker`). `ImagePipeline`: memory + disk (Caches) + network, keyed by `pictureVersion`; a picture with
   `X-MatPhoto-Picture: undeveloped` is shown but never kept; `AuthImage`/`FaceImage` for pictures that are no photo of the library.
 - **Backup** (`App/Backup`): `DeviceIdentity` (a stable id in the keychain – it outlives a reinstall –, the name of the device, `folderName` for a NAS).
@@ -160,15 +160,35 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   `contents` (words), `InboxRuleSet.imageModel` (`ImageModelState`: enabled, available, done, total – nil from an older MatPhoto); `InboxRulesView` shows
   the switch of the library with the progress (`PhotoAPI.setImageModel`: `PUT inbox-rules { imageModel }`), `InboxRuleEditor` the section "When: the
   image model". Screenshot `15f-inbox-rule-model` of `test5Inbox`.
-- **The rules of the inbox and the fates of the review** (MatPhoto `docs/INBOX-RULES.md`, step 3): `ImportItem.fate`/`rule` (`ImportRule`: reason,
-  then, dismissed; `isCleanup`), `ImportGroup.fate` (`fate(of:)`: a file's own, else the group's; a group left out only a file's own `discard`),
-  `ImportRun.cleanup`/`rejected`/`discarded` – all nil from an older MatPhoto. `ImportRunView`: "What happens" per album (Import as usual / Import,
-  but reject / Discard / Leave out), a photo's fate by a long press (`tile`: rejected dimmed with an X, discarded red with a bin), the folded "Tidy up?"
-  by reason with Discard/Reject/Keep all and a link to the rules; `ImportDecision.of` sends every group with its fate and every file with a fate or a rule
-  (`fate` null = as its group, `dismissed`). `InboxRulesView` (+ `InboxRuleEditor`; Settings › Libraries per writable library, and from "Tidy up?"):
+- **Sorting an import** (15.12.2026, MatPhoto's CONTRACT of that day, user: "Beim Import Vorgang sollte man auch erstmal überspringen können oder Alben
+  zusammen fassen … die einzelnen Bilder verschieben"): `ImportReview` (`App/Views/ImportReview.swift`, `@Observable`, one per review, shared by its
+  pages): MatPhoto's answer and the edits not sent (`edited`, `revision`); edits go with `decide` (start false) before a move or a merge and when the
+  review is left (`disappeared`, the app to the background: `saveIfEdited`), one save after the other (`flush`); `move`/`merge` answer the whole
+  review, which replaces it; polling (`watch`, every 2 s while MatPhoto works) never twice; a cancelled load says nothing; `ImportFailureAlert` shows a
+  refusal on the page on top only. Pages: `ImportRunView` (Ziel – Bibliothek, Neue Alben in –; one `ImportGroupRow` per group: name, action chip, dates ·
+  place · count, a strip with "+N"; its long press: Aktion, "Zusammenführen mit …"; "Aussortieren · n" folded, a row per reason; "n schon vorhanden",
+  "n nicht lesbar"; "Importieren"; the result "{n} importiert · {n} warten weiter"), `ImportFilesView` (a group – `ImportGroupHeader`: Albumname, Aktion
+  Importieren / Importieren und ablehnen / Verwerfen / Überspringen or "Nicht importieren" when `canSkip` is false, Album with the path where names
+  repeat, Zusammenführen mit … – or the files of one reason; all files in a grid, `MatLayout.columns` when wide; "Auswählen" with the bar Verschieben nach ›
+  (the other groups, "Neues Album aus Auswahl …") · Importieren · Überspringen · Ablehnen · Verwerfen; a long press: `ImportFileMenu`), `ImportViewer`
+  (paged, `items/{id}/preview` – an older MatPhoto: the thumbnail –, name, date, place, album, rule; the same actions). Models: `ImportItem.fate` may be
+  `skip`, `hasThumb`; `ImportGroup.fate(of:)` (a skipped group: `skip`, a file's own `discard` stays), `action`; `ImportRun.inbox`/`canSkip`/`waiting`
+  (`canSort` = `canSkip` sent); `ImportMove` (`group` null = a new group), `ImportMerge`. An older MatPhoto (no `canSkip`): no move, merge or per-file
+  skip, one line that it needs a newer MatPhoto. In a skipped group a file can only be discarded or moved (importing it alone would do nothing).
+- **Waiting for you** (`App/Views/WaitingViews.swift`): `WaitingList` reads `import/waiting` of EVERY MatPhoto connected (not only this device; a row
+  with `review` – a review left open, also with `count` 0 – says "Weiter prüfen", else "Einsortieren"; `isOwn`: this device's folder by
+  `BackupDevice.id`); `ImportOpenView` opens a row with the API of its own MatPhoto (the MatPhoto shown never changes): the review left open, `backup/sort`
+  for this device's folder, else `POST import {storage, path, move: true}`; done → that MatPhoto's library syncs when it is the one shown. On the Backup
+  tab (under "Jetzt", pushed in its stack, the tab bar hidden while choosing) and in the import sheet.
+- **The import rules and the fates of the review** (MatPhoto `docs/INBOX-RULES.md`, step 3): `ImportItem.fate`/`rule` (`ImportRule`: reason,
+  then, dismissed; `isCleanup`), `ImportGroup.fate`, `ImportRun.cleanup`/`rejected`/`discarded` – all nil from an older MatPhoto. "Aussortieren"
+  (Clean up) with Discard/Reject/Keep all and a link to the rules; `ImportDecision.of` sends every group with its fate and every file with a fate or a rule
+  (`fate` null = as its group, `dismissed`). `InboxRulesView` ("Importregeln" + `InboxRuleEditor`; Settings › Libraries per writable library, and from "Clean up"):
   `GET/PUT libraries/{id}/inbox-rules` (`InboxRule`, `InboxRuleSet` in `App/Library/InboxRules.swift`: only the conditions a rule has are written; a
-  404 = an older MatPhoto), reordered by dragging, removed by swiping, "Back to the default" sends `null`. The screenshot test `test5Inbox` needs a
-  MatPhoto with step 3 and a folder waiting (the throwaway stack `~/inbox-test` on ve-docker-2, port 14832, rules set by `PUT`).
+  404 = an older MatPhoto), reordered by dragging, removed by swiping, "Back to the default" sends `null`. The screenshot test `test5Inbox` (15 review,
+  15g an album, 15h the viewer, 15i files chosen, 15b Clean up, 15c the menu of a photo, 15d–f the rules) needs a MatPhoto with the sorting API (MatPhoto
+  `feature/import-sorting` or later), the rules and a folder waiting whose files a rule names (the throwaway stack `~/inbox-test` on ve-docker-2, port
+  14832, rules set by `PUT`; its image must be built anew from that MatPhoto).
 - **Widgets** (`Widgets/`, extension `info.schmoldt.matphoto.widgets`, app group `group.info.schmoldt.matphoto`): "An diesem Tag" (`MatPhotoMemories`:
   small/medium/large, lock screen circular (the number of photos)/rectangular/inline – words and numbers only: a photo is one colour there and
   would show itself to anyone holding the iPhone), "Foto" (`MatPhotoPhoto`, an `AppIntentConfiguration`:
@@ -211,8 +231,9 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   it over the photo); keys ← → (`step`), ⌘I the info, Esc closes. Every `Form`/`List` page has `.matReadableWidth()`. Widgets "An diesem Tag" and
   "Foto" also `.systemExtraLarge` (iPad only: the photo left, up to four beside it). The share extension is iOS's sheet: on the iPad a form sheet.
   `ExploreView.load` ignores a cancelled load (it showed "Abgebrochen" on the iPad).
-- Views of the device backup (`DeviceBackupViews.swift`): `DeviceNameSection`, `WaitingRow` + `SortBackupSheet` (`backup/sort` → `ImportRunView`),
-  `AlbumSelectionView` (albums and smart albums of Photos); the backup page shows "Waiting in MatPhoto" per MatPhoto target (`refreshDevices`).
+- Views of the device backup (`DeviceBackupViews.swift`): `DeviceNameSection` (its footer the folder MatPhoto gave the backup, `BackupDevice.folder`),
+  `AlbumSelectionView` (albums and smart albums of Photos); the backup page shows "Waiting for you" (`WaitingSection`). A NAS is never sorted here (no
+  server): its texts say MatPhoto Desktop sorts the folder.
 - Strings: English keys in the code, German in `Resources/de.lproj` (app) and `ShareExtension/de.lproj` (extension), "du" like MatPhoto. English is the
   development language and the fallback of every other language; plurals in `Localizable.stringsdict` of `en.lproj` and `de.lproj` ("1 photo", "1 Foto");
   Settings › Language opens the settings of iOS. `node scripts/check-strings.mjs` lists the texts of the code without a German key – run it before a commit.
@@ -240,7 +261,7 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   failed). Without `SIM_UDID`, `build`/`run` take the newest iPhone Pro and `test`/`screenshots` the newest iPhone Pro Max; `test` and `screenshots` shut
   their simulator down again when they booted it (`SIM_KEEP=1` keeps it running). The Mac lists the runtime iOS 27.2 twice (two builds; the first only
   with an iPhone Duo): every section of the newest name counts. The tour writes: three stars, three photos onto the list "Fotobuch Gardasee" (`SCREENSHOT_LIST` names another), two imports left in their review
-  (the folder Inbox and the backup of the device: cancel them with `POST import/{token}/cancel`). New photos for the backup: `xcrun simctl addmedia` (a
+  (the folder Inbox – 10b, 10c an album – and the first row of "Waiting for you" on the Backup tab – 13b –: cancel them with `POST import/{token}/cancel`). New photos for the backup: `xcrun simctl addmedia` (a
   copy of a sample with bytes appended has another hash). The viewer is a full-screen cover over the tab bar: close it before tapping a tab. Run tests and
   screenshots on a simulator of their own (`SIM_UDID`, the iPhone 18 Pro Max) – never on the one the person tries the app on (iPhone 18 Pro).
   `SCREENSHOT_ONLY=test3Scrubber` runs one test of `ScreenshotTests` (the scrubber, light and dark: it writes nothing). `SCREENSHOT_ONLY=test9Video SCREENSHOT_VIDEO=65` opens that video through the link of the widgets, plays it, shows the controls and drags the time bar (19-video …: writes nothing). `SCREENSHOT_ONLY=test4People SCREENSHOT_PEOPLE=1` (every `SCREENSHOT_*` goes to the tests) opens Explore → People with the connections the app has – the one way to look at the grid of people (the test MatPhoto finds no faces): it writes nothing, its screens are a person's own photos – delete them, never into the docs. DEBUG hooks of the screenshots:

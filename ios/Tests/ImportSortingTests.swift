@@ -280,6 +280,27 @@ final class ImportSortingTests: XCTestCase {
         XCTAssertNil(unsaved.kept("t"))
         XCTAssertEqual(unsaved.notice, ImportUnsaved.Notice(message: "Der Import wird nicht mehr geprüft.", kept: false))
     }
+
+    /// "Waiting for you" asks for this device (`backup/device`, which makes it in MatPhoto) only where it backs up to; elsewhere a device folder is
+    /// someone else's.
+    @MainActor
+    func testWaitingAsksForThisDeviceOnlyWhereItBacksUp() async throws {
+        StubServer.answers = [
+            "GET import/waiting": #"[{"library":"1","path":"Imports/Backup Anna iPhone","name":"Backup Anna iPhone","kind":"device","device":7,"count":4}]"#,
+            "GET backup/device": #"{"id":7,"name":"iPhone","library":"1","folder":"Imports/Backup Anna iPhone"}"#,
+        ]
+        let connection = Connection(id: "c", kind: .matphoto, name: "MatPhoto")
+
+        let elsewhere = try await WaitingList.rows(of: connection, api: api(), backup: nil)
+        XCTAssertEqual(StubServer.requests.map(\.route), ["GET import/waiting"], "no backup/* call: it would make this device there")
+        XCTAssertEqual(elsewhere.map(\.own), [false])
+
+        StubServer.requests = []
+        let target = BackupTarget(connectionID: "c", library: "1")
+        let here = try await WaitingList.rows(of: connection, api: api(), backup: target)
+        XCTAssertEqual(StubServer.requests.map(\.route), ["GET import/waiting", "GET backup/device"])
+        XCTAssertEqual(here.map(\.own), [true])
+    }
 }
 
 /// A server for the tests: answers per "METHOD path" (below the base of the API), keeps every request with its JSON body.

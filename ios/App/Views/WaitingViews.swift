@@ -22,18 +22,11 @@ final class WaitingList {
 
     func load(_ matphotos: [Connection]) async {
         var rows: [Row] = []
+        let targets = BackupTargets.all().filter(\.enabled)
         for connection in matphotos {
             guard let account = Connections.account(connection) else { continue }
             do {
-                let folders = try await account.api.importWaiting().filter(\.isShown)
-                // this device as that MatPhoto knows it (404: it does not back up there)
-                var device: BackupDevice?
-                if folders.contains(where: { $0.kind == "device" }) {
-                    device = try? await account.api.backupDevice()
-                }
-                rows += folders.map { folder in
-                    Row(connection: connection, folder: folder, own: device.map { Self.isOwn($0, folder: folder) } ?? false)
-                }
+                rows += try await Self.rows(of: connection, api: account.api, backup: targets.first { $0.connectionID == connection.id })
             } catch {
                 if ImportReview.isCancellation(error) { return }
                 // offline or refused for a moment: what this MatPhoto listed before stays; an older MatPhoto (404) or no right to import (403) lists nothing
@@ -44,6 +37,24 @@ final class WaitingList {
 
         self.rows = rows
         sources = matphotos.count
+    }
+
+    /// The rows of one MatPhoto. This device's own folder is looked for only where it backs up to (`backup`: its target there) – every `backup/*` call
+    /// makes the device in MatPhoto, so a MatPhoto it does not back up to is never asked (its folder there is sorted with `POST import` like any other).
+    static func rows(of connection: Connection, api: PhotoAPI, backup: BackupTarget?) async throws -> [Row] {
+        let folders = try await api.importWaiting().filter(\.isShown)
+        var device: BackupDevice?
+        if let backup, folders.contains(where: { $0.kind == "device" }) {
+            // as the backup knows it, else asked (404: not registered yet)
+            device = BackupStatus.shared.status(backup.id).device
+            if device == nil {
+                device = try? await api.backupDevice()
+            }
+        }
+
+        return folders.map { folder in
+            Row(connection: connection, folder: folder, own: device.map { isOwn($0, folder: folder) } ?? false)
+        }
     }
 
     /// The folder of this device: by MatPhoto's id of the device, else (an older MatPhoto without it) by its library and path.

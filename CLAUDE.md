@@ -169,8 +169,9 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   works) never twice; a cancelled load says nothing; `ImportFailureAlert` shows a refusal on the page on top only. A save refused after every page went
   (`pages` empty: the sheet closed, the Backup tab popped, another page of the sidebar) goes to `ImportUnsaved`: "Änderungen nicht gespeichert" on the
   page that stays (`ImportUnsavedAlert`: the import sheet while it is open – `sheetShown` –, else `MainView`), and the review is kept with its edits
-  (not after 409/404) – `ImportRunView` of that token takes it, until a save or MatPhoto's answer of another state replaces them. "Importieren" also
-  with every album skipped when the duplicates of an import folder go into the trash (`canStart`, as MatPhoto). Pages: `ImportRunView` (Ziel –
+  (not after 409/404) – `ImportRunView` of that token takes it, until a save or MatPhoto's answer of another state replaces them. "Importieren" (`canStart`, as MatPhoto's
+  `DecideAsync`): a file is imported, rejected or discarded (`ImportGroup.acts`), no group is left, or the files lie in an import folder (`inbox`:
+  every album skipped too – what is not imported waits there, the automatic sorting leaves it, the duplicates go into the trash). Pages: `ImportRunView` (Ziel –
   Bibliothek, Neue Alben in –; one `ImportGroupRow` per group: name, action chip, dates · place · count, a strip with "+N"; its long press: Aktion,
   "Zusammenführen mit …"; "Aussortieren · n" folded, a row per reason; "n schon vorhanden", "n nicht lesbar"; "Importieren"; the result "{n} importiert ·
   {n} warten weiter" only for a done import that left files waiting – `ImportRun.stillWaiting`, as the web –, else "Importiert n", nothing for a cancelled
@@ -179,9 +180,15 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   repeat, Zusammenführen mit … – or the files of one reason; all files in a grid, `MatLayout.columns` when wide; "Auswählen" with the bar Verschieben nach ›
   (the other groups, "Neues Album aus Auswahl …") · Importieren · Überspringen · Ablehnen · Verwerfen; a long press: `ImportFileMenu`), `ImportViewer`
   (paged, `items/{id}/preview` – an older MatPhoto: the thumbnail –, name, date, place, album, rule; the same actions). Models: `ImportItem.fate` may be
-  `skip`, `hasThumb`; `ImportGroup.fate(of:)` (a skipped group: `skip`, a file's own `discard` stays), `action`; `ImportRun.inbox`/`canSkip`/`waiting`
+  `skip`, `hasThumb`; `ImportGroup.fate(of:)` (MatPhoto's `ImportService.Imports`/`Discards`: in a skipped group a file's own `import`/`reject` imports it out of
+  the album, its own `discard` discards it, everything else is `skip` – also a Reject its rule gave, `ImportItem.ruleGave`), `action`; `ImportRun.inbox`/`canSkip`/`waiting`
   (`canSort` = `canSkip` sent); `ImportMove` (`group` null = a new group), `ImportMerge`. An older MatPhoto (no `canSkip`): no move, merge or per-file
-  skip, one line that it needs a newer MatPhoto. In a skipped group a file can only be discarded or moved (importing it alone would do nothing).
+  skip, one line that it needs a newer MatPhoto. A file offers the same actions in a skipped group (variant a of 16.12.2026: the file's own Importieren/Ablehnen wins over Überspringen of
+  its album, a fate a rule gave does not); Ablehnen chosen there for a file its rule rejected takes the rule back (`dismissed`), so it is the
+  person's own. The strip of a row is not dimmed: every tile shows its own fate. The rows of the groups and of Clean up are `NavigationLink`s with their page (not a
+  value: `ImportRunView` is itself pushed by `navigationDestination(item:)` – Waiting for you, the recent imports –, which stays on top of a value pushed
+  after it: the group page showed under the review again); the review is titled by its folder for an import folder (`ImportRun.title`: "Backup Anna
+  iPhone", not the library); while files are chosen the back button gives its room to the count ("Done" ends it).
 - **Waiting for you** (`App/Views/WaitingViews.swift`): `WaitingList` reads `import/waiting` of EVERY MatPhoto connected (not only this device; a row
   with `review` – a review left open, also with `count` 0 – says "Weiter prüfen", else "Einsortieren" – ids `waitingFolder.review` / `waitingFolder`;
   `isOwn`: this device's folder by `BackupDevice.id`, looked for only in a MatPhoto with a target of the backup switched on – the device of its status,
@@ -195,8 +202,16 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   `GET/PUT libraries/{id}/inbox-rules` (`InboxRule`, `InboxRuleSet` in `App/Library/InboxRules.swift`: only the conditions a rule has are written; a
   404 = an older MatPhoto), reordered by dragging, removed by swiping, "Back to the default" sends `null`. The screenshot test `test5Inbox` (15 review,
   15g an album, 15h the viewer, 15i files chosen, 15b Clean up, 15c the menu of a photo, 15d–f the rules) needs a MatPhoto with the sorting API (MatPhoto
-  `feature/import-sorting` or later), the rules and a folder waiting whose files a rule names (the throwaway stack `~/inbox-test` on ve-docker-2, port
-  14832, rules set by `PUT`; its image must be built anew from that MatPhoto).
+  `feature/import-sorting` or later), the rules and, as the FIRST row of "Waiting for you" (device folders come first), a folder whose files a rule
+  names: the test stack `~/matmobile-test` (port 14830, its image built from that MatPhoto since 16.12.) with the rules set by `PUT` (screenshots
+  reject, videos suggest, "Kassenzettel" discard) and the folder `Backup Admin iPhone` (videos in it). `test12ImportOutOfASkippedAlbum`
+  (`SCREENSHOT_IMPORT_FOLDER=<name of a folder waiting>`: 22 Waiting for you on the Backup tab, 22b the viewer with a photo imported out of a skipped
+  album, 22c that album, 22d the review with every album skipped, 22e "1 importiert · n warten weiter") imports one photo into a new album in
+  `Import-Tests`: trash that album afterwards (`POST libraries/1/albums/trash`). `LiveImportTests` (unit tests: `MATPHOTO_SERVER` + `MATPHOTO_TOKEN` +
+  `MATPHOTO_IMPORT_FOLDER=Imports/<folder>`, `MATPHOTO_IMPORT_LIBRARY` 1; skipped without) runs the review's own code against MatPhoto – skip, move, a new
+  album, merge, a refusal, the preview, every album skipped with a photo imported and one rejected out of it, the start, the result, the folder waiting
+  again – and imports one or two photos into `Import-Tests` too. A folder for both: copies of the samples' `Inbox` below `Imports/`, each made unique
+  by bytes appended (the library has the originals) and written as the container's user (`docker exec matmobile-test-web-1 …`: `Imports` is uid 1654).
 - **Widgets** (`Widgets/`, extension `info.schmoldt.matphoto.widgets`, app group `group.info.schmoldt.matphoto`): "An diesem Tag" (`MatPhotoMemories`:
   small/medium/large, lock screen circular (the number of photos)/rectangular/inline – words and numbers only: a photo is one colour there and
   would show itself to anyone holding the iPhone), "Foto" (`MatPhotoPhoto`, an `AppIntentConfiguration`:
@@ -271,7 +286,7 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   failed). Without `SIM_UDID`, `build`/`run` take the newest iPhone Pro and `test`/`screenshots` the newest iPhone Pro Max; `test` and `screenshots` shut
   their simulator down again when they booted it (`SIM_KEEP=1` keeps it running). The Mac lists the runtime iOS 27.2 twice (two builds; the first only
   with an iPhone Duo): every section of the newest name counts. The tour writes: three stars, three photos onto the list "Fotobuch Gardasee" (`SCREENSHOT_LIST` names another), two imports left in their review
-  (the folder Inbox – 10b, 10c an album – and the first row of "Waiting for you" on the Backup tab – 13b –: cancel them with `POST import/{token}/cancel`). New photos for the backup: `xcrun simctl addmedia` (a
+  ("Analysieren" of the first storage with no folder – the whole library "Beispiele" in place –: 10b, 10c an album – and the first row of "Waiting for you" on the Backup tab – 13b –: cancel them with `POST import/{token}/cancel`). New photos for the backup: `xcrun simctl addmedia` (a
   copy of a sample with bytes appended has another hash). The viewer is a full-screen cover over the tab bar: close it before tapping a tab. Run tests and
   screenshots on a simulator of their own (`SIM_UDID`, the iPhone 18 Pro Max) – never on the one the person tries the app on (iPhone 18 Pro).
   `SCREENSHOT_ONLY=test3Scrubber` runs one test of `ScreenshotTests` (the scrubber, light and dark: it writes nothing). `SCREENSHOT_ONLY=test9Video SCREENSHOT_VIDEO=65` opens that video through the link of the widgets, plays it, shows the controls and drags the time bar (19-video …: writes nothing). `SCREENSHOT_ONLY=test4People SCREENSHOT_PEOPLE=1` (every `SCREENSHOT_*` goes to the tests) opens Explore → People with the connections the app has – the one way to look at the grid of people (the test MatPhoto finds no faces): it writes nothing, its screens are a person's own photos – delete them, never into the docs. DEBUG hooks of the screenshots:

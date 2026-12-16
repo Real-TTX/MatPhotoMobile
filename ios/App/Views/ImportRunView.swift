@@ -260,11 +260,13 @@ struct ImportRunView: View {
                     .foregroundStyle(.red)
             }
 
-            if let waiting = run.waiting {
+            // "… still waiting" only when a done import left files waiting (as the web); a cancelled one imported nothing
+            if let waiting = run.stillWaiting {
                 Text("\(run.imported) imported · \(waiting) still waiting")
                     .accessibilityIdentifier("importResult")
-            } else {
+            } else if run.state != "cancelled" || run.imported > 0 {
                 LabeledContent("Imported", value: "\(run.imported)")
+                    .accessibilityIdentifier("importResult")
             }
             if let rejected = run.rejected, rejected > 0 {
                 LabeledContent("Of them rejected", value: "\(rejected)")

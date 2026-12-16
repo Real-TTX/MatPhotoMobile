@@ -151,6 +151,21 @@ final class ImportSortingTests: XCTestCase {
         XCTAssertEqual(try names(start: true)[0] as? String, "", "the start sends it: MatPhoto says which album needs a name")
     }
 
+    /// "… still waiting" only for a done import that left files waiting (MatPhoto sends 0 for every other one, as for a cancelled one).
+    func testTheResultSaysStillWaitingOnlyWhenFilesWait() throws {
+        func run(_ state: String, waiting: String) throws -> ImportRun {
+            let json = Self.review.replacingOccurrences(of: #""state":"review""#, with: #""state":"\#(state)""#)
+                .replacingOccurrences(of: #""waiting":0"#, with: waiting)
+            return try JSONDecoder().decode(ImportRun.self, from: Data(json.utf8))
+        }
+
+        XCTAssertEqual(try run("done", waiting: #""waiting":3"#).stillWaiting, 3)
+        XCTAssertNil(try run("done", waiting: #""waiting":0"#).stillWaiting)
+        XCTAssertNil(try run("cancelled", waiting: #""waiting":0"#).stillWaiting)
+        XCTAssertNil(try run("failed", waiting: #""waiting":2"#).stillWaiting)
+        XCTAssertNil(try run("done", waiting: #""older":true"#).stillWaiting, "an older MatPhoto")
+    }
+
     /// What was changed goes first (decide, start false), then the move; its answer replaces the review. A name set to what it was changes nothing.
     @MainActor
     func testUnsavedEditsAreSavedBeforeAMove() async throws {

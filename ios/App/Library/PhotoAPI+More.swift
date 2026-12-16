@@ -192,6 +192,8 @@ struct ImportRun: Codable, Sendable {
     var isFinished: Bool { state == "done" || state == "failed" || state == "cancelled" }
     /// This MatPhoto skips single files, moves and merges (`import/{token}/move|merge`, `items/{id}/preview`).
     var canSort: Bool { canSkip != nil }
+    /// What the result says still waits: only a done import that left files in the import folder (MatPhoto sends 0 for every other one).
+    var stillWaiting: Int? { state == "done" ? waiting.flatMap { $0 > 0 ? $0 : nil } : nil }
 }
 
 struct ImportHistoryRow: Codable, Identifiable, Hashable, Sendable {

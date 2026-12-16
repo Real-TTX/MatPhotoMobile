@@ -150,11 +150,11 @@ final class ScreenshotTests: XCTestCase {
                             sleep(2)
                             shot(app, "10c-import-album")
                         }
-                        app.navigationBars.buttons.firstMatch.tap() // back to the review
+                        back(app) // back to the review
                         sleep(1)
                     }
                 }
-                app.navigationBars.buttons.firstMatch.tap() // back to the start of the import
+                back(app) // back to the start of the import
                 sleep(1)
             }
             app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "Schließen", "Close")).firstMatch.tap()
@@ -335,7 +335,7 @@ final class ScreenshotTests: XCTestCase {
             select.tap()
             sleep(1)
         }
-        app.navigationBars.buttons.firstMatch.tap() // back to the review
+        back(app) // back to the review
         sleep(1)
 
         let cleanup = app.descendants(matching: .any).matching(identifier: "cleanup").firstMatch
@@ -361,8 +361,9 @@ final class ScreenshotTests: XCTestCase {
             // the menu closes without a choice (a tap above it)
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.04)).tap()
             sleep(1)
-            if !app.buttons["importNow"].exists {
-                app.navigationBars.buttons.firstMatch.tap() // back to the review
+            // back to the review (a first tap may only close the menu)
+            for _ in 0..<3 where !app.buttons["importNow"].exists {
+                back(app)
                 sleep(1)
             }
         }
@@ -612,6 +613,92 @@ final class ScreenshotTests: XCTestCase {
         app.buttons["Wann immer iOS es zulässt"].firstMatch.tap()
     }
 
+    /// An album skipped with a photo imported out of it (MatPhoto's rule: the file's own Importieren wins over Überspringen of its album), every other
+    /// album skipped, the import and its result ("1 importiert · n warten weiter"): "Waiting for you" on the Backup tab, the viewer, the album, the review,
+    /// the result. `SCREENSHOT_IMPORT_FOLDER` names a folder waiting (copies of MatPhoto's samples on the test stack); it imports one photo into a new
+    /// album in "Import-Tests" of the library, the other files wait in the folder again.
+    func test12ImportOutOfASkippedAlbum() throws {
+        let folder = environment["SCREENSHOT_IMPORT_FOLDER"] ?? ""
+        try XCTSkipIf((environment["MATPHOTO_SERVER"] ?? "").isEmpty || (environment["MATPHOTO_TOKEN"] ?? "").isEmpty || folder.isEmpty,
+                      "no MatPhoto with a folder to import (SCREENSHOT_IMPORT_FOLDER)")
+        let app = launch(signedIn: true)
+        let tabs = app.tabBars.buttons
+        expect(tabs.element(boundBy: 3), in: app, "22-waiting", timeout: 30)
+        tabs.element(boundBy: 3).tap()
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "waitingFolder", folder)).firstMatch
+        for _ in 0..<4 where !(row.exists && row.isHittable) {
+            app.swipeUp()
+        }
+        expect(row, in: app, "22-waiting", timeout: 20)
+        shot(app, "22-waiting")
+        row.tap()
+        let start = app.buttons["importNow"]
+        expect(start, in: app, "22d-skipped-review", timeout: 120)
+        sleep(2)
+        let target = app.textFields["importTargetFolder"]
+        if target.waitForExistence(timeout: 5) {
+            target.tap()
+            target.typeText("Import-Tests\n")
+        }
+
+        // every album skipped through its page (Aktion › Überspringen); in the first one a photo imported from the viewer
+        let groups = app.buttons.matching(identifier: "importGroup")
+        expect(groups.firstMatch, in: app, "22d-skipped-review")
+        let count = groups.count
+        for index in 0..<count {
+            let group = groups.element(boundBy: index)
+            for _ in 0..<6 where !group.isHittable {
+                app.swipeUp()
+            }
+            group.tap()
+            let action = app.buttons["importGroupFate"]
+            expect(action, in: app, "22c-skipped-album", timeout: 10)
+            action.tap()
+            let skip = app.buttons["Überspringen"].firstMatch
+            expect(skip, in: app, "22c-skipped-album", timeout: 5)
+            skip.tap()
+            sleep(1)
+            if index == 0 {
+                // a new album under Import-Tests, never an album of the library the analysis matched
+                let album = app.buttons["importGroupAlbum"]
+                if album.waitForExistence(timeout: 2) {
+                    album.tap()
+                    let fresh = app.buttons["Neues Album"].firstMatch
+                    expect(fresh, in: app, "22c-skipped-album", timeout: 5)
+                    fresh.tap()
+                    sleep(1)
+                }
+                let tile = app.descendants(matching: .any).matching(identifier: "importTile").firstMatch
+                expect(tile, in: app, "22b-skipped-viewer", timeout: 10)
+                tile.tap()
+                let include = app.buttons["importViewer.include"]
+                expect(include, in: app, "22b-skipped-viewer", timeout: 10)
+                include.tap()
+                sleep(3)
+                shot(app, "22b-skipped-viewer")
+                app.buttons["importViewerClose"].tap()
+                sleep(2)
+                shot(app, "22c-skipped-album")
+            }
+            back(app) // back to the review
+            sleep(1)
+        }
+
+        for _ in 0..<6 {
+            app.swipeDown()
+        }
+        sleep(1)
+        shot(app, "22d-skipped-review")
+        XCTAssertTrue(start.isEnabled, "an import folder starts with every album skipped")
+        start.tap()
+        let result = app.descendants(matching: .any).matching(identifier: "importResult").firstMatch
+        expect(result, in: app, "22e-result", timeout: 120)
+        sleep(1)
+        shot(app, "22e-result")
+        XCTAssertTrue(result.label.hasPrefix("1 "), "one photo imported: \(result.label)")
+        app.buttons["importDone"].tap()
+    }
+
     /// A video in the viewer: opened through the link of the widgets (`SCREENSHOT_VIDEO` = its media id in library 1), played, the controls of the
     /// player shown by a tap, the bars of the viewer back by another.
     func test9Video() throws {
@@ -662,6 +749,16 @@ final class ScreenshotTests: XCTestCase {
         start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: app.frame.height / 3)))
         shot(app, name)
         XCTAssertNotEqual(handle.value as? String, before, "the drag went to no other month")
+    }
+
+    /// The back button of the page on top – in the import sheet the bar of the tab under it comes first among the navigation bars.
+    private func back(_ app: XCUIApplication) {
+        let button = app.navigationBars.buttons["BackButton"].firstMatch
+        if button.waitForExistence(timeout: 2) {
+            button.tap()
+        } else {
+            app.navigationBars.buttons.firstMatch.tap()
+        }
     }
 
     /// Waits for the element; when it does not come, keeps what the screen showed and its tree of elements (`<name>-failed.png/.txt`).

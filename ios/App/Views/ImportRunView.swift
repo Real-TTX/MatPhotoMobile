@@ -168,6 +168,7 @@ struct ImportRunView: View {
                     .multilineTextAlignment(.trailing)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                    .accessibilityIdentifier("importTargetFolder")
             }
         } header: {
             Text("Destination")

@@ -162,12 +162,19 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   image model". Screenshot `15f-inbox-rule-model` of `test5Inbox`.
 - **Sorting an import** (15.12.2026, MatPhoto's CONTRACT of that day, user: "Beim Import Vorgang sollte man auch erstmal überspringen können oder Alben
   zusammen fassen … die einzelnen Bilder verschieben"): `ImportReview` (`App/Views/ImportReview.swift`, `@Observable`, one per review, shared by its
-  pages): MatPhoto's answer and the edits not sent (`edited`, `revision`); edits go with `decide` (start false) before a move or a merge and when the
-  review is left (`disappeared`, the app to the background: `saveIfEdited`), one save after the other (`flush`); `move`/`merge` answer the whole
-  review, which replaces it; polling (`watch`, every 2 s while MatPhoto works) never twice; a cancelled load says nothing; `ImportFailureAlert` shows a
-  refusal on the page on top only. Pages: `ImportRunView` (Ziel – Bibliothek, Neue Alben in –; one `ImportGroupRow` per group: name, action chip, dates ·
-  place · count, a strip with "+N"; its long press: Aktion, "Zusammenführen mit …"; "Aussortieren · n" folded, a row per reason; "n schon vorhanden",
-  "n nicht lesbar"; "Importieren"; the result "{n} importiert · {n} warten weiter"), `ImportFilesView` (a group – `ImportGroupHeader`: Albumname, Aktion
+  pages): MatPhoto's answer and the edits not sent (`edited`, `revision`); edits go with `decide` (start false) before a move or a merge and whenever
+  a page of the review goes – `ImportRunView` (`disappeared`; it goes already when a group is pushed), `ImportFilesView`, `ImportViewer` – and the app
+  to the background (`saveIfEdited`), one save after the other (`flush`); a name emptied is left out of a save (MatPhoto keeps its name: an empty one
+  refused the whole save), the start sends it. `move`/`merge` answer the whole review, which replaces it; polling (`watch`, every 2 s while MatPhoto
+  works) never twice; a cancelled load says nothing; `ImportFailureAlert` shows a refusal on the page on top only. A save refused after every page went
+  (`pages` empty: the sheet closed, the Backup tab popped, another page of the sidebar) goes to `ImportUnsaved`: "Änderungen nicht gespeichert" on the
+  page that stays (`ImportUnsavedAlert`: the import sheet while it is open – `sheetShown` –, else `MainView`), and the review is kept with its edits
+  (not after 409/404) – `ImportRunView` of that token takes it, until a save or MatPhoto's answer of another state replaces them. "Importieren" also
+  with every album skipped when the duplicates of an import folder go into the trash (`canStart`, as MatPhoto). Pages: `ImportRunView` (Ziel –
+  Bibliothek, Neue Alben in –; one `ImportGroupRow` per group: name, action chip, dates · place · count, a strip with "+N"; its long press: Aktion,
+  "Zusammenführen mit …"; "Aussortieren · n" folded, a row per reason; "n schon vorhanden", "n nicht lesbar"; "Importieren"; the result "{n} importiert ·
+  {n} warten weiter" only for a done import that left files waiting – `ImportRun.stillWaiting`, as the web –, else "Importiert n", nothing for a cancelled
+  one), `ImportFilesView` (a group – `ImportGroupHeader`: Albumname, Aktion
   Importieren / Importieren und ablehnen / Verwerfen / Überspringen or "Nicht importieren" when `canSkip` is false, Album with the path where names
   repeat, Zusammenführen mit … – or the files of one reason; all files in a grid, `MatLayout.columns` when wide; "Auswählen" with the bar Verschieben nach ›
   (the other groups, "Neues Album aus Auswahl …") · Importieren · Überspringen · Ablehnen · Verwerfen; a long press: `ImportFileMenu`), `ImportViewer`
@@ -176,8 +183,9 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   (`canSort` = `canSkip` sent); `ImportMove` (`group` null = a new group), `ImportMerge`. An older MatPhoto (no `canSkip`): no move, merge or per-file
   skip, one line that it needs a newer MatPhoto. In a skipped group a file can only be discarded or moved (importing it alone would do nothing).
 - **Waiting for you** (`App/Views/WaitingViews.swift`): `WaitingList` reads `import/waiting` of EVERY MatPhoto connected (not only this device; a row
-  with `review` – a review left open, also with `count` 0 – says "Weiter prüfen", else "Einsortieren"; `isOwn`: this device's folder by
-  `BackupDevice.id`); `ImportOpenView` opens a row with the API of its own MatPhoto (the MatPhoto shown never changes): the review left open, `backup/sort`
+  with `review` – a review left open, also with `count` 0 – says "Weiter prüfen", else "Einsortieren" – ids `waitingFolder.review` / `waitingFolder`;
+  `isOwn`: this device's folder by `BackupDevice.id`, looked for only in a MatPhoto with a target of the backup switched on – the device of its status,
+  else `GET backup/device`: every `backup/*` call makes the device in MatPhoto, which must never happen where it does not back up); `ImportOpenView` opens a row with the API of its own MatPhoto (the MatPhoto shown never changes): the review left open, `backup/sort`
   for this device's folder, else `POST import {storage, path, move: true}`; done → that MatPhoto's library syncs when it is the one shown. On the Backup
   tab (under "Jetzt", pushed in its stack, the tab bar hidden while choosing) and in the import sheet.
 - **The import rules and the fates of the review** (MatPhoto `docs/INBOX-RULES.md`, step 3): `ImportItem.fate`/`rule` (`ImportRule`: reason,
@@ -238,7 +246,9 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   development language and the fallback of every other language; plurals in `Localizable.stringsdict` of `en.lproj` and `de.lproj` ("1 photo", "1 Foto");
   Settings › Language opens the settings of iOS. `node scripts/check-strings.mjs` lists the texts of the code without a German key – run it before a commit.
   Add every new key to both German files that need it; never `Text(flag ? "a" : "b")` (ambiguous: `String(localized:)` in both branches). The same English word in two meanings
-  needs two keys ("Share" = Teilen, "Shared folder" = Freigabe).
+  needs two keys ("Share" = Teilen, "Shared folder" = Freigabe); where the English stays the same word, the second key keeps it as its default
+  (`String(localized: "Import (page)", defaultValue: "Import")` – the page Import; "Import" = Importieren is the action). A line with several counts
+  goes into the stringsdicts with one variable per count ("%lld imported · %lld duplicates · %lld failed").
 
 ## Build / test
 

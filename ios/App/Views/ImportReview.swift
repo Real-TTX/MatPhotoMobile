@@ -83,17 +83,17 @@ final class ImportReview {
         cleanup.first { $0.reason == reason }?.entries ?? []
     }
 
-    /// "Import" may start: a group imports or discards, a file is discarded – or nothing is left to decide (everything is in the library already), or
-    /// the files of an import folder the library has already go into the trash (every album skipped).
+    /// "Import" may start (as MatPhoto): a file is imported, rejected or discarded – or nothing is left to decide (everything is in the library
+    /// already), or the files lie in an import folder: what is not imported waits there for the person (every album skipped too; the duplicates go into
+    /// the trash).
     var canStart: Bool {
-        groups.isEmpty || groups.contains { $0.include || $0.fate == "discard" } || groups.flatMap(\.items).contains { $0.fate == "discard" }
-            || (run?.inbox == true && !(run?.duplicates ?? []).isEmpty)
+        groups.isEmpty || run?.inbox == true || groups.contains { group in group.items.contains { group.acts(on: $0) } }
     }
 
-    /// What may become of a file (the menu of a tile, the viewer): in a skipped group only discarding or "as the album" change something.
+    /// What may become of a file (the menu of a tile, the viewer) – also in a skipped album: Import or Reject there imports the file out of it.
     func actions(for item: ImportItem, in group: ImportGroup) -> [ImportFileAction] {
-        var actions: [ImportFileAction] = group.include ? [.include, .reject, .discard] : [.discard]
-        if group.include && canSkipFiles {
+        var actions: [ImportFileAction] = [.include, .reject, .discard]
+        if canSkipFiles {
             actions.append(.skip)
         }
 
@@ -190,6 +190,11 @@ final class ImportReview {
                 groups[g].items[i].fate = fate
                 if let dismissed, groups[g].items[i].rule != nil {
                     groups[g].items[i].rule?.dismissed = dismissed
+                }
+                // Reject chosen in a skipped album for a file its rule rejected: the person's own, so it is imported out of the album (MatPhoto keeps a
+                // fate its rule gave waiting with the album) – the rule is taken back
+                if !groups[g].include && groups[g].items[i].ruleGave && fate == "reject" {
+                    groups[g].items[i].rule?.dismissed = true
                 }
             }
         }

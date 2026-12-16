@@ -328,8 +328,8 @@ struct ImportGroupRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
+            // every tile shows what becomes of its file (in a skipped album a photo imported out of it is not dimmed)
             ImportStrip(review: review, entries: group.items.map { (item: $0, group: group) })
-                .opacity(group.include ? 1 : 0.5)
             if review.failedGroup == group.id, let failure = review.failure {
                 Text(failure)
                     .font(.caption)

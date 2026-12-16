@@ -98,6 +98,13 @@ struct ImportItem: Codable, Identifiable, Hashable, Sendable {
     var hasThumb: Bool? = nil
 
     var isCleanup: Bool { rule.map { !$0.dismissed } ?? false }
+
+    /// Its fate is the one its rule gave (a rule that rejects or discards, the file not taken out of "Clean up") – MatPhoto's `ImportService.RuleGave`:
+    /// in a skipped album such a file waits with the album, a fate the person gave it does not.
+    var ruleGave: Bool {
+        guard let fate, let rule, !rule.dismissed else { return false }
+        return (rule.then == "reject" && fate == "reject") || (rule.then == "discard" && fate == "discard")
+    }
 }
 
 /// Why a file is in "Clean up": the words of the rule, what it does (`suggest`, `reject`, `discard`), whether the person took it back out.
@@ -129,11 +136,24 @@ struct ImportGroup: Codable, Identifiable, Hashable, Sendable {
     /// What becomes of its files: `import`, `reject`, `discard` (nil from an older MatPhoto: import); `include` false = skipped (the fate is kept).
     var fate: String?
 
-    /// What becomes of a file of this group: its own fate, else the group's; every file of a skipped group is skipped unless its own fate is `discard`.
+    /// What becomes of a file of this group: its own fate, else the group's. In a skipped group a file waits with it unless the person gave it a fate of
+    /// its own – Import or Reject imports it out of the skipped album, Discard discards it –; a Reject its rule gave waits too (MatPhoto's
+    /// `ImportService.Imports` and `Discards`).
     func fate(of item: ImportItem) -> String {
-        if item.fate == "discard" { return "discard" }
-        guard include else { return "skip" }
+        guard include else {
+            switch item.fate {
+            case "discard": return "discard"
+            case "import", "reject": return item.ruleGave ? "skip" : item.fate ?? "skip"
+            default: return "skip"
+            }
+        }
+
         return item.fate ?? fate ?? "import"
+    }
+
+    /// Whether the run does something with a file of this group (imports, rejects or discards it) – MatPhoto refuses a start where nothing does.
+    func acts(on item: ImportItem) -> Bool {
+        fate(of: item) != "skip"
     }
 
     /// The action of the group as the review shows it: its fate, or `skip`.

@@ -132,29 +132,28 @@ struct ImportFilesView: View {
         .onDisappear { review.saveIfEdited() }
     }
 
-    /// The bar while files are chosen: Move to … · Import · Skip · Reject · Discard (in a skipped album only discarding changes something).
+    /// The bar while files are chosen: Move to … · Import · Skip · Reject · Discard (in a skipped album too: Import or Reject imports them out of it).
     @ViewBuilder
     private func bar(_ entries: [(item: ImportItem, group: ImportGroup)]) -> some View {
         let chosen = entries.filter { selection.contains($0.item.id) }.map(\.item.id)
-        let included = groupID.flatMap { review.group($0)?.include } ?? true
 
         if review.canSort {
             ImportMoveMenu(review: review, ids: chosen, from: groupID) { naming = chosen }
             Spacer()
         }
 
-        barButton(.include, chosen, enabled: included)
+        barButton(.include, chosen)
         if review.canSkipFiles {
             Spacer()
-            barButton(.skip, chosen, enabled: included)
+            barButton(.skip, chosen)
         }
         Spacer()
-        barButton(.reject, chosen, enabled: included)
+        barButton(.reject, chosen)
         Spacer()
-        barButton(.discard, chosen, enabled: true)
+        barButton(.discard, chosen)
     }
 
-    private func barButton(_ action: ImportFileAction, _ ids: [String], enabled: Bool) -> some View {
+    private func barButton(_ action: ImportFileAction, _ ids: [String]) -> some View {
         Button(role: action == .discard ? .destructive : nil) {
             review.apply(action, to: ids)
             selecting = false
@@ -162,7 +161,7 @@ struct ImportFilesView: View {
         } label: {
             Label(action.title, systemImage: action.icon)
         }
-        .disabled(ids.isEmpty || !enabled || review.busy)
+        .disabled(ids.isEmpty || review.busy)
         .accessibilityIdentifier("importBar.\(action.rawValue)")
     }
 

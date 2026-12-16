@@ -222,7 +222,8 @@ final class ImportSortingTests: XCTestCase {
         XCTAssertEqual(StubServer.requests.last?.route, "GET import/t")
     }
 
-    /// The actions a file offers: in a skipped group only discarding; no skip of single files where they would be lost (or an older MatPhoto).
+    /// The actions a file offers – the same in a skipped album (Import or Reject imports it out of it); no skip of single files where they would be
+    /// lost (or an older MatPhoto).
     @MainActor
     func testTheActionsOfAFile() async throws {
         StubServer.answers = ["GET import/t": Self.review]
@@ -232,7 +233,7 @@ final class ImportSortingTests: XCTestCase {
         XCTAssertEqual(review.actions(for: group.items[0], in: group), [.include, .reject, .discard, .skip])
         XCTAssertEqual(review.actions(for: group.items[1], in: group), [.include, .reject, .discard, .skip, .asAlbum])
         let skipped = try XCTUnwrap(review.group("7"))
-        XCTAssertEqual(review.actions(for: skipped.items[0], in: skipped), [.discard, .asAlbum])
+        XCTAssertEqual(review.actions(for: skipped.items[0], in: skipped), [.include, .reject, .discard, .skip, .asAlbum])
         XCTAssertEqual(review.skipTitle, String(localized: "Skip"))
 
         StubServer.answers = ["GET import/t": Self.review.replacingOccurrences(of: #""canSkip":true"#, with: #""canSkip":false"#)]
@@ -248,26 +249,64 @@ final class ImportSortingTests: XCTestCase {
         XCTAssertFalse(review.canSkipFiles)
     }
 
-    /// Every album skipped: "Import" waits for something to do – unless the files of an import folder the library has already go into the trash.
+    /// Every album skipped: "Import" runs for an import folder (as MatPhoto: what is not imported waits there for the person, the automatic sorting leaves
+    /// it, the duplicates go into the trash); a folder of a storage waits for something to do – a photo imported out of a skipped album is something.
     @MainActor
-    func testEveryAlbumSkippedStartsOnlyWithDuplicatesOfAnImportFolder() async throws {
+    func testEveryAlbumSkippedStartsForAnImportFolderOrWithAPhotoImportedOutOfIt() async throws {
         let skipped = Self.review.replacingOccurrences(of: #"{"id":"4","fileName":"IMG_4.JPG","fate":"discard"}"#, with: #"{"id":"4","fileName":"IMG_4.JPG"}"#)
-        let duplicates = skipped.replacingOccurrences(of: #""duplicates":[]"#, with: #""duplicates":[{"id":"9","fileName":"IMG_9.JPG","duplicate":true}]"#)
         let review = ImportReview(token: "t", api: api())
 
         StubServer.answers = ["GET import/t": skipped]
         await review.refresh()
         XCTAssertTrue(review.canStart)
         review.setAction("skip", of: "5")
-        XCTAssertFalse(review.canStart, "nothing to do")
+        XCTAssertTrue(review.canStart, "an import folder: everything waits again")
 
-        StubServer.answers = ["GET import/t": duplicates]
+        StubServer.answers = ["GET import/t": skipped.replacingOccurrences(of: #""inbox":true"#, with: #""inbox":false"#)]
         await review.refresh()
-        XCTAssertTrue(review.canStart, "the duplicates of the import folder go into the trash")
+        review.setAction("skip", of: "5")
+        XCTAssertFalse(review.canStart, "a folder of a storage: nothing to do")
+        review.apply(.include, to: ["4"])
+        XCTAssertTrue(review.canStart, "a photo imported out of a skipped album")
+        review.apply(.skip, to: ["4"])
+        XCTAssertFalse(review.canStart)
+        review.apply(.discard, to: ["4"])
+        XCTAssertTrue(review.canStart, "a photo discarded")
+    }
 
-        StubServer.answers = ["GET import/t": duplicates.replacingOccurrences(of: #""inbox":true"#, with: #""inbox":false"#)]
+    /// MatPhoto's rule (`ImportService.Imports`): in a skipped album a file the person gave Import or Reject is imported out of it, one discarded is
+    /// discarded, the others wait – also one its rule rejected; Reject chosen by the person for such a file takes the rule back, so it is the person's.
+    @MainActor
+    func testAFileImportedOrRejectedOutOfASkippedAlbumAndOneItsRuleRejected() async throws {
+        let ruled = Self.review.replacingOccurrences(of: #""items":[{"id":"4","fileName":"IMG_4.JPG","fate":"discard"}]"#, with: #"""
+            "items":[{"id":"4","fileName":"IMG_4.JPG","fate":"import"},{"id":"6","fileName":"IMG_6.PNG","fate":"reject","rule":{"reason":"Bildschirmfotos","then":"reject","dismissed":false}},
+                     {"id":"8","fileName":"IMG_8.JPG","fate":"reject"},{"id":"10","fileName":"IMG_10.JPG","fate":"reject","rule":{"reason":"Videos","then":"suggest","dismissed":false}},
+                     {"id":"11","fileName":"IMG_11.JPG"},{"id":"12","fileName":"IMG_12.JPG","fate":"discard","rule":{"reason":"Unscharf","then":"discard","dismissed":false}}]
+            """#)
+        StubServer.answers = ["GET import/t": ruled]
+        let review = ImportReview(token: "t", api: api())
         await review.refresh()
-        XCTAssertFalse(review.canStart, "a folder of a storage: its duplicates stay where they are")
+        var group = try XCTUnwrap(review.group("7"))
+        XCTAssertFalse(group.include)
+        XCTAssertEqual(group.items.map { group.fate(of: $0) }, ["import", "skip", "reject", "reject", "skip", "discard"])
+        XCTAssertEqual(group.items.map(\.ruleGave), [false, true, false, false, false, true])
+
+        // the person rejects the screenshot its rule rejected: imported (rejected) out of the album, the rule taken back
+        review.apply(.reject, to: ["6"])
+        group = try XCTUnwrap(review.group("7"))
+        XCTAssertEqual(group.fate(of: group.items[1]), "reject")
+        XCTAssertEqual(group.items[1].rule?.dismissed, true)
+        let decision = ImportDecision.of(groups: review.groups, target: .init(library: "1", folder: ""), start: false)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(decision)) as? [String: Any])
+        let items = try XCTUnwrap(object["items"] as? [[String: Any]])
+        let sent = try XCTUnwrap(items.first { $0["id"] as? String == "6" })
+        XCTAssertEqual(sent["fate"] as? String, "reject")
+        XCTAssertEqual(sent["dismissed"] as? Bool, true)
+
+        // switched on again: every file as the album or its own fate
+        review.setAction("import", of: "7")
+        group = try XCTUnwrap(review.group("7"))
+        XCTAssertEqual(group.items.map { group.fate(of: $0) }, ["import", "reject", "reject", "reject", "import", "discard"])
     }
 
     /// A save refused after every page of the review went (the sheet closed): nobody sees the review's alert – the refusal goes to the page that stays

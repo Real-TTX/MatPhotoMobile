@@ -104,7 +104,8 @@ struct ImportStartView: View {
                 }
             }
             .matReadableWidth()
-            .navigationTitle("Import")
+            // the page (Import), not the action (Importieren): a key of its own
+            .navigationTitle(String(localized: "Import (page)", defaultValue: "Import"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

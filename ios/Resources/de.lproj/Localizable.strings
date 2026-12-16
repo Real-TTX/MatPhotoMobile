@@ -594,7 +594,8 @@
 /* Import: the review, sorting it, waiting for you (CONTRACT §5) */
 "Whole storage" = "Ganzer Speicher";
 "Move files (instead of copying)" = "Dateien verschieben (statt kopieren)";
-"%lld imported · %lld duplicates · %lld failed" = "%lld importiert · %lld Duplikate · %lld fehlgeschlagen";
+/* the title of the page Import; "Import" is the action (Importieren) */
+"Import (page)" = "Import";
 "Analysing" = "Wird analysiert";
 "Analysing …" = "Wird analysiert …";
 "Importing …" = "Wird importiert …";

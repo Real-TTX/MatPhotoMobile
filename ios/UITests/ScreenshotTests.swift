@@ -186,7 +186,7 @@ final class ScreenshotTests: XCTestCase {
         sleep(3)
         shot(app, "13-backup")
         // "Waiting for you": what waits in MatPhoto (this iPhone's backup, uploads, reviews left open); a row opens its review (left in its review)
-        let sortWaiting = app.buttons["waitingFolder"].firstMatch
+        let sortWaiting = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "waitingFolder")).firstMatch
         if sortWaiting.waitForExistence(timeout: 5) {
             sortWaiting.tap()
             if app.buttons["importNow"].waitForExistence(timeout: 90) {
@@ -301,7 +301,7 @@ final class ScreenshotTests: XCTestCase {
         let importButton = app.buttons["import"]
         expect(importButton, in: app, "15-inbox")
         importButton.tap()
-        let folder = app.buttons["waitingFolder"].firstMatch
+        let folder = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "waitingFolder")).firstMatch
         expect(folder, in: app, "15-inbox", timeout: 20)
         folder.tap()
         expect(app.buttons["importNow"], in: app, "15-inbox-review", timeout: 120)

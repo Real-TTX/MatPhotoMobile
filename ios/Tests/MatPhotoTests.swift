@@ -366,6 +366,26 @@ final class LanguageTests: XCTestCase {
         XCTAssertEqual(try text("Move %lld photos to the trash?", 1, in: "de"), "1 Foto in den Papierkorb legen?")
     }
 
+    /// The history of the import says "1 duplicate" (three counts in one line); the page Import is not the action Importieren.
+    func testTheImportHistorySaysOneDuplicateAndThePageIsNoAction() throws {
+        func bundle(_ language: String) throws -> Bundle {
+            try XCTUnwrap(Bundle(path: try XCTUnwrap(Bundle.main.path(forResource: language, ofType: "lproj"))))
+        }
+
+        func line(_ imported: Int, _ duplicates: Int, _ failed: Int, in language: String) throws -> String {
+            let format = try bundle(language).localizedString(forKey: "%lld imported · %lld duplicates · %lld failed", value: nil, table: nil)
+            return String.localizedStringWithFormat(format, imported, duplicates, failed)
+        }
+
+        XCTAssertEqual(try line(5, 1, 0, in: "en"), "5 imported · 1 duplicate · 0 failed")
+        XCTAssertEqual(try line(5, 2, 1, in: "en"), "5 imported · 2 duplicates · 1 failed")
+        XCTAssertEqual(try line(5, 1, 0, in: "de"), "5 importiert · 1 Duplikat · 0 fehlgeschlagen")
+        XCTAssertEqual(try line(1, 3, 2, in: "de"), "1 importiert · 3 Duplikate · 2 fehlgeschlagen")
+
+        XCTAssertEqual(try bundle("de").localizedString(forKey: "Import (page)", value: nil, table: nil), "Import")
+        XCTAssertEqual(try bundle("de").localizedString(forKey: "Import", value: nil, table: nil), "Importieren")
+    }
+
     func testDevelopmentLanguageIsEnglish() {
         XCTAssertEqual(Bundle.main.developmentLocalization, "en")
         XCTAssertTrue(Bundle.main.localizations.contains("en"))

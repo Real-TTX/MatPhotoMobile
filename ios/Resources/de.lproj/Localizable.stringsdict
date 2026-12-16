@@ -168,6 +168,44 @@
 			<string>%lld warten weiter</string>
 		</dict>
 	</dict>
+	<key>%lld imported · %lld duplicates · %lld failed</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@imported@ · %#@duplicates@ · %#@failed@</string>
+		<key>imported</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld importiert</string>
+			<key>other</key>
+			<string>%lld importiert</string>
+		</dict>
+		<key>duplicates</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld Duplikat</string>
+			<key>other</key>
+			<string>%lld Duplikate</string>
+		</dict>
+		<key>failed</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld fehlgeschlagen</string>
+			<key>other</key>
+			<string>%lld fehlgeschlagen</string>
+		</dict>
+	</dict>
 	<key>%lld waiting</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>

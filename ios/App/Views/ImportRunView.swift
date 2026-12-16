@@ -42,7 +42,7 @@ struct ImportRunView: View {
             }
         }
         .matReadableWidth()
-        .navigationTitle(review.run?.source?.name ?? String(localized: "Import"))
+        .navigationTitle(review.run?.source?.name ?? String(localized: "Import (page)", defaultValue: "Import"))
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: ImportPage.self) { page in
             ImportFilesView(review: review, page: page)

@@ -139,8 +139,8 @@ struct WaitingRowView: View {
             .contentShape(Rectangle())
         }
         .foregroundStyle(.primary)
-        .accessibilityIdentifier("waitingFolder")
-        .accessibilityValue(row.folder.review != nil ? "review" : "")
+        // a row with a review left open has an id of its own (the tests); VoiceOver reads "Continue review" from the row
+        .accessibilityIdentifier(row.folder.review != nil ? "waitingFolder.review" : "waitingFolder")
     }
 }
 

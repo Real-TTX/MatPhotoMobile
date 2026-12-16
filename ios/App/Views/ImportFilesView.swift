@@ -127,6 +127,9 @@ struct ImportFilesView: View {
         .onChange(of: phase) { _, phase in
             if phase == .background { review.saveIfEdited() }
         }
+        // the page goes (back, the sheet closed, another tab or page of the sidebar, the viewer over it): what was changed here is saved – the review's
+        // page went when this one was pushed and does not see it go
+        .onDisappear { review.saveIfEdited() }
     }
 
     /// The bar while files are chosen: Move to … · Import · Skip · Reject · Discard (in a skipped album only discarding changes something).
@@ -321,6 +324,7 @@ struct ImportViewer: View {
             .accessibilityIdentifier("importViewer")
         }
         .environment(\.colorScheme, .dark)
+        .onDisappear { review.saveIfEdited() }
     }
 
     /// Its album, date and place, the reason of its rule.

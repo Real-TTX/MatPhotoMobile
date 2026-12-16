@@ -2,7 +2,8 @@ import MatKit
 import SwiftUI
 
 /// One import: its analysis, the review (the destination, one row per suggested album, "Clean up", what the library has already), the import, the
-/// result. A row opens the album with all its files (`ImportFilesView`). What the person changed is saved when the page is left.
+/// result. A row opens the album with all its files (`ImportFilesView`). What the person changed is saved when the page is left; a review whose edits
+/// MatPhoto refused then opens with them (`ImportUnsaved`).
 struct ImportRunView: View {
     @State private var review: ImportReview
     @State private var confirmCancel = false
@@ -12,7 +13,12 @@ struct ImportRunView: View {
 
     /// `onImported`: once, when the import is done (the library of that MatPhoto syncs).
     init(token: String, api: PhotoAPI, targets: [ImportSources.Target] = [], onImported: @escaping () -> Void = {}) {
-        _review = State(initialValue: ImportReview(token: token, api: api, targets: targets, onImported: onImported))
+        if let kept = ImportUnsaved.shared.kept(token) {
+            kept.onImported = onImported
+            _review = State(initialValue: kept)
+        } else {
+            _review = State(initialValue: ImportReview(token: token, api: api, targets: targets, onImported: onImported))
+        }
     }
 
     var body: some View {

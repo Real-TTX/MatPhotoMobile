@@ -266,6 +266,8 @@ struct MainView: View {
         .sheet(isPresented: $reconnecting) {
             SignInView(server: model.current?.serverURL) { reconnecting = false }
         }
+        // a review left with edits MatPhoto refused (the Backup tab, the sheet of the import closed): said here
+        .modifier(ImportUnsavedAlert(sheet: false))
         .fullScreenCover(item: $opened) { item in
             if let library = model.library, let account = model.account {
                 // the photo among those of the timeline (a rejected one alone)

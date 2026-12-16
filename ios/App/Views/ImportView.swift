@@ -130,6 +130,8 @@ struct ImportStartView: View {
                 if back { Task { await reload() } }
             }
         }
+        // a review left with edits MatPhoto refused: said here while the sheet is open
+        .modifier(ImportUnsavedAlert(sheet: true))
     }
 
     private func load() async {

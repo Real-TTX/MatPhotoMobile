@@ -129,6 +129,26 @@ final class ImportSortingTests: XCTestCase {
 
     override func setUp() {
         StubServer.reset()
+        MainActor.assumeIsolated {
+            ImportUnsaved.shared.forget("t")
+            ImportUnsaved.shared.notice = nil
+        }
+    }
+
+    /// A name emptied is left out of a save (MatPhoto keeps its name; "" would refuse the whole save); the start sends it, MatPhoto names the album.
+    func testAnEmptyNameIsLeftOutOfASaveButNotOfTheStart() throws {
+        var run = try JSONDecoder().decode(ImportRun.self, from: Data(Self.review.utf8))
+        run.groups[0].name = "  "
+        func names(start: Bool) throws -> [Any?] {
+            let decision = ImportDecision.of(groups: run.groups, target: .init(library: "1", folder: ""), start: start)
+            let object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(decision)) as? [String: Any])
+            return try XCTUnwrap(object["groups"] as? [[String: Any]]).map { $0["name"] }
+        }
+
+        let saved = try names(start: false)
+        XCTAssertNil(saved[0], "left out: MatPhoto keeps the name it has")
+        XCTAssertEqual(saved[1] as? String, "Oma 80")
+        XCTAssertEqual(try names(start: true)[0] as? String, "", "the start sends it: MatPhoto says which album needs a name")
     }
 
     /// What was changed goes first (decide, start false), then the move; its answer replaces the review. A name set to what it was changes nothing.
@@ -211,6 +231,54 @@ final class ImportSortingTests: XCTestCase {
         await review.refresh()
         XCTAssertFalse(review.canSort)
         XCTAssertFalse(review.canSkipFiles)
+    }
+
+    /// A save refused after every page of the review went (the sheet closed): nobody sees the review's alert – the refusal goes to the page that stays
+    /// and the review is kept with its edits until they are saved. A page shown says it itself; a review no longer open keeps nothing.
+    @MainActor
+    func testASaveRefusedAfterTheReviewWasLeftIsKeptAndSaid() async throws {
+        StubServer.answers = ["GET import/t": Self.review]
+        StubServer.refusals = ["POST import/t/decide": (400, #"{"message":"Neue Alben nie in den Importordner.","field":"target.folder"}"#)]
+        let review = ImportReview(token: "t", api: api())
+        await review.refresh()
+        let unsaved = ImportUnsaved.shared
+
+        // a page shows the refusal itself
+        review.pageShown("review")
+        review.apply(.skip, to: ["1"])
+        let shownSave = await review.flush()
+        XCTAssertFalse(shownSave)
+        XCTAssertEqual(review.failure, "Neue Alben nie in den Importordner.")
+        XCTAssertNil(unsaved.kept("t"))
+        XCTAssertNil(unsaved.notice)
+
+        // left: the save when the page went is refused – said on the page that stays, the edits kept
+        review.pageGone("review")
+        review.failure = nil
+        let leftSave = await review.flush()
+        XCTAssertFalse(leftSave)
+        XCTAssertTrue(unsaved.kept("t") === review)
+        XCTAssertEqual(unsaved.notice, ImportUnsaved.Notice(message: "Neue Alben nie in den Importordner.", kept: true))
+        XCTAssertTrue(review.edited)
+        XCTAssertEqual(review.group("5")?.items.first?.fate, "skip")
+
+        // opened again (reading it keeps the edits) and saved: nothing kept any more
+        await review.refresh()
+        XCTAssertEqual(review.group("5")?.items.first?.fate, "skip")
+        StubServer.refusals = [:]
+        StubServer.answers["POST import/t/decide"] = Self.review
+        let saved = await review.flush()
+        XCTAssertTrue(saved)
+        XCTAssertNil(unsaved.kept("t"))
+
+        // no longer in review: said, nothing kept
+        unsaved.notice = nil
+        StubServer.refusals = ["POST import/t/decide": (409, #"{"message":"Der Import wird nicht mehr geprüft.","field":null}"#)]
+        review.apply(.reject, to: ["1"])
+        let gone = await review.flush()
+        XCTAssertFalse(gone)
+        XCTAssertNil(unsaved.kept("t"))
+        XCTAssertEqual(unsaved.notice, ImportUnsaved.Notice(message: "Der Import wird nicht mehr geprüft.", kept: false))
     }
 }
 

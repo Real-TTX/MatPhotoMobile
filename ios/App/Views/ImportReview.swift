@@ -3,7 +3,8 @@ import SwiftUI
 
 /// One review of MatPhoto's import, shared by its pages (the groups, a group with all its files, the viewer): what MatPhoto answered and what the
 /// person changed and has not sent yet. Every edit marks it `edited`; the edits go to MatPhoto with `decide` (start false) before a move or a merge and
-/// when the review is left (`saveIfEdited`), one save after the other. Move and merge answer the whole review, which then replaces what is shown.
+/// when a page of the review goes (`saveIfEdited`), one save after the other. Move and merge answer the whole review, which then replaces what is shown.
+/// A save refused after every page went is kept with its edits (`ImportUnsaved`): the page that stays says so, opening the review again shows them.
 @MainActor
 @Observable
 final class ImportReview {
@@ -29,7 +30,8 @@ final class ImportReview {
     /// The pages of the review shown, the top one last: only it shows `failure` (the review, a group, the viewer).
     private(set) var pages: [String] = []
 
-    private let onImported: () -> Void
+    /// Once, when the import is done; set again by the page that opens a review kept with refused edits.
+    @ObservationIgnored var onImported: () -> Void
     /// Counts the edits: an answer to a save keeps what was changed while it was under way.
     @ObservationIgnored private var revision = 0
     @ObservationIgnored private var lastSave: Task<Bool, Never>?
@@ -301,6 +303,10 @@ final class ImportReview {
             return true
         } catch {
             report(error)
+            // every page of the review went (closed, left): nobody sees `failure` – the page that stays says it, the edits are kept for the next opening
+            if pages.isEmpty, !Self.isCancellation(error) {
+                ImportUnsaved.shared.refused(self, error: error)
+            }
             return false
         }
     }
@@ -347,6 +353,7 @@ final class ImportReview {
             }
 
             edited = false
+            ImportUnsaved.shared.forget(token)
             await refresh()
         }
     }
@@ -375,20 +382,21 @@ final class ImportReview {
     /// What MatPhoto answered while reading: what the person changed and has not sent stays.
     private func take(_ fresh: ImportRun) {
         let entersReview = run?.state != "review" && fresh.state == "review"
-        if entersReview || !edited {
+        if entersReview || !edited || fresh.state != "review" {
             accept(fresh)
         } else {
             run = fresh
         }
     }
 
-    /// The answer of MatPhoto replaces the review.
+    /// The answer of MatPhoto replaces the review (edits kept after a refusal are gone then).
     private func accept(_ fresh: ImportRun) {
         run = fresh
         groups = fresh.groups
         targetLibrary = fresh.target?.library ?? targetLibrary ?? targets.first?.id
         targetFolder = fresh.target?.folder ?? ""
         edited = false
+        ImportUnsaved.shared.forget(token)
         loadFailure = nil
         if fresh.state == "done" && !importedSent {
             importedSent = true
@@ -671,6 +679,75 @@ struct ImportFailureAlert: ViewModifier {
             }
             .onAppear { review.pageShown(page) }
             .onDisappear { review.pageGone(page) }
+    }
+}
+
+/// Reviews left with edits MatPhoto refused to save (the save when the last page of the review went): kept with the edits until they are saved, the
+/// review is cancelled or done – opening the review again (by its token) shows them with the refusal –, and the refusal for the page that stays
+/// (`ImportUnsavedAlert`).
+@MainActor
+@Observable
+final class ImportUnsaved {
+    static let shared = ImportUnsaved()
+
+    struct Notice: Equatable {
+        let message: String
+        /// The edits are kept (not when the review is no longer open).
+        let kept: Bool
+    }
+
+    /// The refusal to show.
+    var notice: Notice?
+    /// The import sheet is open: it shows the notice, else the tabs do.
+    var sheetShown = false
+    @ObservationIgnored private var reviews: [String: ImportReview] = [:]
+
+    /// The review of this token kept with its edits.
+    func kept(_ token: String) -> ImportReview? {
+        reviews[token]
+    }
+
+    func refused(_ review: ImportReview, error: Error) {
+        let status = (error as? MatAPIError)?.status
+        // not in review any more (409) or gone (404): nothing to keep
+        let keep = status != 409 && status != 404
+        if keep {
+            reviews[review.token] = review
+        }
+
+        notice = Notice(message: review.failure ?? error.localizedDescription, kept: keep)
+    }
+
+    func forget(_ token: String) {
+        reviews[token] = nil
+    }
+}
+
+/// "Changes not saved" (`ImportUnsaved`) on the page that stays: the import sheet while it is open (`sheet`), else the tabs.
+struct ImportUnsavedAlert: ViewModifier {
+    let sheet: Bool
+
+    func body(content: Content) -> some View {
+        let unsaved = ImportUnsaved.shared
+        let shown = unsaved.notice != nil && unsaved.sheetShown == sheet
+        content
+            .alert("Changes not saved", isPresented: Binding(get: { shown }, set: { if !$0 { unsaved.notice = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(Self.message(unsaved.notice))
+            }
+            .onAppear {
+                if sheet { unsaved.sheetShown = true }
+            }
+            .onDisappear {
+                if sheet { unsaved.sheetShown = false }
+            }
+    }
+
+    /// MatPhoto's words, and that the edits wait for the review when they are kept.
+    static func message(_ notice: ImportUnsaved.Notice?) -> String {
+        guard let notice else { return "" }
+        return notice.kept ? String(localized: "\(notice.message)\n\nYour changes are kept until you continue the review.") : notice.message
     }
 }
 

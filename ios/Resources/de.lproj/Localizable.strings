@@ -621,6 +621,8 @@
 "%lld unreadable" = "%lld nicht lesbar";
 "Duplicates" = "Duplikate";
 "Continue review" = "Weiter prüfen";
+"Changes not saved" = "Änderungen nicht gespeichert";
+"%@\n\nYour changes are kept until you continue the review." = "%@\n\nDeine Änderungen bleiben erhalten, bis du weiter prüfst.";
 
 /* Import rules */
 "Import rules need a newer MatPhoto." = "Importregeln brauchen ein neueres MatPhoto.";

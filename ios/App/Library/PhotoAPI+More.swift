@@ -217,7 +217,8 @@ struct ImportDecision: Encodable, Sendable {
 
     struct Group: Encodable, Sendable {
         let id: String
-        let name: String
+        /// Nil: left out, MatPhoto keeps the name it has.
+        let name: String?
         let include: Bool
         let existingAlbum: String?
         var fate: String?
@@ -225,7 +226,7 @@ struct ImportDecision: Encodable, Sendable {
         func encode(to encoder: Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encode(id, forKey: .id)
-            try container.encode(name, forKey: .name)
+            try container.encodeIfPresent(name, forKey: .name)
             try container.encode(include, forKey: .include)
             // null = a new folder (the key is sent: left out it would keep the album chosen before)
             try container.encode(existingAlbum, forKey: .existingAlbum)
@@ -256,11 +257,16 @@ struct ImportDecision: Encodable, Sendable {
     let start: Bool
     var items: [Item]? = nil
 
-    /// The decision of the review as the person left it: every group with its fate, every file with a fate of its own or a rule.
+    /// The decision of the review as the person left it: every group with its fate, every file with a fate of its own or a rule. A name emptied is left
+    /// out of a save (MatPhoto keeps its name; an empty one would refuse the whole save, also the one when the review is left); the start sends it, so
+    /// MatPhoto names the album that needs one.
     static func of(groups: [ImportGroup], target: Target, start: Bool) -> ImportDecision {
         ImportDecision(target: target,
-                       groups: groups.map { .init(id: $0.id, name: $0.name.trimmingCharacters(in: .whitespaces), include: $0.include, existingAlbum: $0.existingAlbum?.id,
-                                                  fate: $0.fate) },
+                       groups: groups.map { group in
+                           let name = group.name.trimmingCharacters(in: .whitespaces)
+                           return .init(id: group.id, name: name.isEmpty && !start ? nil : name, include: group.include, existingAlbum: group.existingAlbum?.id,
+                                        fate: group.fate)
+                       },
                        start: start,
                        items: groups.flatMap(\.items).filter { $0.fate != nil || $0.rule != nil }.map { .init(id: $0.id, fate: $0.fate, dismissed: $0.rule?.dismissed) })
     }

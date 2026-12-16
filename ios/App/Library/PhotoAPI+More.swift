@@ -212,6 +212,14 @@ struct ImportRun: Codable, Sendable {
     var isFinished: Bool { state == "done" || state == "failed" || state == "cancelled" }
     /// This MatPhoto skips single files, moves and merges (`import/{token}/move|merge`, `items/{id}/preview`).
     var canSort: Bool { canSkip != nil }
+    /// The name of the review: the folder of an import folder ("Backup Anna iPhone", as under "Waiting for you"), else the storage.
+    var title: String? {
+        if inbox == true, let path = source?.path, let folder = path.split(separator: "/").last, !folder.isEmpty {
+            return String(folder)
+        }
+
+        return source?.name
+    }
     /// What the result says still waits: only a done import that left files in the import folder (MatPhoto sends 0 for every other one).
     var stillWaiting: Int? { state == "done" ? waiting.flatMap { $0 > 0 ? $0 : nil } : nil }
 }

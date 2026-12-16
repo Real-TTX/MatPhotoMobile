@@ -100,6 +100,8 @@ struct ImportFilesView: View {
                 }
             }
         }
+        // while choosing, "Done" ends it (as Photos): the count has the room of the back button
+        .navigationBarBackButtonHidden(selecting)
         .toolbar(selecting ? .hidden : .visible, for: .tabBar)
         .overlay {
             if review.busy {

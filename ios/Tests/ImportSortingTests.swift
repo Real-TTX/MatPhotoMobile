@@ -26,6 +26,7 @@ final class ImportSortingTests: XCTestCase {
         XCTAssertEqual(run.canSkip, true)
         XCTAssertEqual(run.waiting, 0)
         XCTAssertTrue(run.canSort)
+        XCTAssertEqual(run.title, "Backup Anna iPhone", "a review of an import folder is named by the folder, not the library")
         let group = run.groups[0]
         XCTAssertEqual(group.items.map(\.hasThumb), [true, true, false])
         XCTAssertEqual(group.items.map { group.fate(of: $0) }, ["import", "skip", "import"])
@@ -44,6 +45,7 @@ final class ImportSortingTests: XCTestCase {
         XCTAssertNil(old.inbox)
         XCTAssertNil(old.waiting)
         XCTAssertFalse(old.canSort)
+        XCTAssertNil(old.title)
         XCTAssertNil(old.groups[0].items[0].hasThumb)
         XCTAssertEqual(old.groups[0].action, "import")
     }

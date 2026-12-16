@@ -42,11 +42,8 @@ struct ImportRunView: View {
             }
         }
         .matReadableWidth()
-        .navigationTitle(review.run?.source?.name ?? String(localized: "Import (page)", defaultValue: "Import"))
+        .navigationTitle(review.run?.title ?? String(localized: "Import (page)", defaultValue: "Import"))
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(for: ImportPage.self) { page in
-            ImportFilesView(review: review, page: page)
-        }
         .toolbar {
             if review.run?.state == "review" {
                 ToolbarItem(placement: .confirmationAction) {
@@ -105,7 +102,11 @@ struct ImportRunView: View {
         if !review.groups.isEmpty {
             Section("Albums") {
                 ForEach(review.groups) { group in
-                    NavigationLink(value: ImportPage.group(group.id)) {
+                    // a link with its page, not a value: this page is itself pushed by `navigationDestination(item:)` (Waiting for you, the
+                    // recent imports), which stays on top of a value pushed after it – the group showed under the review again
+                    NavigationLink {
+                        ImportFilesView(review: review, page: .group(group.id))
+                    } label: {
                         ImportGroupRow(review: review, group: group)
                     }
                     .contextMenu { groupMenu(group) }
@@ -198,7 +199,9 @@ struct ImportRunView: View {
             Section {
                 DisclosureGroup(isExpanded: $cleanupOpen) {
                     ForEach(reasons, id: \.reason) { reason in
-                        NavigationLink(value: ImportPage.cleanup(reason.reason)) {
+                        NavigationLink {
+                            ImportFilesView(review: review, page: .cleanup(reason.reason))
+                        } label: {
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack(alignment: .firstTextBaseline) {
                                     Text(reason.reason).font(.subheadline.weight(.semibold))
@@ -229,9 +232,10 @@ struct ImportRunView: View {
                         .accessibilityIdentifier("importRules")
                     }
                 } label: {
+                    // the id on the label: on the DisclosureGroup it named every row inside it (the reasons, the rules) "cleanup"
                     Label(String(localized: "Clean up · \(count)"), systemImage: "line.3.horizontal.decrease.circle")
+                        .accessibilityIdentifier("cleanup")
                 }
-                .accessibilityIdentifier("cleanup")
             }
         }
     }

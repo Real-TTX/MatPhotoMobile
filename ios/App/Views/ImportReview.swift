@@ -83,9 +83,11 @@ final class ImportReview {
         cleanup.first { $0.reason == reason }?.entries ?? []
     }
 
-    /// "Import" may start: a group imports or discards, a file is discarded – or nothing is left to decide (everything is in the library already).
+    /// "Import" may start: a group imports or discards, a file is discarded – or nothing is left to decide (everything is in the library already), or
+    /// the files of an import folder the library has already go into the trash (every album skipped).
     var canStart: Bool {
         groups.isEmpty || groups.contains { $0.include || $0.fate == "discard" } || groups.flatMap(\.items).contains { $0.fate == "discard" }
+            || (run?.inbox == true && !(run?.duplicates ?? []).isEmpty)
     }
 
     /// What may become of a file (the menu of a tile, the viewer): in a skipped group only discarding or "as the album" change something.

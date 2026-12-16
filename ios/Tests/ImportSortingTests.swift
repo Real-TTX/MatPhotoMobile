@@ -248,6 +248,28 @@ final class ImportSortingTests: XCTestCase {
         XCTAssertFalse(review.canSkipFiles)
     }
 
+    /// Every album skipped: "Import" waits for something to do – unless the files of an import folder the library has already go into the trash.
+    @MainActor
+    func testEveryAlbumSkippedStartsOnlyWithDuplicatesOfAnImportFolder() async throws {
+        let skipped = Self.review.replacingOccurrences(of: #"{"id":"4","fileName":"IMG_4.JPG","fate":"discard"}"#, with: #"{"id":"4","fileName":"IMG_4.JPG"}"#)
+        let duplicates = skipped.replacingOccurrences(of: #""duplicates":[]"#, with: #""duplicates":[{"id":"9","fileName":"IMG_9.JPG","duplicate":true}]"#)
+        let review = ImportReview(token: "t", api: api())
+
+        StubServer.answers = ["GET import/t": skipped]
+        await review.refresh()
+        XCTAssertTrue(review.canStart)
+        review.setAction("skip", of: "5")
+        XCTAssertFalse(review.canStart, "nothing to do")
+
+        StubServer.answers = ["GET import/t": duplicates]
+        await review.refresh()
+        XCTAssertTrue(review.canStart, "the duplicates of the import folder go into the trash")
+
+        StubServer.answers = ["GET import/t": duplicates.replacingOccurrences(of: #""inbox":true"#, with: #""inbox":false"#)]
+        await review.refresh()
+        XCTAssertFalse(review.canStart, "a folder of a storage: its duplicates stay where they are")
+    }
+
     /// A save refused after every page of the review went (the sheet closed): nobody sees the review's alert – the refusal goes to the page that stays
     /// and the review is kept with its edits until they are saved. A page shown says it itself; a review no longer open keeps nothing.
     @MainActor

@@ -118,12 +118,18 @@ case "${1:-test}" in
     elif [ -n "${SCREENSHOT_CLASS:-}" ]; then
       only="-only-testing:${app}UITests/$SCREENSHOT_CLASS"
     fi
-    TEST_RUNNER_SCREENSHOT_DIR="$PWD/build/screenshots" \
+    # the runner in the simulator writes the pictures: onto the Mac mini's second disk it may not (macOS asks on its screen, nobody answers,
+    # the test stands still), so they take the way over /tmp
+    shots=$(mktemp -d /tmp/matphoto-shots.XXXXXX)
+    ok=0
+    TEST_RUNNER_SCREENSHOT_DIR="$shots" \
     TEST_RUNNER_MATPHOTO_SERVER="${MATPHOTO_SERVER:-}" TEST_RUNNER_MATPHOTO_TOKEN="${MATPHOTO_TOKEN:-}" \
     TEST_RUNNER_SCREENSHOT_LANGUAGE="${SCREENSHOT_LANGUAGE:-de}" TEST_RUNNER_SCREENSHOT_LOCALE="${SCREENSHOT_LOCALE:-de_DE}" \
       xcode -scheme "${app}Screenshots" -destination "id=$udid" -resultBundlePath build/screenshots.xcresult \
-        $only test
+        $only test || ok=$?
+    cp -R "$shots/." build/screenshots/ && rm -rf "$shots"
     ls build/screenshots
+    exit $ok
     ;;
   widget-shots)
     # MatPhoto's widgets on the home screen, light and dark (WidgetScreenshotTests): the app fills their feed from the test MatPhoto, the test adds them

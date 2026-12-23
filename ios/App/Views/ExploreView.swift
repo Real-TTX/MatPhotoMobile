@@ -18,6 +18,7 @@ struct ExploreView: View {
                     if library.hasFavorites {
                         NavigationLink {
                             PhotosOf(title: String(localized: "Favorites"), library: library, api: api) { library.favorites }
+                                .matPushedPage(ground: nil)
                         } label: {
                             FavoritesCard(library: library, api: api)
                         }
@@ -135,6 +136,7 @@ struct PeopleRow: View {
         VStack(alignment: .leading, spacing: 10) {
             ExploreHeading(title: String(localized: "People")) {
                 PeopleView(library: library, api: api)
+                    .matPushedPage(ground: nil)
             }
             .accessibilityIdentifier("allPeople")
 
@@ -143,6 +145,7 @@ struct PeopleRow: View {
                     ForEach(people) { person in
                         NavigationLink {
                             PersonView(person: person, library: library, api: api)
+                                .matPushedPage(ground: nil)
                         } label: {
                             VStack(spacing: 6) {
                                 FaceImage(faceId: person.coverFaceId, api: api, size: 76)
@@ -231,6 +234,7 @@ struct CardRow: View {
             VStack(alignment: .leading, spacing: 10) {
                 ExploreHeading(title: section.title) {
                     ExploreAllView(section: section, cards: cards, library: library, api: api)
+                        .matPushedPage(ground: nil)
                 }
                 .accessibilityIdentifier("exploreAll.\(section.rawValue)")
 
@@ -239,6 +243,7 @@ struct CardRow: View {
                         ForEach(cards) { card in
                             NavigationLink {
                                 ScopeView(card: card, library: library, api: api)
+                                    .matPushedPage(ground: nil)
                             } label: {
                                 ExploreCardView(card: card, library: library, api: api)
                             }
@@ -281,6 +286,7 @@ struct ExploreAllView: View {
                 ForEach(shown) { card in
                     NavigationLink {
                         ScopeView(card: card, library: library, api: api)
+                            .matPushedPage(ground: nil)
                     } label: {
                         ExploreCardView(card: card, library: library, api: api, width: nil)
                     }
@@ -537,6 +543,7 @@ struct PeopleView: View {
         ForEach(people) { person in
             NavigationLink {
                 PersonView(person: person, library: library, api: api)
+                    .matPushedPage(ground: nil)
             } label: {
                 PersonCard(person: person, api: api)
             }

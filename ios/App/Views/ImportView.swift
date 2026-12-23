@@ -130,9 +130,11 @@ struct ImportStartView: View {
                 ImportRunView(token: token, api: api, targets: sources?.targets ?? []) {
                     Task { await library.syncAnew() }
                 }
+                .matPushedPage()
             }
             .navigationDestination(item: $openedRow) { row in
                 ImportOpenView(row: row)
+                    .matPushedPage()
             }
             .alert("That did not work", isPresented: Binding(get: { failure != nil && sources != nil }, set: { if !$0 { failure = nil } })) {
                 Button("OK", role: .cancel) {}

@@ -20,6 +20,7 @@ struct SettingsView: View {
                     ForEach(model.connections) { connection in
                         NavigationLink {
                             ConnectionView(connection: connection)
+                                .matPushedPage()
                         } label: {
                             ConnectionRow(connection: connection, shown: connection.id == model.current?.id && model.matphotos.count > 1,
                                           stop: ConnectionStop.of(connection, in: model))
@@ -76,6 +77,7 @@ struct SettingsView: View {
                     .accessibilityIdentifier("language")
                     NavigationLink {
                         AboutView()
+                            .matPushedPage()
                     } label: {
                         Text("About")
                     }
@@ -254,6 +256,7 @@ struct LibrariesSection: View {
             ForEach(library.libraries.filter(\.canWrite)) { lib in
                 NavigationLink {
                     TrashView(library: library, lib: lib)
+                        .matPushedPage(ground: nil)
                 } label: {
                     Label(library.libraries.count > 1 ? String(localized: "Trash of \(lib.name)") : String(localized: "Trash"), systemImage: "trash")
                 }
@@ -263,6 +266,7 @@ struct LibrariesSection: View {
             // below the trash, as MatPhoto's menu has it: the photos that are "not kept"
             NavigationLink {
                 RejectedView(library: library)
+                    .matPushedPage(ground: nil)
             } label: {
                 HStack {
                     Label("Rejected", systemImage: "hand.thumbsdown")
@@ -279,6 +283,7 @@ struct LibrariesSection: View {
             ForEach(library.libraries.filter(\.canWrite)) { lib in
                 NavigationLink {
                     InboxRulesView(api: library.api, library: lib.id, libraryName: lib.name)
+                        .matPushedPage()
                 } label: {
                     Label(library.libraries.count > 1 ? String(localized: "Import rules: \(lib.name)") : String(localized: "Import rules"),
                           systemImage: "line.3.horizontal.decrease.circle")

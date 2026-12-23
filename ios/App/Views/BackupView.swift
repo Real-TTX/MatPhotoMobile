@@ -64,6 +64,7 @@ struct BackupView: View {
             .closesForLinks { adding = false }
             .navigationDestination(item: $openedRow) { row in
                 ImportOpenView(row: row)
+                    .matPushedPage()
             }
             .onChange(of: openedRow == nil) { _, back in
                 // back from a review: what waits again
@@ -138,6 +139,7 @@ struct BackupView: View {
             ForEach(targets) { target in
                 NavigationLink {
                     BackupTargetView(targetID: target.id) { refresh() }
+                        .matPushedPage()
                 } label: {
                     TargetRow(target: target, connection: model.connections.first { $0.id == target.connectionID }, status: status.status(target.id))
                 }
@@ -176,6 +178,7 @@ struct BackupView: View {
             }
             NavigationLink {
                 BackupHistoryView()
+                    .matPushedPage()
             } label: {
                 BackupGlance()
             }
@@ -241,6 +244,7 @@ struct BackupView: View {
             NavigationLink {
                 BackupScheduleView()
                     .onDisappear { schedule = BackupSchedule.current }
+                    .matPushedPage()
             } label: {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
@@ -269,6 +273,7 @@ struct BackupView: View {
 
             NavigationLink {
                 BackupHistoryView()
+                    .matPushedPage()
             } label: {
                 Label("History", systemImage: "clock.arrow.circlepath")
             }
@@ -627,6 +632,7 @@ struct BackupTargetView: View {
                 Section {
                     NavigationLink {
                         AlbumSelectionView(chosen: albums(of: target))
+                            .matPushedPage()
                     } label: {
                         LabeledContent("Photos", value: target.albums.isEmpty
                                        ? String(localized: "All")
@@ -804,9 +810,9 @@ struct BackupHelpButton: View {
             }
             .accessibilityIdentifier("placeAccept")
         case .chooseAlbums:
-            NavigationLink("Choose albums") { AlbumSelectionView(chosen: $albums) }
+            NavigationLink("Choose albums") { AlbumSelectionView(chosen: $albums).matPushedPage() }
         case .checkNeverBackUp:
-            NavigationLink("Check “Never back up”") { NeverBackedUpAlbumsView() }
+            NavigationLink("Check “Never back up”") { NeverBackedUpAlbumsView().matPushedPage() }
         case .allowPhotos:
             Button("Open Settings") {
                 if let url = URL(string: UIApplication.openSettingsURLString) {

@@ -13,12 +13,14 @@ struct NotBackedUpSection: View {
         Section {
             NavigationLink {
                 NeverBackedUpAlbumsView(onChange: load)
+                    .matPushedPage()
             } label: {
                 LabeledContent("Albums", value: never.albums.isEmpty ? String(localized: "No albums") : String(localized: "\(albums) albums"))
             }
             .accessibilityIdentifier("notBackedUpAlbums")
             NavigationLink {
                 DevicePhotosView(onChange: { never = NotBackedUp.load() })
+                    .matPushedPage(ground: nil)
             } label: {
                 LabeledContent("Single photos", value: never.photos.isEmpty ? String(localized: "No photos") : String(localized: "\(never.photos.count) photos"))
             }

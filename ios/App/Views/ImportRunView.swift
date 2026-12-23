@@ -112,6 +112,7 @@ struct ImportRunView: View {
                     // recent imports), which stays on top of a value pushed after it – the group showed under the review again
                     NavigationLink {
                         ImportFilesView(review: review, page: .group(group.id))
+                            .matPushedPage(ground: nil)
                     } label: {
                         ImportGroupRow(review: review, group: group)
                     }
@@ -214,6 +215,7 @@ struct ImportRunView: View {
                     ForEach(reasons, id: \.reason) { reason in
                         NavigationLink {
                             ImportFilesView(review: review, page: .cleanup(reason.reason))
+                                .matPushedPage(ground: nil)
                         } label: {
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack(alignment: .firstTextBaseline) {
@@ -242,6 +244,7 @@ struct ImportRunView: View {
                     if let library = run.target?.library ?? review.targetLibrary {
                         NavigationLink {
                             InboxRulesView(api: review.api, library: library, libraryName: review.targets.first { $0.id == library }?.name ?? "")
+                                .matPushedPage()
                         } label: {
                             Label("Import rules", systemImage: "slider.horizontal.3")
                         }

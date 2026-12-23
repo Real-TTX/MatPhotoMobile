@@ -45,6 +45,7 @@ struct ListsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: ListEntry.self) { entry in
                 ListDetailView(entry: entry, library: library, api: api)
+                    .matPushedPage(ground: nil)
             }
             .toolbar {
                 ToolbarItem(placement: .principal) {

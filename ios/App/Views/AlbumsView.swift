@@ -42,6 +42,7 @@ struct AlbumsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: AlbumEntry.self) { album in
                 FolderView(album: album, library: library, api: api)
+                    .matPushedPage(ground: nil)
             }
             .toolbar {
                 if LibrarySwitcher.useful(library, model) {

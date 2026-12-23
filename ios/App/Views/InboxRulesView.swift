@@ -54,6 +54,7 @@ struct InboxRulesView: View {
                         NavigationLink {
                             InboxRuleEditor(rule: $rule, editable: edit.canChange)
                                 .keepsChanges(edit.changed)
+                                .matPushedPage()
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(rule.summary)

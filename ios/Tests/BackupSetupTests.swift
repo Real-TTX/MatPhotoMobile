@@ -133,6 +133,47 @@ final class BackupSetupTests: XCTestCase {
         XCTAssertEqual(moment(2199, 12, 31, 22, in: newYork), "2199-12-31T22:00:00-05:00")
     }
 
+    /// At the first start the backup registers the iPhone while the app asks what waits for the person: each made an id of its own, and MatPhoto had a second iPhone
+    /// without a photo.
+    func testThisIPhoneHasOneIDHoweverManyAskAtOnce() {
+        let lock = NSLock()
+        var kept: String?
+        var written = 0
+        let device = DeviceID(read: {
+            let there = lock.withLock { kept }
+            // (time for the others to look, too, before the id is there)
+            Thread.sleep(forTimeInterval: 0.002)
+            return there.map { .value($0) } ?? .nothing
+        }, write: { id in
+            lock.withLock {
+                kept = id
+                written += 1
+            }
+        })
+
+        var ids: Set<String> = []
+        DispatchQueue.concurrentPerform(iterations: 24) { _ in
+            let id = device.value
+            lock.withLock { _ = ids.insert(id) }
+        }
+
+        XCTAssertEqual(ids.count, 1)
+        XCTAssertEqual(ids.first, kept)
+        XCTAssertEqual(written, 1)
+        XCTAssertEqual(DeviceID(read: { .value(kept ?? "") }, write: { _ in XCTFail("the id is there") }).value, kept, "the next start of the app")
+    }
+
+    /// The keychain that cannot be read at the moment is not an empty one: with a new id this iPhone was another one for MatPhoto, and everything went there again.
+    func testAnUnreadableKeychainMakesNoNewID() {
+        var answer = KeychainStore.Kept.unreadable
+        let device = DeviceID(read: { answer }, write: { _ in XCTFail("the id that is there would be lost") })
+        XCTAssertEqual(device.value, "")
+        answer = .value("3cc6")
+        XCTAssertEqual(device.value, "3cc6")
+        answer = .unreadable
+        XCTAssertEqual(device.value, "3cc6", "it is known by then")
+    }
+
     /// A name of more than 120 characters stopped the backup to that MatPhoto.
     func testTheNameOfTheDeviceIsOneMatPhotoTakes() {
         XCTAssertEqual(DeviceIdentity.clean("iPhone von Anna"), "iPhone von Anna")

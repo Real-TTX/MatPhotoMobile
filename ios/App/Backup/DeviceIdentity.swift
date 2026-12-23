@@ -2,6 +2,40 @@ import Foundation
 import MatKit
 import Darwin
 
+/// The id of this iPhone, made once. At the first start several ask for it at the same moment (the backup registers the iPhone while the app asks what waits for the
+/// person): one after the other, else each makes one of its own, and MatPhoto shows a second iPhone without a photo (23.12.2026).
+final class DeviceID: @unchecked Sendable {
+    private let lock = NSLock()
+    private let read: () -> KeychainStore.Kept
+    private let write: (String) -> Void
+    private var known: String?
+
+    init(read: @escaping () -> KeychainStore.Kept, write: @escaping (String) -> Void) {
+        self.read = read
+        self.write = write
+    }
+
+    /// Empty: the keychain cannot be read at the moment. That is not "none": a new one would take the place of the one kept, and all photos went to MatPhoto once
+    /// more, as from another iPhone. MatPhoto refuses the empty one, and the backup asks again a little later (`BackupRefusal`).
+    var value: String {
+        lock.withLock {
+            if let known { return known }
+            switch read() {
+            case .value(let id) where !id.isEmpty:
+                known = id
+                return id
+            case .unreadable:
+                return ""
+            default:
+                let id = UUID().uuidString.lowercased()
+                write(id)
+                known = id
+                return id
+            }
+        }
+    }
+}
+
 /// This device as MatPhoto's device backup knows it: a stable id made once and kept in the keychain (it outlives a reinstall of the app, so MatPhoto
 /// keeps the device and what it backed up), and a name the person may change ("iPhone", "iPad von Anna"), kept there too: under another name a reinstalled
 /// app would put everything into a second folder on the NAS.
@@ -12,15 +46,9 @@ enum DeviceIdentity {
     /// The header of MatPhoto's backup API that names the device.
     static let header = "X-Mat-Device"
 
-    static var id: String {
-        if let id = AppGroup.keychain.read(idKey), !id.isEmpty {
-            return id
-        }
+    static var id: String { own.value }
 
-        let id = UUID().uuidString.lowercased()
-        AppGroup.keychain.write(id, account: idKey)
-        return id
-    }
+    private static let own = DeviceID(read: { AppGroup.keychain.kept(idKey) }, write: { AppGroup.keychain.write($0, account: idKey) })
 
     /// The longest name MatPhoto takes, in the units its server counts (UTF-16).
     static let maxName = 120

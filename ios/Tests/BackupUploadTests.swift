@@ -195,6 +195,8 @@ final class BackupUploadTests: XCTestCase {
         XCTAssertEqual(refusal(409, #"{"message":"Kein Import-Ordner."}"#), .stop("Kein Import-Ordner."))
         XCTAssertFalse(passes(refusal(403)))
         XCTAssertFalse(passes(refusal(404, knew: false)), "an older MatPhoto has no backup of devices")
+        XCTAssertEqual(refusal(400, #"{"message":"Der Header X-Mat-Device nennt das Gerät.","field":"device"}"#), .later(nil),
+                       "the keychain could not be read at that moment: nothing the person can change")
 
         XCTAssertTrue(passes(refusal(404)), "it knew this iPhone: a proxy answers while MatPhoto is updated")
         XCTAssertTrue(passes(refusal(409)))

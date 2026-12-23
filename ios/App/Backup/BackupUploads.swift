@@ -20,6 +20,9 @@ enum BackupRefusal: Equatable {
             return .signedOut
         case 403:
             return .stop(String(localized: "Your account may not add photos to this library."))
+        case 400 where answer?.field == "device":
+            // asked without the id of this iPhone: the keychain could not be read at that moment (`DeviceID`)
+            return .later(nil)
         case 400 where own, 404 where own, 409 where own, 422 where own:
             // the library has no import folder, or it is gone (MatPhoto says which)
             return .stop(ErrorText.of(error) ?? "")

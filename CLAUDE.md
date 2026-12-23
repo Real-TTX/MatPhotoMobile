@@ -174,7 +174,7 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   container: phase, tab, memory, what the backup is at; ended without the mark of a clean end = the report "ended" at the next start, no word of a crash – the
   person may have swiped the app away) fill `CrashReports` (30 days, 50 at most, never sent by the app). The settings have one row below About, `CrashReportsRow`: the number and "Share", one JSON
   file. Every end of a time in the background tells the tracker first (`BackupService.track`; by the clock `lastWords`), else a suspended app iOS ends later looks like one ended at work. In DEBUG only with `MATPHOTO_CRASH_REPORTS=1`.
-- **Backup** (`App/Backup`): `DeviceIdentity` (a stable id in the keychain – it outlives a reinstall –, the name of the device as MatPhoto takes it (`clean`: at most
+- **Backup** (`App/Backup`): `DeviceIdentity` (a stable id in the keychain – it outlives a reinstall; made once however many ask for it at the first start, and never because the keychain cannot be read: `DeviceID` –, the name of the device as MatPhoto takes it (`clean`: at most
   120 UTF-16 units; kept in the keychain, too: `settleName`), `folderName` for a NAS).
   `BackupTarget`s (`BackupSettings.swift`: this device in a library of a MatPhoto – one per MatPhoto – or a NAS, each with the albums of Photos chosen
   (empty = all), videos, screenshots, Wi-Fi only, since, and `libraryName`, the library as ITS server calls it – ids are mere numbers, "2" of the MatPhoto shown is another one –, noted by `.namesTargets`; `album`/`monthly` of 0.2 are only read; every field may be missing in an older setting; `since` goes by the

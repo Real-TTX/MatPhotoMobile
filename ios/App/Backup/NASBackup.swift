@@ -251,10 +251,29 @@ final class NASSession {
         }
     }
 
-    /// The number all files of a photo get in a folder (`NASName.number`).
-    func number(for files: [(name: String, size: UInt64?)], in folder: String) async throws -> Int {
+    /// A part of a file, at most `length` bytes from `offset` on.
+    func read(_ path: String, offset: UInt64, length: UInt32) async throws -> Data {
+        try await step { client, _ in
+            let reader = client.fileReader(path: path)
+            do {
+                let data = try await reader.read(offset: offset, length: length)
+                try? await reader.close()
+                return data
+            } catch {
+                try? await reader.close()
+                throw error
+            }
+        }
+    }
+
+    /// The number all files of a photo get in a folder (`NASName.number`). `files`: with the file on this iPhone where it was read.
+    func number(for files: [(name: String, size: UInt64?, file: URL?)], in folder: String) async throws -> Int {
         try await ensureFolder(folder)
-        guard let number = try await NASName.number(for: files, taken: { try await self.size(of: "\(folder)/\($0)") }) else {
+        let number = try await NASName.number(for: files.map { ($0.name, $0.size) }, taken: { try await self.size(of: "\(folder)/\($0)") }) { name, index in
+            guard let file = files[index].file, let size = files[index].size else { return false }
+            return try await self.isSame("\(folder)/\(name)", as: file, size: size)
+        }
+        guard let number else {
             throw Self.tooMany
         }
 
@@ -265,8 +284,8 @@ final class NASSession {
         NASError(kind: .other, message: String(localized: "Too many files of this name in the folder."))
     }
 
-    /// Puts a local file at `folder/name`. A file of the same name and size there is the same one (nothing is written: `duplicate`); where one of another size
-    /// has the name, the file gets the next number, from `number` on. It is written under a hidden name (`NASName.part`, `key` names the file on this iPhone)
+    /// Puts a local file at `folder/name`. The same file there (its size, and its time or its ends: `isSame`) is a `duplicate`, nothing is written; where another
+    /// one has the name, the file gets the next number, from `number` on. It is written under a hidden name (`NASName.part`, `key` names the file on this iPhone)
     /// and renamed when it is whole, so a scan never reads half a photo.
     func put(_ file: URL, folder: String, name: String, number: Int = 1, key: String, progress: @escaping (Double) -> Void) async throws
         -> (duplicate: Bool, path: String) {
@@ -280,7 +299,7 @@ final class NASSession {
                 break
             }
 
-            if existing == fileSize {
+            if existing == fileSize, try await isSame(candidate, as: file, size: fileSize) {
                 return (true, candidate)
             }
         }

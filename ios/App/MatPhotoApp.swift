@@ -19,21 +19,27 @@ struct MatPhotoApp: App {
         .onChange(of: phase) { _, phase in
             switch phase {
             case .active:
+                ExitTracker.shared.phase(.active)
                 model.becameActive()
                 WidgetFeed.shared.activated()
             case .background:
+                ExitTracker.shared.phase(.background)
                 BackupScheduler.schedule()
                 model.enteredBackground()
-                WidgetFeed.shared.flush()
+                // the pictures of the widgets are written until the last one is there, or no new one is begun
+                let widgets = LeavingTime.ask("widgets") { WidgetFeed.shared.breakOff() }
+                Task {
+                    await WidgetFeed.shared.finish()
+                    widgets.give()
+                }
                 // the half minute iOS gives on request: what is being read goes into the upload session, the file going to the NAS is finished
-                let task = Box(UIBackgroundTaskIdentifier.invalid)
-                task.value = UIApplication.shared.beginBackgroundTask(withName: "backup") {
-                    UIApplication.shared.endBackgroundTask(task.value)
-                }
-                BackupService.shared.appEnteredBackground {
-                    DispatchQueue.main.async { UIApplication.shared.endBackgroundTask(task.value) }
-                }
-            default:
+                let backup = LeavingTime.ask("backup") { BackupService.shared.leavingExpired() }
+                BackupService.shared.appEnteredBackground { backup.give() }
+                // (the thumbnails stay: one comes back to the grid)
+                ImagePipeline.shared.forgetPreviews()
+            case .inactive:
+                ExitTracker.shared.phase(.inactive)
+            @unknown default:
                 break
             }
         }
@@ -56,7 +62,16 @@ struct MatPhotoApp: App {
 /// What SwiftUI leaves to UIKit: the events of the background upload session and the background tasks of the backup.
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        // how the run before ended (`ExitTracker`), and what iOS reports of crashes and ends (`MetricsReceiver`)
+        let ended = ExitTracker.shared.launch(phase: application.applicationState == .background ? .background : .inactive, version: SettingsView.version)
+        ExitTracker.shared.start()
+        if let ended, Self.reportsEnds {
+            DispatchQueue.global(qos: .utility).async { CrashReports.shared.add([ended]) }
+        }
+
+        MetricsReceiver.shared.start()
         BackupScheduler.register()
+        BackupAlerts.shared.start()
         BackupService.shared.resume()
         #if DEBUG
         // tests (the simulator has no BGTaskScheduler): `-SimulateBackground refresh|processing` – nothing is backed up while the app is open; once it is
@@ -67,6 +82,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         }
         #endif
         return true
+    }
+
+    /// DEBUG builds are stopped by Xcode and by the tests all the time: their ends are reported only with `MATPHOTO_CRASH_REPORTS=1`.
+    private static var reportsEnds: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.environment["MATPHOTO_CRASH_REPORTS"] == "1"
+        #else
+        return true
+        #endif
     }
 
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
@@ -119,9 +143,8 @@ final class AppModel {
         }
 
         Task.detached(priority: .utility) { OriginalFiles.cleanUp() }
-        Task { [weak self] in
-            if await WidgetFeed.needsPhotos() { self?.showPhotos() }
-        }
+        // (a background task asks for them when the widgets run out of photos: `WidgetFeed.renew`)
+        WidgetFeed.shared.wantsPhotos = { [weak self] in self?.showPhotos() }
     }
 
     /// Reads the photos of the MatPhoto chosen: the app comes to the front.
@@ -279,6 +302,7 @@ final class AppModel {
     }
 
     func becameActive() {
+        DeviceIdentity.settleName()
         if !showsPhotos {
             showPhotos()
         } else if library == nil {
@@ -294,13 +318,10 @@ final class AppModel {
     /// The app is left: what changed in the last seconds is written before iOS may suspend it.
     func enteredBackground() {
         guard let library else { return }
-        let task = Box(UIBackgroundTaskIdentifier.invalid)
-        task.value = UIApplication.shared.beginBackgroundTask(withName: "library") {
-            UIApplication.shared.endBackgroundTask(task.value)
-        }
+        let time = LeavingTime.ask("library")
         Task {
             await library.flush()
-            UIApplication.shared.endBackgroundTask(task.value)
+            time.give()
         }
     }
 }
@@ -355,6 +376,7 @@ struct MainView: View {
     @State private var tab = "photos"
     /// A photo a widget opened.
     @State private var opened: PhotoItem?
+    @AppStorage("albums.segment") private var segment = "albums"
 
     var body: some View {
         Group {
@@ -367,10 +389,21 @@ struct MainView: View {
         }
         .onChange(of: model.library == nil, initial: true) { _, none in
             // only a NAS: there are no photos to show
-            if none && ["photos", "albums", "explore"].contains(tab) {
+            if none && ["photos", "albums", "explore", "rejected", "trash"].contains(tab) {
                 tab = "backup"
             }
         }
+        // (rows of the sidebar only: on a phone they stand at the end of the albums)
+        .onChange(of: wide) { _, wide in
+            if !wide && ["rejected", "trash"].contains(tab) { tab = "albums" }
+        }
+        // an album tapped in the bar of the moves: the page Albums opens it
+        .onChange(of: model.library?.moves.opening) { _, album in
+            guard album != nil else { return }
+            segment = "albums"
+            tab = "albums"
+        }
+        .onChange(of: tab, initial: true) { _, tab in ExitTracker.shared.shows(tab) }
         // a review left with edits MatPhoto refused (the Backup tab, the sheet of the import closed): said here
         .modifier(ImportUnsavedAlert(sheet: false))
         .fullScreenCover(item: $opened) { item in
@@ -387,22 +420,28 @@ struct MainView: View {
             if let library = model.library, let account = model.account {
                 // (another MatPhoto shown: its pages start at their top, with nothing chosen or open of the one before. Not the backup, which is about all)
                 TimelineView(library: library, api: account.api)
+                    .moveBar(library)
                     .id(ObjectIdentifier(library))
                     .tabItem { Label("Photos", systemImage: "photo.on.rectangle") }
                     .tag("photos")
                 CollectionsView(library: library, api: account.api)
+                    .moveBar(library)
                     .id(ObjectIdentifier(library))
                     .tabItem { Label("Albums", systemImage: "rectangle.stack") }
                     .tag("albums")
                 ExploreView(library: library, api: account.api)
+                    .moveBar(library)
                     .id(ObjectIdentifier(library))
                     .tabItem { Label("Explore", systemImage: "sparkles") }
                     .tag("explore")
             }
             BackupView()
+                .moveBar(model.library)
                 .tabItem { Label("Backup", systemImage: "arrow.up.circle") }
+                .backupBadge()
                 .tag("backup")
             SettingsView()
+                .moveBar(model.library)
                 .id(model.current?.id)
                 .tabItem { Label("Settings", systemImage: "gearshape") }
                 .tag("settings")

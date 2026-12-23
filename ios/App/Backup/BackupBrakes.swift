@@ -3,7 +3,7 @@ import Foundation
 /// One thing that slows the backup in the background now.
 struct BackupBrake: Identifiable, Equatable {
     enum Kind: String {
-        case lowPower, refreshOff, offline, cellular, neverWoken, longAgo, lastWake, handed, notCharging
+        case lowPower, refreshOff, offline, cellular, neverWoken, longAgo, handed, notCharging
     }
 
     let kind: Kind
@@ -16,11 +16,19 @@ struct BackupBrake: Identifiable, Equatable {
 }
 
 /// What slows the backup in the background now, the things the person can change first: Low Power Mode, Background App Refresh, the network, how long
-/// ago iOS let MatPhoto run, what lies with iOS for the upload (handed over in the background, iOS sends it when it likes – often only at the charger
+/// photos have waited for a backup in the background, what lies with iOS for the upload (handed over in the background, iOS sends it when it likes – often only at the charger
 /// and in Wi-Fi), the charger (the long task at night needs it).
 enum BackupBrakes {
+    /// Since when photos wait for the background: nothing was backed up there since, and the last run that left nothing is no newer either. (A phone that took
+    /// no photos for a week has no backup in the background for a week, and nothing is wrong.)
+    static func waitingSince(backedUp: Date?, runs: [BackupRun]) -> Date? {
+        let complete = runs.first { $0.pending == 0 && $0.ended != nil }.flatMap(\.ended)
+        return [backedUp, complete].compactMap { $0 }.max() ?? runs.last?.started
+    }
+
+    /// `woken`: iOS woke the app at least once. `waitingSince`: `waitingSince(backedUp:runs:)`.
     static func make(lowPower: Bool, refreshAllowed: Bool, offline: Bool, cellular: Bool, wifiOnly: Bool, charging: Bool, pending: Int, handed: Int,
-                     lastBackground: Date?, now: Date = Date()) -> [BackupBrake] {
+                     woken: Bool, waitingSince: Date?, now: Date = Date()) -> [BackupBrake] {
         var brakes: [BackupBrake] = []
         if lowPower {
             brakes.append(BackupBrake(kind: .lowPower, symbol: "battery.25",
@@ -40,17 +48,13 @@ enum BackupBrakes {
         }
 
         if pending > 0 {
-            if let lastBackground {
-                if now.timeIntervalSince(lastBackground) > 24 * 60 * 60 {
-                    brakes.append(BackupBrake(kind: .longAgo, symbol: "moon.zzz",
-                                              text: String(localized: "iOS has not let MatPhoto run in the background for more than a day. Open the app now and then and put the iPhone on the charger at night."),
-                                              warning: true))
-                } else {
-                    let ago = lastBackground.formatted(.relative(presentation: .named, unitsStyle: .wide))
-                    brakes.append(BackupBrake(kind: .lastWake, symbol: "clock",
-                                              text: String(localized: "iOS last let MatPhoto run in the background \(ago)."), warning: false))
-                }
-            } else {
+            let days = waitingSince.map { Int(now.timeIntervalSince($0) / 86_400) } ?? 0
+            if days > 0 {
+                brakes.append(BackupBrake(kind: .longAgo, symbol: "moon.zzz",
+                                          text: String(localized: "Nothing backed up in the background for \(days) days.") + " "
+                                              + String(localized: "Put the iPhone on the charger at night."),
+                                          warning: true))
+            } else if !woken {
                 brakes.append(BackupBrake(kind: .neverWoken, symbol: "moon.zzz",
                                           text: String(localized: "iOS has not woken MatPhoto for a backup yet. It decides when – mostly when the iPhone is charging and in Wi-Fi."),
                                           warning: false))

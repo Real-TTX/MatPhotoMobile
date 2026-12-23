@@ -29,6 +29,12 @@ struct BackupStop: Equatable, Sendable {
 
     static let signedOut = BackupStop(reason: String(localized: "Your server no longer accepts this device. Please connect it again."), help: .connect)
 
+    /// Like a full NAS: somebody makes room there, and then it goes on by itself (`BackupService.serverIsFull`).
+    static let serverFull = BackupStop(reason: String(localized: "The server is full."), passes: true)
+
+    /// After so long with the app open, or time in the background, one photo asks whether there is room.
+    static let fullWait: TimeInterval = 15 * 60
+
     /// What is left of a stop when the app is opened or iOS gives it time in the background: one that may be over by then is tried once more.
     static func whenTriedAgain(_ stop: BackupStop?) -> BackupStop? {
         stop?.passes == true ? nil : stop

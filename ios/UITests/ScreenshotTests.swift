@@ -70,15 +70,11 @@ final class ScreenshotTests: XCTestCase {
         tabs.element(boundBy: 3).tap()
         sleep(3)
         shot(app, "23b-backup")
-        let turbo = app.switches["turbo"]
-        for _ in 0..<8 where !(turbo.exists && turbo.isHittable) {
-            app.swipeUp()
-        }
-        shot(app, "23c-backup-background")
         let history = app.buttons["history"]
         for _ in 0..<4 where !(history.exists && history.isHittable) {
-            app.swipeDown()
+            app.swipeUp()
         }
+        shot(app, "23c-backup-end")
         if history.exists {
             history.tap()
             let days = app.descendants(matching: .any).matching(identifier: "backupDays").firstMatch
@@ -88,11 +84,11 @@ final class ScreenshotTests: XCTestCase {
             app.buttons["Datenmenge"].firstMatch.tap()
             sleep(1)
             shot(app, "23d-history-data")
-            app.swipeUp()
-            sleep(1)
-            shot(app, "23e-history-hours")
             back(app)
         }
+        app.buttons["backupSettings"].tap()
+        sleep(1)
+        shot(app, "23e-backup-settings")
         let schedule = app.buttons["schedule"]
         if schedule.waitForExistence(timeout: 5) && schedule.isHittable {
             schedule.tap()
@@ -100,6 +96,7 @@ final class ScreenshotTests: XCTestCase {
             shot(app, "23f-schedule")
             back(app)
         }
+        back(app)
 
         tabs.element(boundBy: 4).tap()
         sleep(1)
@@ -112,6 +109,7 @@ final class ScreenshotTests: XCTestCase {
         for _ in 0..<4 where !(about.exists && about.isHittable) {
             app.swipeUp()
         }
+        shot(app, "23j-crash-reports")
         about.tap()
         expect(app.descendants(matching: .any).matching(identifier: "privacyPolicy").firstMatch, in: app, "23i-about")
         shot(app, "23i-about")
@@ -540,6 +538,7 @@ final class ScreenshotTests: XCTestCase {
         let tabs = app.tabBars.buttons
         expect(tabs.element(boundBy: 3), in: app, "16-never", timeout: 30)
         tabs.element(boundBy: 3).tap()
+        openBackupSettings(app)
         let photosLink = app.buttons["notBackedUpPhotos"]
         for _ in 0..<5 where !(photosLink.exists && photosLink.isHittable) {
             app.swipeUp()
@@ -574,8 +573,8 @@ final class ScreenshotTests: XCTestCase {
     }
 
     /// The numbers of the backup (`MATPHOTO_DEMO_STATS=1`: a month of made-up days, so the bars have something to show; the estimate is the real one of
-    /// the simulator's photos and the test MatPhoto): the backup page with how long it still needs, the history with the tiles, the bars per day (one
-    /// tapped), the hours, and the switch Turbo – light and dark. Needs a backup target (`MATPHOTO_BACKUP_LIBRARY`) and the simulator's photos.
+    /// the simulator's photos and the test MatPhoto): the backup page with how long it still needs, the details with the tiles, the bars per day (one
+    /// tapped) – light and dark. Needs a backup target (`MATPHOTO_BACKUP_LIBRARY`) and the simulator's photos.
     func test7BackupStats() throws {
         try XCTSkipIf((environment["MATPHOTO_SERVER"] ?? "").isEmpty || (environment["MATPHOTO_TOKEN"] ?? "").isEmpty, "no MatPhoto to walk through")
         try XCTSkipIf((environment["MATPHOTO_BACKUP_LIBRARY"] ?? "").isEmpty, "no backup target")
@@ -592,27 +591,16 @@ final class ScreenshotTests: XCTestCase {
             let tabs = app.tabBars.buttons
             expect(tabs.element(boundBy: 3), in: app, "17-backup\(suffix)", timeout: 30)
             tabs.element(boundBy: 3).tap()
-            let estimate = app.descendants(matching: .any).matching(identifier: "backupEstimate").firstMatch
-            expect(estimate, in: app, "17-backup\(suffix)", timeout: 60)
+            let headline = app.descendants(matching: .any).matching(identifier: "backupHeadline").firstMatch
+            expect(headline, in: app, "17-backup\(suffix)", timeout: 60)
             sleep(3)
             shot(app, "17-backup\(suffix)")
 
-            let turbo = app.switches["turbo"]
-            for _ in 0..<6 where !(turbo.exists && turbo.isHittable) {
+            let details = app.buttons["history"]
+            for _ in 0..<6 where !(details.exists && details.isHittable) {
                 app.swipeUp()
             }
-            if turbo.exists {
-                turbo.switches.firstMatch.tap()
-                sleep(1)
-                shot(app, "17f-turbo\(suffix)")
-                turbo.switches.firstMatch.tap()
-            }
-
-            let glance = app.descendants(matching: .any).matching(identifier: "backupGlance").firstMatch
-            for _ in 0..<6 where !(glance.exists && glance.isHittable) {
-                app.swipeDown()
-            }
-            glance.tap()
+            details.tap()
             let tiles = app.descendants(matching: .any).matching(identifier: "backupTiles").firstMatch
             expect(tiles, in: app, "17b-history\(suffix)", timeout: 15)
             sleep(2)
@@ -627,13 +615,6 @@ final class ScreenshotTests: XCTestCase {
             days.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.6)).tap()
             sleep(1)
             shot(app, "17d-history-day\(suffix)")
-
-            let hours = app.descendants(matching: .any).matching(identifier: "backupHours").firstMatch
-            for _ in 0..<4 where !(hours.exists && hours.isHittable && hours.frame.maxY < app.frame.maxY - 160) {
-                app.swipeUp()
-            }
-            sleep(1)
-            shot(app, "17e-history-hours\(suffix)")
             app.terminate()
         }
     }
@@ -654,8 +635,8 @@ final class ScreenshotTests: XCTestCase {
         let tabs = app.tabBars.buttons
         expect(tabs.element(boundBy: 3), in: app, "18-island", timeout: 30)
         tabs.element(boundBy: 3).tap()
-        let estimate = app.descendants(matching: .any).matching(identifier: "backupEstimate").firstMatch
-        expect(estimate, in: app, "18-island", timeout: 60)
+        let headline = app.descendants(matching: .any).matching(identifier: "backupHeadline").firstMatch
+        expect(headline, in: app, "18-island", timeout: 60)
         sleep(4) // the activity starts with the next state the backup publishes
 
         XCUIDevice.shared.press(.home)
@@ -728,7 +709,7 @@ final class ScreenshotTests: XCTestCase {
         shot(app, "20c-history-run")
     }
 
-    /// The schedule of the backup in the background: the line on the backup page, the page, "At night" with its time (it writes the schedule of the
+    /// The schedule of the backup in the background: the line in the settings of the backup, the page, "At night" with its time (it writes the schedule of the
     /// simulator's app; set back to automatic at the end).
     func test11Schedule() throws {
         try XCTSkipIf((environment["MATPHOTO_SERVER"] ?? "").isEmpty || (environment["MATPHOTO_TOKEN"] ?? "").isEmpty, "no MatPhoto to walk through")
@@ -739,6 +720,7 @@ final class ScreenshotTests: XCTestCase {
         tabs.element(boundBy: 3).tap()
         let link = app.buttons["schedule"]
         expect(app.buttons["backupNow"], in: app, "21-schedule", timeout: 30)
+        openBackupSettings(app)
         for _ in 0..<8 where !(link.exists && link.isHittable) {
             app.swipeUp()
         }
@@ -752,6 +734,16 @@ final class ScreenshotTests: XCTestCase {
         sleep(1)
         shot(app, "21c-schedule-night")
         app.buttons["Wann immer iOS es zulässt"].firstMatch.tap()
+    }
+
+    /// The settings of the backup, at the end of its page.
+    private func openBackupSettings(_ app: XCUIApplication) {
+        let settings = app.buttons["backupSettings"]
+        for _ in 0..<8 where !(settings.exists && settings.isHittable) {
+            app.swipeUp()
+        }
+        settings.tap()
+        sleep(1)
     }
 
     /// An album skipped with a photo imported out of it (MatPhoto's rule: the file's own Importieren wins over Überspringen of its album), every other

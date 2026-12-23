@@ -13,6 +13,9 @@ struct ImportFilesView: View {
     @State private var selection: Set<String> = []
     @State private var viewing: ImportViewerStart?
     @State private var naming: [String]?
+    /// The files that go into another album ("Other album …").
+    @State private var placing: [String] = []
+    @State private var picking = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
 
@@ -69,7 +72,8 @@ struct ImportFilesView: View {
                         .hoverEffect(.highlight)
                         .contextMenu {
                             if !selecting {
-                                ImportFileMenu(review: review, item: entry.item, group: entry.group) { naming = [entry.item.id] }
+                                ImportFileMenu(review: review, item: entry.item, group: entry.group, otherAlbum: { place([entry.item.id]) },
+                                               newAlbum: { naming = [entry.item.id] })
                             }
                         }
                         .accessibilityIdentifier("importTile")
@@ -121,6 +125,14 @@ struct ImportFilesView: View {
             selecting = false
             selection = []
         })
+        .modifier(ImportAlbumSheet(isOpen: $picking, review: review, files: placing) { path, albums in
+            Task {
+                if await review.move(placing, toAlbum: path, among: albums) {
+                    selecting = false
+                    selection = []
+                }
+            }
+        })
         .modifier(ImportFailureAlert(review: review, page: "files"))
         .onChange(of: gone) { _, gone in
             if gone { dismiss() }
@@ -143,7 +155,7 @@ struct ImportFilesView: View {
         let chosen = entries.filter { selection.contains($0.item.id) }.map(\.item.id)
 
         if review.canSort {
-            ImportMoveMenu(review: review, ids: chosen, from: groupID) { naming = chosen }
+            ImportMoveMenu(review: review, ids: chosen, from: groupID, otherAlbum: { place(chosen) }, newAlbum: { naming = chosen })
             Spacer()
         }
 
@@ -156,6 +168,11 @@ struct ImportFilesView: View {
         barButton(.reject, chosen)
         Spacer()
         barButton(.discard, chosen)
+    }
+
+    private func place(_ ids: [String]) {
+        placing = ids
+        picking = true
     }
 
     private func barButton(_ action: ImportFileAction, _ ids: [String]) -> some View {
@@ -184,11 +201,12 @@ struct ImportFilesView: View {
     }
 }
 
-/// Above the files of a suggested album: its name, its action, its album (new or existing: `ImportAlbumChoice.label`), "Merge into …", and dates · place ·
+/// Above the files of a suggested album: its name, its action, its album (new, one MatPhoto offers, or any other), "Merge into …", and dates · place ·
 /// number of files.
 struct ImportGroupHeader: View {
     let review: ImportReview
     let group: ImportGroup
+    @State private var picking = false
 
     private var choices: [ImportAlbumChoice] {
         review.run?.albumChoices ?? []
@@ -197,7 +215,7 @@ struct ImportGroupHeader: View {
     /// The album chosen.
     private var albumName: String {
         guard let existing = group.existingAlbum else { return String(localized: "New album") }
-        return choices.first { $0.id == existing.id }?.label(among: choices, libraries: review.targets) ?? existing.path ?? existing.id
+        return review.choice(of: existing)?.label(among: choices, libraries: review.targets) ?? existing.path ?? existing.id
     }
 
     /// The corners of the groups in the lists of iOS.
@@ -209,31 +227,32 @@ struct ImportGroupHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(spacing: 0) {
-                TextField("Album name", text: Binding(get: { review.group(group.id)?.name ?? "" }, set: { review.setName($0, of: group.id) }))
-                    .font(.headline)
-                    .submitLabel(.done)
-                    .accessibilityIdentifier("importGroupName")
-                    .row()
-                Divider().padding(.leading, 16)
+                // (an album that is there keeps the name it has)
+                if group.existingAlbum == nil {
+                    TextField("Album name", text: Binding(get: { review.group(group.id)?.name ?? "" }, set: { review.setName($0, of: group.id) }))
+                        .font(.headline)
+                        .submitLabel(.done)
+                        .accessibilityIdentifier("importGroupName")
+                        .row()
+                    Divider().padding(.leading, 16)
+                }
                 MenuRow(title: "Action", chosen: ImportActionStyle.title(group.action, review: review)) {
                     Picker("Action", selection: Binding(get: { group.action }, set: { review.setAction($0, of: group.id) })) {
                         ImportGroupActions(review: review)
                     }
                 }
                 .accessibilityIdentifier("importGroupFate")
-                if !choices.isEmpty || group.existingAlbum != nil {
+                if !choices.isEmpty || group.existingAlbum != nil || review.takesAnyAlbum {
                     Divider().padding(.leading, 16)
                     MenuRow(title: "Album", chosen: albumName) {
-                        Picker("Album", selection: Binding(get: { group.existingAlbum?.id ?? "" }, set: { id in
-                            review.setAlbum(choices.first { $0.id == id }, of: group.id)
-                        })) {
-                            Text("New album").tag("")
-                            // the album chosen before, also when it is not among the choices
-                            if let existing = group.existingAlbum, !choices.contains(where: { $0.id == existing.id }) {
-                                Text(existing.path ?? existing.id).tag(existing.id)
-                            }
-                            ForEach(choices) { choice in
-                                Text(choice.label(among: choices, libraries: review.targets)).tag(choice.id)
+                        if group.existingAlbum != nil {
+                            Button("New album", systemImage: "plus") { review.setAlbum(nil, of: group.id) }
+                        }
+                        ImportAlbumChoices(review: review) { review.setAlbum($0, of: group.id) }
+                        if review.takesAnyAlbum {
+                            Section {
+                                Button("Other album …", systemImage: "rectangle.stack") { picking = true }
+                                    .accessibilityIdentifier("importGroupOther")
                             }
                         }
                     }
@@ -265,6 +284,9 @@ struct ImportGroupHeader: View {
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
+        .modifier(ImportAlbumSheet(isOpen: $picking, review: review, files: group.items.map(\.id)) { path, albums in
+            Task { await review.setAlbum(path: path, among: albums, of: group.id) }
+        })
     }
 }
 
@@ -286,8 +308,10 @@ private struct MenuRow<Choices: View>: View {
                     .foregroundStyle(Color.primary)
                 HStack(spacing: 4) {
                     Text(chosen)
-                        .lineLimit(1)
+                        .lineLimit(isLarge ? 3 : 1)
                         .truncationMode(.middle)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.footnote)
                 }
@@ -324,6 +348,8 @@ struct ImportViewer: View {
 
     @State private var current: String
     @State private var naming: [String]?
+    @State private var placing: String?
+    @State private var picking = false
     @Environment(\.dismiss) private var dismiss
 
     init(review: ImportReview, start: ImportViewerStart) {
@@ -360,6 +386,10 @@ struct ImportViewer: View {
                 }
             }
             .modifier(ImportNewAlbumAlert(files: $naming, review: review))
+            .modifier(ImportAlbumSheet(isOpen: $picking, review: review, files: placing.map { [$0] } ?? []) { path, albums in
+                guard let placing else { return }
+                Task { await review.move([placing], toAlbum: path, among: albums) }
+            })
             .modifier(ImportFailureAlert(review: review, page: "viewer"))
             .accessibilityIdentifier("importViewer")
         }
@@ -423,7 +453,10 @@ struct ImportViewer: View {
                 Spacer()
             }
             if review.canSort {
-                ImportMoveMenu(review: review, ids: [entry.item.id], from: entry.group.id) { naming = [entry.item.id] }
+                ImportMoveMenu(review: review, ids: [entry.item.id], from: entry.group.id, otherAlbum: {
+                    placing = entry.item.id
+                    picking = true
+                }, newAlbum: { naming = [entry.item.id] })
             }
         }
     }
@@ -463,11 +496,12 @@ struct ImportPicture: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .bottomTrailing) {
-            if review.entry(id)?.item.kind == "video" {
-                Image(systemName: "video.fill")
+            if let item = review.entry(id)?.item, item.kind == "video" || item.live == true {
+                Image(systemName: item.kind == "video" ? "video.fill" : "livephoto")
                     .foregroundStyle(.white)
                     .shadow(radius: 2)
                     .padding(12)
+                    .accessibilityLabel(item.kind == "video" ? Text("Video") : Text("Live Photo"))
             }
         }
         .shows(picture, key: key + "/preview", load: load)

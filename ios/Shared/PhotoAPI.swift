@@ -12,6 +12,8 @@ struct Library: Codable, Identifiable, Hashable, Sendable {
     let canWrite: Bool
     /// After how many days MatPhoto moves a rejected photo into the trash (0 = never; nil from a MatPhoto of before the inbox rules, December 2026).
     var rejectedTrashDays: Int? = nil
+    /// How MatPhoto writes the date at the beginning of an album (`yyyy.MM.dd`).
+    var albumDateFormat: String? = nil
 }
 
 /// The marks of a photo (its XMP sidecar in MatPhoto). `PUT …/marks` takes every part – what is left out is emptied –, so a change sends all of them
@@ -433,6 +435,11 @@ struct PhotoAPI: Sendable {
     /// A new name or place of an album: the folder moves with everything in it.
     func renameAlbum(_ library: String, path: String, to newPath: String) async throws {
         try await work("libraries/\(library)/albums/rename", ["path": path, "newPath": newPath])
+    }
+
+    /// All photos of an album go into another one, and the empty album goes. (404 or 405 from an older MatPhoto.)
+    func mergeAlbum(_ library: String, from path: String, into other: String) async throws {
+        try await work("libraries/\(library)/albums/merge", ["from": path, "into": other])
     }
 
     /// The album and its photos into the trash.

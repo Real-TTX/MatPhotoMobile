@@ -71,6 +71,11 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: info.schmoldt.matphoto
             CFBundleURLSchemes: [matphoto]
+        # photos dragged onto an album inside the app (AlbumDrop)
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: info.schmoldt.matphoto.photos
+            UTTypeDescription: MatPhoto
+            UTTypeConformsTo: [public.data]
         ITSAppUsesNonExemptEncryption: false
     entitlements:
       path: App/MatPhoto.entitlements
@@ -91,6 +96,8 @@ targets:
       - path: ShareExtension
         excludes: ["Info.plist", "*.entitlements"]
       - path: Shared
+      # the choice of an album is the one of the app
+      - path: App/Views/AlbumPicker.swift
     dependencies:
       - package: MatKit
     info:

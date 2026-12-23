@@ -28,10 +28,6 @@ struct ViewerView: View {
     @State private var isMaking = false
     @State private var made: VideoAnswer?
     @State private var moving: MoveRequest?
-    /// The photo asked about: another one may be shown by the time the person answers.
-    @State private var trashing: PhotoItem?
-    /// It is on its way into the trash.
-    @State private var isTrashing = false
     @State private var naming: PhotoItem?
     @State private var listName = ""
     @State private var failure: String?
@@ -94,6 +90,11 @@ struct ViewerView: View {
                     .transition(.opacity)
             }
 
+            // where the photo went, and back with it
+            MoveBar(library: library) { dismiss() }
+                .padding(.bottom, chrome ? 56 : 0)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+
             if isMaking {
                 makingNote
             }
@@ -128,20 +129,14 @@ struct ViewerView: View {
             }
         }
         .sheet(item: $sharing) { file in
-            ShareSheet(url: file.url)
+            ShareSheet(urls: [file.url])
                 .onDisappear { OriginalFiles.remove(file.url) }
         }
         .onDisappear { preparing?.cancel() }
         .sheet(item: $moving) { request in
-            AlbumPicker(albums: library.albums(of: request.library)) { path in
-                run { try await library.move(request.items, toAlbum: path, in: request.library) }
+            AlbumPicker(moving: request.items, in: request.library, of: library) { path in
+                library.startMove(request.items, to: path, in: request.library)
             }
-        }
-        .confirmationDialog("Move this photo to the trash?", isPresented: Binding(get: { trashing != nil }, set: { if !$0 { trashing = nil } }),
-                            titleVisibility: .visible, presenting: trashing) { item in
-            Button("Move to trash", role: .destructive) { trash(item) }
-        } message: { _ in
-            Text("Restore from Settings › Trash.")
         }
         .alert("New list", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
             TextField("Name", text: $listName)
@@ -150,7 +145,7 @@ struct ViewerView: View {
                 naming = nil
                 let name = listName.trimmingCharacters(in: .whitespaces)
                 guard !name.isEmpty else { return }
-                run { try await library.createList(name, with: [item], in: item.library) }
+                library.startList(name, with: [item], in: item.library)
             }
             Button("Cancel", role: .cancel) { naming = nil }
         }
@@ -259,12 +254,7 @@ struct ViewerView: View {
                     .accessibilityLabel(Text(item.media.isRejected ? String(localized: "Undo rejection") : String(localized: "Reject")))
                     .accessibilityIdentifier("rejectButton")
 
-                    if isTrashing {
-                        ProgressView()
-                            .viewerButton()
-                    } else {
-                        more(item)
-                    }
+                    more(item)
                 }
             }
             .font(.title3)
@@ -284,9 +274,7 @@ struct ViewerView: View {
 
             Menu("Add to a list", systemImage: "text.badge.plus") {
                 ForEach(library.lists(of: item.library).filter { !$0.list.isSmart }) { entry in
-                    Button(entry.list.name) {
-                        run { try await library.add([item], to: entry) }
-                    }
+                    Button(entry.list.name) { library.startAdding([item], to: entry) }
                 }
 
                 Button("New list …", systemImage: "plus") {
@@ -308,8 +296,10 @@ struct ViewerView: View {
                 }
             }
 
+            // (no question: "Undo" of the bar brings it back)
             Button("Move to trash", systemImage: "trash", role: .destructive) {
-                trashing = item
+                library.startTrash([item])
+                drop(item)
             }
             .tint(.red)
         } label: {
@@ -359,15 +349,6 @@ struct ViewerView: View {
         left.remove(at: index)
         guard current == nil || current == id else { return (left, current) }
         return (left, left.isEmpty ? nil : left[min(index, left.count - 1)].id)
-    }
-
-    private func trash(_ item: PhotoItem) {
-        isTrashing = true
-        run {
-            defer { isTrashing = false }
-            try await library.trash([item])
-            drop(item)
-        }
     }
 
     private func run(_ work: @escaping @MainActor () async throws -> Void) {
@@ -459,10 +440,10 @@ struct ShareFile: Identifiable {
 }
 
 struct ShareSheet: UIViewControllerRepresentable {
-    let url: URL
+    let urls: [URL]
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        UIActivityViewController(activityItems: urls, applicationActivities: nil)
     }
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}

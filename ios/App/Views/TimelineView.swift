@@ -1,3 +1,4 @@
+import MatKit
 import SwiftUI
 
 /// Every photo and video of the account (or of the library chosen), day by day, newest first.
@@ -6,6 +7,10 @@ struct TimelineView: View {
     let api: PhotoAPI
     @Environment(AppModel.self) private var model
     @AppStorage("timeline.columns") private var columns = 4
+    @State private var search = ""
+    @State private var filter = PhotoFilter()
+    /// (its own buttons are away while photos are chosen)
+    private var choosing: Bool { library.moves.choosing }
 
     var body: some View {
         NavigationStack {
@@ -16,17 +21,22 @@ struct TimelineView: View {
                         empty
                     } else {
                         ContentUnavailableView("No photos", systemImage: "photo.on.rectangle",
-                                               description: Text("Every photo here is rejected. They wait under Settings › Rejected."))
+                                               description: Text("Every photo here is rejected. They wait under Albums › Rejected."))
                     }
-                } else {
+                } else if filter.isEmpty && AlbumChoices.words(search).isEmpty {
                     PhotoBrowser(library: library, api: api, sections: library.index.sections)
+                } else {
+                    PhotoSearchView(library: library, api: api, text: search, filter: filter)
                 }
             }
+            .photoSearch($search)
+            .waitingLine()
             .libraryBanner(library)
             .navigationTitle(library.filterName ?? String(localized: "Photos"))
+            .navigationBarTitleDisplayMode(choosing ? .inline : .automatic)
             .toolbar {
                 // only when there is something to show: an empty item still draws its round button
-                if LibrarySwitcher.useful(library, model) || library.isSyncing {
+                if !choosing && (LibrarySwitcher.useful(library, model) || library.isSyncing) {
                     ToolbarItem(placement: .topBarLeading) {
                         HStack {
                             LibrarySwitcher(library: library)
@@ -36,17 +46,29 @@ struct TimelineView: View {
                         }
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Picker("Size", selection: $columns) {
-                            Text("Large").tag(3)
-                            Text("Medium").tag(4)
-                            Text("Small").tag(6)
+                if !choosing {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Section("Show") {
+                                // (only from a MatPhoto that has favorites in its API)
+                                if library.hasFavorites {
+                                    Toggle("Favorites", systemImage: "heart", isOn: $filter.favorites)
+                                }
+                                Toggle("Videos", systemImage: "video", isOn: $filter.videos)
+                                Toggle("★★★ or more", systemImage: "star", isOn: $filter.stars)
+                            }
+                            Picker("Size", selection: $columns) {
+                                Text("Large").tag(3)
+                                Text("Medium").tag(4)
+                                Text("Small").tag(6)
+                            }
+                        } label: {
+                            Image(systemName: filter.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                         }
-                    } label: {
-                        Image(systemName: "square.grid.3x3")
+                        .accessibilityLabel("Filter")
+                        .accessibilityValue(filter.isEmpty ? Text(verbatim: "") : Text("On"))
+                        .accessibilityIdentifier("photoFilter")
                     }
-                    .accessibilityLabel("Size")
                 }
             }
             .refreshable { await library.sync() }
@@ -61,17 +83,48 @@ struct TimelineView: View {
     }
 }
 
+/// The round mark of a day while photos are chosen: all of its photos are, or a tap chooses them.
+struct DayMark {
+    let on: Bool
+    let tap: () -> Void
+
+    init(on: Bool, tap: @escaping () -> Void) {
+        self.on = on
+        self.tap = tap
+    }
+}
+
 struct DayHeader: View {
     let section: DaySection
+    var mark: DayMark?
 
     var body: some View {
-        HStack {
+        if let mark {
+            Button(action: mark.tap) { row(mark) }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: Self.title(of: section)))
+                .accessibilityHint(Text("Select this day"))
+                .accessibilityAddTraits(mark.on ? .isSelected : [])
+                .accessibilityIdentifier("dayMark")
+        } else {
+            row(nil)
+        }
+    }
+
+    private func row(_ mark: DayMark?) -> some View {
+        HStack(spacing: 8) {
+            if let mark {
+                Image(systemName: mark.on ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(mark.on ? AnyShapeStyle(MatTheme.orchidText) : AnyShapeStyle(.secondary))
+            }
             Text(Self.title(of: section))
                 .font(.subheadline.weight(.semibold))
             Spacer()
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
+        .contentShape(Rectangle())
         .background(.bar)
     }
 

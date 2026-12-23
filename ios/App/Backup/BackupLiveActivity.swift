@@ -4,7 +4,7 @@ import UIKit
 
 /// The backup in the Dynamic Island and on the lock screen (`BackupActivityAttributes`, `Widgets/BackupActivityWidget.swift`).
 ///
-/// iOS lets an app START a Live Activity only while it is open: it starts once a file is on its way with photos left (the app open, "Back up now", Turbo) –
+/// iOS lets an app START a Live Activity only while it is open: it starts once a file is on its way with photos left (the app open, "Back up now") –
 /// reading a photo, or asking for a NAS, is no backup under way yet. Then every state the backup publishes updates it – also when iOS wakes MatPhoto in the
 /// background for its uploads (each finished upload of the session wakes it a moment) –, at most every few seconds unless the phase changes; the time left
 /// counts down by itself in the island. It ends when everything is backed up or only photos are left that would not go (it stays on the lock screen a quarter

@@ -135,7 +135,7 @@ final class BackupUploadTests: XCTestCase {
 
         // it cannot store just this one, say: that counts against the photo once another one went. A server that is away says nothing about a photo.
         XCTAssertEqual(outcome(500, words), .doubt)
-        XCTAssertEqual(outcome(507, words), .doubt)
+        XCTAssertEqual(outcome(507, words), .full, "no room for the others either")
         for status in [500, 502, 503, 504, 520, 429, 408] {
             XCTAssertEqual(outcome(status, page), .busy, "\(status)")
         }
@@ -155,7 +155,7 @@ final class BackupUploadTests: XCTestCase {
 
     /// Deleted from the iPhone while its upload waited: the body of the upload is the last copy of the photo.
     func testTheLastCopyOfAPhotoIsKeptUntilMatPhotoHasIt() {
-        let kept: Set<BackupUploads.Outcome> = [.foreign, .doubt, .busy, .device, .brokenOff]
+        let kept: Set<BackupUploads.Outcome> = [.foreign, .doubt, .busy, .full, .device, .brokenOff]
         for outcome in BackupUploads.Outcome.allCases {
             XCTAssertEqual(BackupUploads.keepsBody(outcome, onIPhone: false), kept.contains(outcome), "\(outcome)")
             XCTAssertFalse(BackupUploads.keepsBody(outcome, onIPhone: true), "\(outcome): it is read again")

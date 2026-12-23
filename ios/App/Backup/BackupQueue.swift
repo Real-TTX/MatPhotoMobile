@@ -21,6 +21,11 @@ struct BackupQueue {
     /// Reads the list anew when it does not hold any more; only then `source` is asked for every photo the target is meant to get, newest first, and whether
     /// it is there.
     mutating func read(from source: (_ add: (_ photo: String, _ isDone: Bool) -> Void) -> Void) {
+        read(until: { false }, from: source)
+    }
+
+    /// `stops`: iOS ends the time – what was read by then is no list of what is missing, nor a count: everything stays as it was, to be read again.
+    mutating func read(until stops: () -> Bool, from source: (_ add: (_ photo: String, _ isDone: Bool) -> Void) -> Void) {
         guard !isCurrent else { return }
         var open: [String] = []
         var finished = 0
@@ -32,6 +37,7 @@ struct BackupQueue {
             }
         }
 
+        guard !stops() else { return }
         photos = open
         done = finished
         let kept = Set(open)

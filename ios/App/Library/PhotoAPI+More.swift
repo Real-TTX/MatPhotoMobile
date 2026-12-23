@@ -96,6 +96,8 @@ struct ImportItem: Codable, Identifiable, Hashable, Sendable {
     var rule: ImportRule?
     /// Whether MatPhoto has a thumbnail of it (nil from an older MatPhoto: ask for it).
     var hasThumb: Bool? = nil
+    /// A Live Photo: its video is not listed, whatever becomes of the photo becomes of it (nil from an older MatPhoto, which lists both files).
+    var live: Bool? = nil
 
     var isCleanup: Bool { rule.map { !$0.dismissed } ?? false }
 
@@ -115,9 +117,15 @@ struct ImportRule: Codable, Hashable, Sendable {
 }
 
 struct ImportAlbumRef: Codable, Hashable, Sendable {
+    /// Empty: named by its place (`library`, `path`), chosen among all albums – MatPhoto answers with its id.
     let id: String
     let library: String?
     let path: String?
+
+    /// It is this album, named either way.
+    func isSame(_ id: String, library: String?, path: String?) -> Bool {
+        self.id.isEmpty || id.isEmpty ? self.library == library && self.path == path : self.id == id
+    }
 }
 
 struct ImportGroup: Codable, Identifiable, Hashable, Sendable {
@@ -166,6 +174,8 @@ struct ImportAlbumChoice: Codable, Identifiable, Hashable, Sendable {
     let path: String?
     let name: String
     let startDate: String?
+    /// One of the albums used last, not one near the dates of the import (nil from an older MatPhoto).
+    var recent: Bool? = nil
 
     /// How the choices name it, as the pages of MatPhoto do (`ImportService.AlbumLabels`): by its name – by where it lies when another one is called like it.
     func label(among choices: [ImportAlbumChoice], libraries: [ImportSources.Target]) -> String {
@@ -196,6 +206,19 @@ struct ImportRun: Codable, Sendable {
     struct Target: Codable, Sendable {
         let library: String?
         let folder: String?
+        /// New albums go into a folder of their year (nil from an older MatPhoto).
+        var yearFolders: Bool? = nil
+    }
+
+    /// An album a done import made or filled, `cover`: a file of the import to show for it.
+    struct Album: Codable, Hashable, Sendable, Identifiable {
+        let library: String
+        let path: String
+        let name: String
+        let count: Int
+        let cover: String?
+
+        var id: String { "\(library)/\(path)" }
     }
 
     let token: String
@@ -225,6 +248,14 @@ struct ImportRun: Codable, Sendable {
     let waiting: Int?
     /// They go into the library they lie in: MatPhoto moves them there, whatever `source.move` was asked for (nil from an older MatPhoto).
     var inPlace: Bool? = nil
+    /// Another one after every change of the review: sent back with a decision, so nobody decides about what they do not see (nil from an older MatPhoto).
+    var version: String? = nil
+    /// Of a done import: the albums made or filled, and the files that could not be imported, with their reason (nil from an older MatPhoto).
+    var albums: [Album]? = nil
+    var failures: [ImportItem]? = nil
+
+    /// This MatPhoto takes any album by its place, not only the ones it offers. (It came together with the versions.)
+    var takesAnyAlbum: Bool { !(version ?? "").isEmpty }
 
     var isWorking: Bool { state == "collecting" || state == "analyzing" || state == "importing" }
     var isFinished: Bool { state == "done" || state == "failed" || state == "cancelled" }
@@ -284,6 +315,8 @@ struct ImportDecision: Encodable, Sendable {
     struct Target: Encodable, Sendable {
         let library: String?
         let folder: String
+        /// Nil: left out, it stays as it is (and an older MatPhoto knows no such thing).
+        var yearFolders: Bool? = nil
     }
 
     struct Group: Encodable, Sendable {
@@ -293,6 +326,13 @@ struct ImportDecision: Encodable, Sendable {
         let include: Bool
         let existingAlbum: String?
         var fate: String?
+        /// The album by its place, when only that is known.
+        var place: Place? = nil
+
+        struct Place: Encodable, Hashable, Sendable {
+            let library: String
+            let path: String
+        }
 
         func encode(to encoder: Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
@@ -300,7 +340,11 @@ struct ImportDecision: Encodable, Sendable {
             try container.encodeIfPresent(name, forKey: .name)
             try container.encode(include, forKey: .include)
             // null = a new folder (the key is sent: left out it would keep the album chosen before)
-            try container.encode(existingAlbum, forKey: .existingAlbum)
+            if let place {
+                try container.encode(place, forKey: .existingAlbum)
+            } else {
+                try container.encode(existingAlbum, forKey: .existingAlbum)
+            }
             try container.encodeIfPresent(fate, forKey: .fate)
         }
 
@@ -327,19 +371,40 @@ struct ImportDecision: Encodable, Sendable {
     let groups: [Group]
     let start: Bool
     var items: [Item]? = nil
+    /// That of the review decided about (`ImportRun.version`): one changed since is refused (409 on `version`).
+    var version: String? = nil
 
     /// The decision of the review as the person left it: every group with its fate, every file with a fate of its own or a rule. A name emptied is left
     /// out of a save (MatPhoto keeps its name; an empty one would refuse the whole save, also the one when the review is left); the start sends it, so
     /// MatPhoto names the album that needs one.
-    static func of(groups: [ImportGroup], target: Target, start: Bool) -> ImportDecision {
+    static func of(groups: [ImportGroup], target: Target, start: Bool, version: String? = nil) -> ImportDecision {
         ImportDecision(target: target,
                        groups: groups.map { group in
                            let name = group.name.trimmingCharacters(in: .whitespaces)
-                           return .init(id: group.id, name: name.isEmpty && !start ? nil : name, include: group.include, existingAlbum: group.existingAlbum?.id,
-                                        fate: group.fate)
+                           let album = group.existingAlbum
+                           let place = album.flatMap { $0.id.isEmpty ? Group.Place(library: $0.library ?? "", path: $0.path ?? "") : nil }
+                           return .init(id: group.id, name: name.isEmpty && !start ? nil : name, include: group.include, existingAlbum: place == nil ? album?.id : nil,
+                                        fate: group.fate, place: place)
                        },
                        start: start,
-                       items: groups.flatMap(\.items).filter { $0.fate != nil || $0.rule != nil }.map { .init(id: $0.id, fate: $0.fate, dismissed: $0.rule?.dismissed) })
+                       items: groups.flatMap(\.items).filter { $0.fate != nil || $0.rule != nil }.map { .init(id: $0.id, fate: $0.fate, dismissed: $0.rule?.dismissed) },
+                       version: version)
+    }
+
+    /// Whether a review is as this decision left it: the save arrived, only its answer was lost.
+    func isKept(in run: ImportRun) -> Bool {
+        guard run.state == "review", run.groups.count == groups.count, (run.target?.folder ?? "") == target.folder,
+              target.library == nil || run.target?.library == target.library, target.yearFolders == nil || run.target?.yearFolders == target.yearFolders else { return false }
+        let kept = Dictionary(run.groups.map { ($0.id, $0) }) { first, _ in first }
+        let files = Dictionary(run.groups.flatMap(\.items).map { ($0.id, $0) }) { first, _ in first }
+        return groups.allSatisfy { group in
+            guard let there = kept[group.id], there.include == group.include, group.name == nil || group.name == there.name,
+                  group.fate == nil || group.fate == there.fate else { return false }
+            guard group.existingAlbum != nil || group.place != nil else { return there.existingAlbum == nil }
+            return there.existingAlbum?.isSame(group.existingAlbum ?? "", library: group.place?.library, path: group.place?.path) == true
+        } && (items ?? []).allSatisfy { item in
+            files[item.id].map { $0.fate == item.fate && (item.dismissed == nil || $0.rule?.dismissed == item.dismissed) } ?? false
+        }
     }
 }
 
@@ -348,6 +413,7 @@ struct ImportMove: Encodable, Sendable {
     let items: [String]
     let group: String?
     let name: String?
+    var version: String? = nil
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
@@ -355,15 +421,17 @@ struct ImportMove: Encodable, Sendable {
         // null = a new group (the key is sent)
         try container.encode(group, forKey: .group)
         try container.encodeIfPresent(name, forKey: .name)
+        try container.encodeIfPresent(version, forKey: .version)
     }
 
-    enum CodingKeys: String, CodingKey { case items, group, name }
+    enum CodingKeys: String, CodingKey { case items, group, name, version }
 }
 
 /// Every file of one group of a review into another; the group is gone then.
 struct ImportMerge: Encodable, Sendable {
     let group: String
     let into: String
+    var version: String? = nil
 }
 
 extension PhotoAPI {

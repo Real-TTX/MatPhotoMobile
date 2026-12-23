@@ -74,7 +74,7 @@ final class LiveNASTests: XCTestCase {
 
         let photo = try file("\(stem).HEIC", bytes: 200)
         let video = try file("\(stem).MOV", bytes: 300)
-        let sizes: [(name: String, size: UInt64?)] = [("\(stem).HEIC", 200), ("\(stem).MOV", 300)]
+        let sizes: [(name: String, size: UInt64?, file: URL?)] = [("\(stem).HEIC", 200, photo), ("\(stem).MOV", 300, video)]
         let number = try await session.number(for: sizes, in: folder)
         let first = try await session.put(photo, folder: folder, name: photo.lastPathComponent, number: number, key: "a|1") { _ in }
         let second = try await session.put(video, folder: folder, name: video.lastPathComponent, number: number, key: "a|9") { _ in }

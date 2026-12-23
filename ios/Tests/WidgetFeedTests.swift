@@ -181,4 +181,51 @@ final class WidgetFeedTests: XCTestCase {
         lines = await log.lines
         XCTAssertEqual(lines.suffix(2), ["make b 0", "made b"])
     }
+
+    /// The app is left: the request for time ends only when the widgets have their pictures.
+    func testLeavingWaitsForThePicturesOfTheWidgets() async throws {
+        let feed = feed()
+        let a = await library("a")
+        feed.show(a, of: connection("a"))
+        feed.changed(a, delay: .seconds(60))
+        let done = Box(false)
+        let leaving = Task {
+            await feed.finish()
+            done.value = true
+        }
+        await eventually("the feed is made at once") { await self.log.lines == ["make a 1"] }
+        XCTAssertFalse(done.value)
+        await log.open()
+        await leaving.value
+        let lines = await log.lines
+        XCTAssertEqual(lines, ["make a 1", "made a"])
+    }
+
+    /// A background task opens the photos itself, waits for no more changes, and is done when the widgets have their feed. One iOS ended is made up for.
+    func testABackgroundTaskMakesTheFeed() async throws {
+        let feed = feed()
+        let a = await library("a")
+        var opened = 0
+        feed.wantsPhotos = {
+            opened += 1
+            if feed.source == nil { feed.show(a, of: self.connection("a")) }
+        }
+        await feed.renew(needed: false)
+        XCTAssertEqual(opened, 0)
+
+        let task = Task { await feed.renew(needed: true) }
+        await eventually("a feed is made") { await self.log.lines == ["make a 1"] }
+        feed.breakOff()
+        await task.value
+        XCTAssertTrue(feed.isCut)
+        var lines = await log.lines
+        XCTAssertEqual(lines, ["make a 1", "broken off a"])
+
+        await log.open()
+        await feed.renew()
+        XCTAssertFalse(feed.isCut)
+        lines = await log.lines
+        XCTAssertEqual(lines.suffix(2), ["make a 1", "made a"])
+        XCTAssertEqual(opened, 2)
+    }
 }

@@ -9,6 +9,8 @@ struct PhotoSplitView: View {
     @Environment(AppModel.self) private var model
     @AppStorage("albums.segment") private var segment = "albums"
     @State private var leaving = PageLeaving()
+    /// Where the page begins beside the sidebar.
+    @State private var pageStart: CGFloat = 0
 
     var body: some View {
         NavigationSplitView {
@@ -20,6 +22,15 @@ struct PhotoSplitView: View {
             }
         } detail: {
             detail
+                // (the page may begin beside the sidebar, or reach under it with a safe area as wide)
+                .onGeometryChange(for: CGFloat.self) { max($0.frame(in: .global).minX, $0.safeAreaInsets.leading) } action: { pageStart = $0 }
+        }
+        // (over the split view and not over the page: what lies over a page of the detail is gone once another one is pushed there, an album)
+        .overlay(alignment: .bottom) {
+            if let library = model.library {
+                MoveBar(library: library)
+                    .padding(.leading, pageStart)
+            }
         }
         // (an alert: a dialog would hang somewhere at the split view)
         .alert("Discard the changes?", isPresented: Binding(get: { leaving.next != nil }, set: { if !$0 { leaving.stay() } }), presenting: leaving.next) { next in
@@ -53,8 +64,10 @@ struct PhotoSplitView: View {
 
     @ViewBuilder
     private var detail: some View {
-        if let library = model.library, let account = model.account, ["photos", "albums", "explore"].contains(tab) {
+        if let library = model.library, let account = model.account, ["photos", "albums", "explore", "rejected", "trash"].contains(tab) {
             switch tab {
+            case "rejected": NavigationStack { RejectedView(library: library) }.id(ObjectIdentifier(library))
+            case "trash": NavigationStack { TrashesView(library: library) }.id(ObjectIdentifier(library))
             case "albums": CollectionsView(library: library, api: account.api).id(ObjectIdentifier(library))
             case "explore": ExploreView(library: library, api: account.api).id(ObjectIdentifier(library))
             default: TimelineView(library: library, api: account.api).id(ObjectIdentifier(library))
@@ -102,17 +115,28 @@ struct PhotoSidebar: View {
 
     var body: some View {
         List(selection: $selection) {
-            if model.library != nil {
+            if let library = model.library {
                 Section {
                     row("Photos", "photo.on.rectangle", "photos")
                     row("Albums", "rectangle.stack", "albums")
                     row("Lists", "list.bullet.rectangle", "lists")
                     row("Explore", "sparkles", "explore")
                 }
+
+                Section {
+                    row("Rejected", "hand.thumbsdown", "rejected", count: library.index.rejected.count)
+                    if library.shownLibraries.contains(where: \.canWrite) {
+                        row("Trash", "trash", "trash", count: library.trashCount ?? 0)
+                    }
+                }
             }
 
             Section {
-                row("Backup", "arrow.up.circle", "backup")
+                // (the badge below the tag: around it the list no longer finds the tag, and a tap on the row chose nothing)
+                Label("Backup", systemImage: "arrow.up.circle")
+                    .backupBadge()
+                    .tag("backup")
+                    .accessibilityIdentifier("sidebar.backup")
                 row("Settings", "gearshape", "settings")
             }
 
@@ -143,12 +167,15 @@ struct PhotoSidebar: View {
         .matSidebar(fill: MatTheme.orchid, symbols: MatTheme.orchidText)
         .navigationTitle("MatPhoto")
         .accessibilityIdentifier("sidebar")
+        .task(id: model.library?.uncountedTrash) { await model.library?.countTrash() }
     }
 
-    private func row(_ title: LocalizedStringKey, _ symbol: String, _ tag: String) -> some View {
+    private func row(_ title: LocalizedStringKey, _ symbol: String, _ tag: String, count: Int = 0) -> some View {
         Label(title, systemImage: symbol)
-            .tag(tag)
+            .badge(count)
             .accessibilityIdentifier("sidebar.\(tag)")
+            // (the last one: the list finds the row by it)
+            .tag(tag)
     }
 
     /// A MatPhoto or a library: shown at once with its photos.

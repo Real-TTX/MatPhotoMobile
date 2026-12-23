@@ -94,6 +94,11 @@ struct BackupNotice: Equatable {
         case nothingLeft
     }
 
+    /// What a file means that is there. One the server or the NAS had already wrote nothing: where it was full, that proves no room.
+    static func arrival(isDuplicate: Bool, wasFull: Bool) -> Event {
+        isDuplicate && wasFull ? .reached : .arrived
+    }
+
     private var said: [BackupPause.Cause: String] = [:]
     /// The reason of a stop that is being tried once more (`BackupStop.passes`): a NAS that was full answers all the same, only a file it takes proves that there
     /// is room again.

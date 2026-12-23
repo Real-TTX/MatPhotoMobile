@@ -1,51 +1,50 @@
 import MatKit
 import Photos
 import SwiftUI
-import UserNotifications
 
-/// The backup of the photos of this iPhone to its targets (this device in a library of a MatPhoto, NAS folders): switched on once, it runs by itself – in
-/// front, in the background and at night – and shows when it ran, what it did and what waits in MatPhoto to be sorted into albums.
+/// The backup of the photos of this iPhone to its targets (this device in a library of a MatPhoto, NAS folders): switched on once, it runs by itself. On top one
+/// card that says how it stands (`BackupHeadline`), then what waits to be sorted into albums, the targets, and one row each for the settings and the details.
 struct BackupView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var phase
     @State private var targets: [BackupTarget] = []
     @State private var adding = false
-    @State private var notify = BackupTargets.notify
-    /// iOS lets MatPhoto show no messages: the switch alone does nothing.
-    @State private var notifyDenied = false
-    @State private var turbo = BackupTargets.turbo
-    @State private var liveActivity = BackupTargets.liveActivity
-    @State private var schedule = BackupSchedule.current
     /// "Waiting for you" of every MatPhoto connected, and the review a row opened.
-    @State private var waiting = WaitingList()
+    private let waiting = WaitingList.shared
     @State private var openedRow: WaitingList.Row?
+    /// What did not work when the target was made.
+    @State private var note: String?
     private var status: BackupStatus { BackupStatus.shared }
 
     var body: some View {
         NavigationStack {
             Form {
                 switch status.authorization {
-                case .authorized, .limited:
-                    warnings
-                    if targets.contains(where: \.enabled) {
-                        progressSection
-                        nowSection
+                case .authorized, .limited, .notDetermined:
+                    if targets.isEmpty {
+                        BackupSetupCard(different: { adding = true }) { note in
+                            self.note = note
+                            refresh()
+                        }
+                        waitingSection
+                    } else {
+                        if status.authorization == .notDetermined { accessSection }
+                        BackupHeadlineCard(targets: targets, changed: refresh)
+                        if targets.contains(where: \.enabled) {
+                            nowSection
+                            warnings
+                            BackupAlertsQuestion()
+                        }
+                        waitingSection
+                        targetsSection
                     }
-                    waitingSection
-                    targetsSection
-                    NotBackedUpSection()
-                    if targets.contains(where: \.enabled) {
-                        backgroundSection
-                    }
-                    DeviceNameSection(folder: targets.lazy.compactMap { status.status($0.id).device?.folder }.first)
-                case .notDetermined:
-                    accessSection
-                    waitingSection
                 default:
                     deniedSection
                     waitingSection
+                    if !targets.isEmpty { targetsSection }
                 }
+                moreSection
             }
             .matReadableWidth()
             .navigationTitle("Backup")
@@ -66,40 +65,34 @@ struct BackupView: View {
                 ImportOpenView(row: row)
                     .matPushedPage()
             }
+            .followsSorting()
             .onChange(of: openedRow == nil) { _, back in
                 // back from a review: what waits again
                 if back { Task { await waiting.load(model.matphotos) } }
+            }
+            .alert("That did not work", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(note ?? "")
             }
         }
     }
 
     private func refresh() {
+        BackupSchedule.moveWiFi()
         status.authorization = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         targets = BackupTargets.all()
-        schedule = BackupSchedule.current
         BackupService.shared.refreshDevices()
         Task { await waiting.load(model.matphotos) }
-        Task { await checkNotifications() }
-    }
-
-    private func checkNotifications() async {
-        notifyDenied = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
     }
 
     // MARK: - access
 
+    /// The targets came with a backup of the iPhone, its permissions do not.
     private var accessSection: some View {
         Section {
-            Label("MatPhoto backs up the photos and videos of this iPhone to your server or your NAS – originals, Live Photos with their video.",
-                  systemImage: "photo.badge.arrow.down")
-            Button("Allow access to photos") {
-                Task {
-                    let result = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
-                    status.authorization = result
-                    BackupService.shared.resume()
-                }
-            }
-            .accessibilityIdentifier("allowPhotos")
+            Button("Allow access to photos") { Task { _ = await BackupAccess.ask() } }
+                .accessibilityIdentifier("allowPhotos")
         }
     }
 
@@ -116,84 +109,12 @@ struct BackupView: View {
         }
     }
 
-    // MARK: - what stops the background
-
-    @ViewBuilder
-    private var warnings: some View {
-        if targets.contains(where: \.enabled) {
-            // what the person can change (all of it, with what lies with iOS, in the history)
-            BackupBrakesSection(warningsOnly: true)
-            if status.authorization == .limited {
-                Section {
-                    Label("MatPhoto sees only the selected photos.", systemImage: "photo.badge.exclamationmark")
-                    Button("Open Settings", action: openSettings)
-                }
-            }
-        }
-    }
-
-    // MARK: - targets
-
-    private var targetsSection: some View {
-        Section {
-            ForEach(targets) { target in
-                NavigationLink {
-                    BackupTargetView(targetID: target.id) { refresh() }
-                        .matPushedPage()
-                } label: {
-                    TargetRow(target: target, connection: model.connections.first { $0.id == target.connectionID }, status: status.status(target.id))
-                }
-                .accessibilityIdentifier("target")
-            }
-
-            Button {
-                adding = true
-            } label: {
-                Label("Add a target", systemImage: "plus")
-            }
-            .accessibilityIdentifier("addTarget")
-        } header: {
-            Text("Targets")
-        } footer: {
-            if targets.isEmpty {
-                Text("A library in MatPhoto or a folder on a NAS.")
-            }
-        }
-    }
-
-    // MARK: - waiting for you
-
-    /// What waits to be sorted in every MatPhoto connected (not only the backup of this iPhone), and the reviews left open.
-    private var waitingSection: some View {
-        WaitingSection(list: waiting) { openedRow = $0 }
-    }
-
     // MARK: - now
-
-    /// How far it is, how long it still needs, today and yesterday – a tap opens the numbers and the history.
-    private var progressSection: some View {
-        Section {
-            if let estimate = status.estimate {
-                BackupEstimateCard(estimate: estimate, working: status.isWorking, namesLimit: false)
-            }
-            NavigationLink {
-                BackupHistoryView()
-                    .matPushedPage()
-            } label: {
-                BackupGlance()
-            }
-        }
-    }
 
     /// "Back up in the background" (a continued task of iOS 26: it goes on after the app was left, iOS shows its progress) – big while photos are
     /// left, the one way iOS lets the backup run on without a break; while it runs, that it does.
     private var nowSection: some View {
         Section {
-            // (a look at the photos that finds nothing to do is over in a moment: it does not push the page down and up again)
-            if let run = status.run, run.ended == nil, run.didSomething || status.pending > 0 {
-                RunRow(run: run, connections: model.connections, live: true)
-            }
-
             if status.continuedRunning {
                 Label("Goes on in the background – you can leave the app. iOS shows how far it is.", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(MatTheme.okText)
@@ -205,7 +126,7 @@ struct BackupView: View {
                     VStack(spacing: 4) {
                         Label("Back up in the background", systemImage: "arrow.up.forward.app.fill")
                             .font(.headline)
-                        Text("\(status.pending) photos left – you can leave the app, iOS shows the progress.")
+                        Text("You can leave the app. iOS shows how far it is.")
                             .font(.caption)
                             .multilineTextAlignment(.center)
                             .opacity(0.9)
@@ -226,8 +147,9 @@ struct BackupView: View {
                 .accessibilityIdentifier("backupNow")
             }
         } footer: {
-            Text(Self.continues ? String(localized: "The backup goes on after you leave the app. iOS shows how far it is.")
-                                : String(localized: "Keep the app open. In the background iOS backs up only now and then."))
+            if status.pending > 0, !Self.continues {
+                Text("Keep the app open. In the background iOS backs up only now and then.")
+            }
         }
     }
 
@@ -237,101 +159,68 @@ struct BackupView: View {
         return false
     }
 
-    // MARK: - background
+    /// What stops the background and the person can change (all of it, with what lies with iOS, in the details).
+    @ViewBuilder
+    private var warnings: some View {
+        BackupBrakesSection(warningsOnly: true)
+        if status.authorization == .limited {
+            Section {
+                Label("MatPhoto sees only the selected photos.", systemImage: "photo.badge.exclamationmark")
+                Button("Open Settings", action: openSettings)
+            }
+        }
+    }
 
-    private var backgroundSection: some View {
+    // MARK: - waiting for you
+
+    /// What waits to be sorted in every MatPhoto connected (not only the backup of this iPhone), and the reviews left open.
+    private var waitingSection: some View {
+        WaitingSection(list: waiting) { openedRow = $0 }
+    }
+
+    // MARK: - targets
+
+    private var targetsSection: some View {
+        Section("Targets") {
+            ForEach(targets) { target in
+                NavigationLink {
+                    BackupTargetView(targetID: target.id) { refresh() }
+                        .matPushedPage()
+                } label: {
+                    TargetRow(target: target, connection: model.connections.first { $0.id == target.connectionID }, status: status.status(target.id))
+                }
+                .accessibilityIdentifier("target")
+            }
+
+            Button {
+                adding = true
+            } label: {
+                Label("Add a target", systemImage: "plus")
+            }
+            .accessibilityIdentifier("addTarget")
+        }
+    }
+
+    // MARK: - the rest
+
+    private var moreSection: some View {
         Section {
             NavigationLink {
-                BackupScheduleView()
-                    .onDisappear { schedule = BackupSchedule.current }
+                BackupSettingsView(folder: targets.lazy.compactMap { status.status($0.id).device?.folder }.first)
                     .matPushedPage()
             } label: {
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Schedule")
-                        Text(schedule.summary)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                } icon: {
-                    Image(systemName: "calendar.badge.clock")
+                Label("Settings", systemImage: "gearshape")
+            }
+            .accessibilityIdentifier("backupSettings")
+            if !targets.isEmpty {
+                NavigationLink {
+                    BackupHistoryView()
+                        .matPushedPage()
+                } label: {
+                    Label("Details", systemImage: "chart.bar")
                 }
+                .accessibilityIdentifier("history")
             }
-            .accessibilityIdentifier("schedule")
-
-            if let last = status.history.first(where: { $0.trigger.isBackground }) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Last run in the background")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    RunRow(run: last, connections: model.connections, live: false)
-                }
-            } else {
-                Label("iOS has not woken MatPhoto for a backup yet. It decides when – mostly when the iPhone is charging and in Wi-Fi.", systemImage: "moon.zzz")
-                    .font(.callout)
-            }
-
-            NavigationLink {
-                BackupHistoryView()
-                    .matPushedPage()
-            } label: {
-                Label("History", systemImage: "clock.arrow.circlepath")
-            }
-            .accessibilityIdentifier("history")
-
-            Toggle(isOn: Binding(get: { notify }, set: { on in
-                notify = on
-                BackupTargets.notify = on
-                if on {
-                    Task {
-                        // (asked once by iOS; after a no only its settings help, which the row below says)
-                        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge])
-                        await checkNotifications()
-                    }
-                }
-            })) {
-                Label("Notify after a backup in the background", systemImage: "bell")
-            }
-            .accessibilityIdentifier("notify")
-            if notify && notifyDenied {
-                Label("Notifications are off for MatPhoto.", systemImage: "bell.slash")
-                    .foregroundStyle(MatTheme.warningText)
-                Button("Open Settings", action: openSettings)
-                    .accessibilityIdentifier("notifySettings")
-            }
-
-            Toggle(isOn: Binding(get: { liveActivity }, set: { on in
-                liveActivity = on
-                BackupTargets.liveActivity = on
-                if on {
-                    BackupLiveActivity.shared.refresh(status)
-                } else {
-                    BackupLiveActivity.shared.endAll()
-                }
-            })) {
-                Label("Progress as a Live Activity", systemImage: "gauge.with.dots.needle.50percent")
-            }
-            .accessibilityIdentifier("liveActivity")
-
-            Toggle(isOn: Binding(get: { turbo }, set: { on in
-                turbo = on
-                BackupTargets.turbo = on
-                BackupService.shared.resume()
-            })) {
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Turbo")
-                        Text("Uploads faster, needs more storage for a while.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                } icon: {
-                    Image(systemName: "bolt.fill")
-                }
-            }
-            .accessibilityIdentifier("turbo")
-        } header: {
-            Text("In the background")
         }
     }
 }
@@ -655,7 +544,7 @@ struct BackupTargetView: View {
                 } header: {
                     Text("What")
                 } footer: {
-                    Text("Of a burst, the key photo is backed up.")
+                    Text("The originals are backed up, without edits. Of a burst, the key photo.")
                 }
 
                 Section {
@@ -870,6 +759,10 @@ struct AddTargetView: View {
     @State private var asking: BackupTarget?
     @State private var question: Task<Void, Never>?
     @State private var failure: String?
+    /// MatPhoto sorts the photos into albums by itself.
+    @State private var sorts = true
+    /// The target is made: the message is about something else, and the page closes after it.
+    @State private var isMade = false
 
     /// The connections with a target when the setup of a NAS was opened.
     @State private var before: Set<String> = []
@@ -879,6 +772,13 @@ struct AddTargetView: View {
     var body: some View {
         NavigationStack {
             List {
+                if model.matphotos.contains(where: { connection in !existing.contains { $0.connectionID == connection.id } }) {
+                    Section {
+                        Toggle("Sort into albums automatically", isOn: $sorts)
+                            .accessibilityIdentifier("targetSorts")
+                    }
+                }
+
                 ForEach(model.matphotos) { connection in
                     // this iPhone is one device of a MatPhoto: it backs up into one of its libraries (changed in its target)
                     let hasTarget = existing.contains { $0.connectionID == connection.id }
@@ -952,7 +852,7 @@ struct AddTargetView: View {
                 Text("What is there already is not backed up again.")
             }
             .alert("That did not work", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-                Button("OK", role: .cancel) {}
+                Button("OK", role: .cancel) { if isMade { onDone() } }
             } message: {
                 Text(failure ?? "")
             }
@@ -998,15 +898,19 @@ struct AddTargetView: View {
         self.chosen = nil
         guard chosen.connection.kind == .matphoto, let account = Connections.account(chosen.connection) else {
             keep(target)
+            onDone()
             return
         }
 
         asking = target
         question = Task {
-            let outcome = await BackupSetup.keep(target, knew: false, api: account.api, save: keep)
+            let outcome = await NewTarget.make(target, sorts: sorts, api: account.api, save: keep)
             asking = nil
-            if case .refused(let reason) = outcome {
-                failure = reason
+            switch outcome {
+            case .made(let note?): (failure, isMade) = (note, true)
+            case .made(nil): onDone()
+            case .refused(let reason): failure = reason
+            case .cancelled: break
             }
         }
     }
@@ -1014,7 +918,10 @@ struct AddTargetView: View {
     private func keep(_ target: BackupTarget) {
         BackupTargets.put(target)
         BackupService.shared.resume()
-        onDone()
+        Task {
+            guard await BackupAccess.ask() else { return }
+            await BackupAlerts.shared.targetMade()
+        }
     }
 }
 

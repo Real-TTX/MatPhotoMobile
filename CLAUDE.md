@@ -23,8 +23,10 @@ centred by `safeAreaPadding` – NOT `contentMargins`: on iPadOS 26 the page rea
 margin; the width measured is `size.width`, which already leaves the sidebar out), grids more columns of the phone's tile size (`MatLayout.columns`:
 4 → 8 upright, 11 across). A narrow window keeps exactly the phone's layout. Sheets are form sheets on the iPad by themselves.
 Every page pushed onto a stack beside the sidebar says `.matPushedPage()` (`ground: nil` where it
-stands on white): else iPadOS may lay it out as if the keyboard that was up last were still there, above all once the iPad was turned – it ended in the middle of the
-screen, white below (23.12.2026; not seen in the frames XCUITest gives, only in the picture). **Texts that name the
+stands on white; not the pages within a sheet): else iPadOS may lay it out as if the keyboard that was up last were still there, above all once the iPad was turned – it ended in the
+middle of the screen, white below (23.12.2026; not seen in the frames XCUITest gives, only in the picture. `test4OpenedFromTheSearchAndTurned` of
+`IPadScreenshotTests` takes three of an album opened from the search; without the mark they looked right there, too, so they show that the page fills the screen, not that the mark is
+needed). **Texts that name the
 iPhone** say "iPad" there: `node scripts/device-strings.mjs` writes for every key of a German table whose English text names the iPhone a variant per
 device into the stringsdicts of en.lproj and de.lproj (`NSStringDeviceSpecificRuleType`, between `<!-- device: begin/end -->`; format specifiers
 work; the folder "iPhone" of a phone's backup is kept) – the code keeps its one key; `check-strings.mjs` says when they are stale. A page that loads in
@@ -57,7 +59,7 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   and what the widgets show of it; `cleanUp` also at every start). Connections that cannot be read are not no connections: iOS may start the app before the
   iPhone was unlocked once – nothing is deleted then, `currentID` and the widgets stay, and `becameActive` reads them. Started for the backup the app has no
   `PhotoLibrary` (that reads the whole snapshot and syncs): `showPhotos` makes it when the scene comes to the front, until then `RootView` shows the colour of
-  the launch screen. Only the widgets get photos without that, once a day (`WidgetFeed.needsPhotos`). Only NAS: the tabs Backup and Settings.
+  the launch screen. Only the widgets get photos without that, once a day, in a background task (`WidgetFeed.renew`, `wantsPhotos`). Only NAS: the tabs Backup and Settings.
   `ImagePipeline.namespace` = the connection shown (two MatPhotos may both have a library "1" with a photo "47").
 - `App/Library/PhotoLibrary.swift`: snapshots per library (all media + revision + albums + lists, `schema` – an older one is loaded again once), a full load
   the first time (cut short, it goes on at the page that did not come: `begun`; what changed in the pages read before comes with the feed), then the change
@@ -66,10 +68,13 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   revision lower than the app's = a MatPhoto restored or set up anew: nothing of before is shown any more, no face either, everything is read again). One library after the other: what one brought shows at once, one that fails keeps nothing of the
   others back (`error` says why, `outdated` which – photos may well be shown with an `error` set); only without a connection or a sign-in the sync ends there
   (`endsSync`). `LibraryIndex` (timeline sections, album folders, photos per album, `byID`, lists) is built off the main thread from the libraries shown
-  (`filter`: one library or all, kept per connection), one at a time (`rebuild`); a heart or a star is only exchanged in it (`replace`). A folder that only
+  (`filter`: one library or all, kept per connection), one at a time (`rebuild`); a heart or a star is only exchanged in it (`replace`). What takes a look at every
+  photo is worked out with it (`LibraryChoices`: the photos of the smart lists, by the list as it is, and the favourites of all libraries); whatever changes the index in
+  place has to change those too (`replace`, `replaceElsewhere`, `keep` for changed lists, whose photos are then looked for off the main thread). A folder that only
   holds albums ("2024") is shown as an `AlbumEntry` too, but MatPhoto knows no such album (`isAlbum`): only what `canChange` allows is renamed or trashed. The
   photos right in the folder of a library are the album with the empty path (`isTop`), called like the library (`name(of:)`, `albumText(of:)`, `WidgetAlbum.title`): only
-  with photos in it, never changed, nothing is moved to it, and no album lies in it.
+  with photos in it, never changed, only "Undo" moves something back to it, and no album lies in it. The order of albums is `AlbumOrder` everywhere: names that begin with a date
+  first and the newest at the top, the others by name, an album before those in it.
   Explore, the people and the favourites there are about ALL libraries, whichever is shown (MatPhoto counts them so): `items(refs)`, `current`, `favorites`, `albums(of:)` and
   `lists(of:)` also know the libraries that are not in the index (`changesElsewhere` has the views hear of their photos). `LibraryStore` keeps the snapshots in `Application Support/Libraries/<connection>`:
   one queue for reading, writing and deleting; written are only the libraries that changed, 2 s after a change and when the app is left (`flush`).
@@ -85,6 +90,16 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   - Many photos (`trash`, `move`, `restore`) go in pieces of 100 with a `WorkProgress`: MatPhoto moves one file after the other, refuses a piece with a photo
     that is gone (404) and may fail with half of it done. So a piece that fails is followed by a sync and tried once more with what is left; `WorkLeft`
     says how many are left and why.
+  - **What a page does with photos it only begins** (`PhotoLibrary+Moves.swift`: `startMove`, `startTrash`, `startAdding`, `startList`, `startRejecting`, `startFavorites`, `startMerge`,
+    `startPlacing`; the jobs in `library.moves`, `PhotoMoves`): one job after the other, whatever page is shown, said by `MoveBar` (`moveNote` in `MoveNote.swift`) over every page
+    and in the viewer – running, done with "Undo" (8 s; as long as VoiceOver runs), left with "Try again". A job remembers each photo as it was right before its first try
+    (`before`): "Undo" asks MatPhoto first and goes by the id to the album it came from (`home`), only for photos still where the job brought them.
+    Renaming or trashing an album waits until the moves begun before are over (`moves.afterOthers`; within a job `placeAlbum`, `dropAlbum`): else an album that fills became two; jobs not
+    over follow the new name (`MoveJob.follow`). Photos left behind that somebody then moves elsewhere are no longer left (`letGo`). A new list has the id of its job, so trying again makes no second one. What is left is counted against the library as it is now (`open`), so
+    a sync after a broken connection makes it true (`settleMoves`). From the trash back: MatPhoto gives a file another id there, `TrashMatch` finds it by its path and size, the newest.
+    Two albums into one: the photos move as ever, then `albums/merge` takes the empty one away; an older MatPhoto (404) trashes it only after saying itself that nothing is in it. A page of
+    an album follows it when it is renamed, moved or merged (`follow`). No question before the trash: "Undo" is there. `MoveBar` lies over the tabs (on the iPad over the whole split view), so a page with
+    buttons at the bottom says so (`moves.choosing`, `moves.hasBottomBar`: the trash, which hides the tab bar) and the bar stands above them.
   - A sync never overwrites what was changed here since it asked (`touched`: MatPhoto's answer may be older), and another one follows. `sync()` joins one
     already running; after a change use `syncAnew()`.
   - `stop()`: another MatPhoto is shown or this one was removed – nothing is read, shown or kept any more, whatever answers still come.
@@ -116,19 +131,26 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   `Toggle` to the state of the server itself: it jumps back until the answer comes.
 - **Settings › About** (`AboutView`): version, privacy, support and legal notice (matthix.de). Status lines of the backup are `RowLine` (symbol and text), sentences with a number are whole keys
   with plurals, times and amounts go through `BackupEstimateCard.duration` and `BackupMeasure.text`. Red text is `MatTheme.errorText`, amber `warningText`, symbols of the accent `orchidText`.
-- **Select** is there only where something can be done with the photos (`ChosenPhotos.mayChange`): not for an account that may only look.
+- **The one choice of an album** (`AlbumPicker`, pure logic in `Shared/AlbumChoices.swift`, what the library knows in `AlbumPicker+Library.swift`): used last (`RecentAlbums`, five per library in the app
+  group), those of the same days (`AlbumFit`, three days around), all folder by folder; a new album has the date of the photos in its name (`albumDateFormat` of the library) and goes into the folder most
+  albums of that year lie in; a search by words, whose first row makes the album when none has that name. A folder is a heading, a `/` typed is a space. The share extension compiles the view as well
+  (`project.yml`): it knows nothing of `PhotoLibrary`, and its texts stand in `ShareExtension/de.lproj` too – check-strings does not notice one that is missing there.
+- **Select**: everybody may choose (share, heart); moving, lists, rejecting and the trash only where `ChosenPhotos.mayChange`. The mark in the header of a day takes the day, a finger drawn sideways takes the tiles
+  under it (`GridPan`: a pan recognizer of UIKit on the scroll view, which waits for it; `DrawnSelection`, `TileFrames`, at the edges the grid runs on). While photos are chosen
+  (`library.moves.choosing`) a page hides its own buttons. "Add photos" of an album is the same grid (`AddPhotosView`, `adding:`), without the photos that lie in it.
+- **Photos can be searched** (`PhotoSearch`, an actor, only what is on the device: file, album, title, keywords, camera, year and month; the rejected ones are left out in the actor, too: nothing goes through all photos on the main thread; `PhotoSearchView` with albums, people and places above the hits); the
+  filter menu holds favourites, videos, three stars, and the size of the tiles.
 - **VoiceOver**: a tile is one button (`ThumbnailTile.spoken`), the photo of the viewer one element (swipe up or down: the photo after or before; an action for the bars).
 - Views: tabs Photos · Albums (`CollectionsView`: albums | lists) · Explore · Backup · Settings, a `TabView` with a kept selection. `PhotoBrowser` (the grid of
-  the timeline, an album, a list, a card of explore, a person: "Select" and the bottom bar – onto a list, `AlbumPicker` to move, the trash, off the list; the
-  tab bar hides while choosing; chosen are only those still in the grid: `ChosenPhotos`), `ViewerView` (the photo live from the library; heart, "…" menu; the trash takes the photo asked about, and the viewer
-  stays on the photo shown when another one goes; a video – `VideoPage` – plays in the band between the bars, so the controls of the player are never under
+  the timeline, an album, a list, a card of explore, a person: "Select" and the bottom bar – `AlbumPicker` to move, onto a list, heart, share, "…" with reject and trash; the
+  tab bar hides while choosing; chosen are only those still in the grid: `ChosenPhotos`), `ViewerView` (the photo live from the library; heart, "…" menu; a video – `VideoPage` – plays in the band between the bars, so the controls of the player are never under
   them (`ViewerPage.insets`; its still picture lies in the same band and stays below the player until that has a picture, `VideoPlayback.hasPicture`: it jumped), and with the sound of `.playback` also on silent; one that no browser plays (`VideoFacts.play` neither `direct` nor `browser`) is
   asked for first – `PhotoAPI.askVideo`, `VideoAnswer`: 202 being made, with the percent, 503 later, 422 why not – and starts by itself; one edited in MatPhoto
   plays as there: `VideoPlan.ways` – cut and silenced by the player (`VideoPlayback`: the controls of the system lead out of the part and give the sound back, it goes back each time), turned or mirrored
   as `…/render`, `Media.duration` is what is left of it; "Share" gives the original, of an edited video asks which one
   – `OriginalFiles`: loaded into the temporary folder, gone some minutes after it was handed on or at the next start), `InfoSheet` + `MarksSection` + `FacesSection`,
-  `AlbumsView` + `ListsView` (one "+" at the top right: `CollectionsAddMenu` – new album, new list, import; `NewAlbumButton` inside a
-  folder; the context menu of a card), `ListDetailView`, `ExploreView` (`FavoritesCard`, `PeopleRow`, every heading an `ExploreHeading` – title and chevron – that opens all of it: `PeopleView` (a grid of `PersonCard`s as MatPhoto's page People – the face in a circle of up to 112 points, the name centred, "who is this?" grey and in italics, the number –, a search with more than 12; its menu shows the hidden ones in a part of their own, `people?hidden=true`), `ExploreAllView` (a grid, a search with more than 12, `explore?all=true` for places, countries and cameras); MatPhoto's order, countries only with two or more;
+  `AlbumsView` + `ListsView` (one "+" at the top right: `CollectionsAddMenu` – new album, new list, import; "…" on a card and in an album: `AlbumMenuItems` with `.albumActions`;
+  photos dropped on a card on the iPad: `AlbumDrop`; "Rejected" and "Trash" with their numbers at the end, on the iPad in the sidebar), `ListDetailView`, `ExploreView` (`FavoritesCard`, `PeopleRow`, every heading an `ExploreHeading` – title and chevron – that opens all of it: `PeopleView` (a grid of `PersonCard`s as MatPhoto's page People – the face in a circle of up to 112 points, the name centred, "who is this?" grey and in italics, the number –, a search with more than 12; its menu shows the hidden ones in a part of their own, `people?hidden=true`), `ExploreAllView` (a grid, a search with more than 12, `explore?all=true` for places, countries and cameras); MatPhoto's order, countries only with two or more;
   `CardRow` → `ScopeView`, `PeopleView`, `PersonView`), `ImportStartView` (Albums › + › Import: "Waiting for you", a folder of a storage, the recent imports) →
   `ImportRunView` (see "Sorting an import"), `TrashView`, `LibrarySwitcher` (MatPhotos and libraries; only with two or more), `SettingsView` (connections, `ConnectionView`),
   `NASSetupView` (+ `NASFolderPicker`). `ImagePipeline`: memory (thumbnails and previews apart) + disk (`Caches/Pictures/<connection>`, at most 1 GB: those not looked at
@@ -139,23 +161,39 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   and a `@State` set in `onDisappear` does not change it any more – each thumbnail scrolled past and each preview (15 MB) swiped past stayed in the
   memory until the page was closed (measured 22.12.2026: 4188 of 4188 tiles, 121 of 121 pages; a plain image in a bare `LazyVGrid`, `LazyVStack` or `List` was
   let go of; the likely reason for "die App schließt sich manchmal" without a crash report, user 15.12.2026). The state is a `ShownPicture`, an object the picture is taken out of (`.shows(picture, key:) { … }`);
-  `PictureMemoryTests` counts what is still held and watches the memory of the viewer.
+  `PictureMemoryTests` counts what is still held and watches the memory of the viewer. The large previews also leave the memory when the app is left (`forgetPreviews`), all of
+  it when iOS warns (`forgetMemory`); the disk has them.
+- **iOS must have no reason to end the app in the background** (23.12.2026; Apple counts no crash, yet the app closed): memory, time that is not given back, a file of
+  the app group open while the app is suspended (0xdead10cc). So every time iOS gives is answered once, also when the queue of the backup is busy
+  (`BackgroundAnswer`: `give(after:first:)` from a queue of its own; `BackgroundParts` for a task with several parts): a wake of the upload session after 20 s
+  (`BackupWindows.wake`; an older handler first; nothing is loaded from iCloud in it), a task iOS ends 3 s later (`BackupService.ending`, the records written before),
+  the half minute after leaving through `LeavingTime.ask`. `BackgroundBrake` stops every walk through the photos at once; one broken off counts nothing; a loop that may
+  have stopped for it goes on when other time is left (`pulls`). New work in the
+  background: ask for its time there, let it be ended, and test both.
+- **Crash reports** (`App/Diagnostics`): `MetricsReceiver` (MetricKit: crashes, hangs, the counts of the ends by iOS) and `ExitTracker` (a small file in the app's own
+  container: phase, tab, memory, what the backup is at; ended without the mark of a clean end = the report "ended" at the next start, no word of a crash – the
+  person may have swiped the app away) fill `CrashReports` (30 days, 50 at most, never sent by the app). The settings have one row below About, `CrashReportsRow`: the number and "Share", one JSON
+  file. Every end of a time in the background tells the tracker first (`BackupService.track`; by the clock `lastWords`), else a suspended app iOS ends later looks like one ended at work. In DEBUG only with `MATPHOTO_CRASH_REPORTS=1`.
 - **Backup** (`App/Backup`): `DeviceIdentity` (a stable id in the keychain – it outlives a reinstall –, the name of the device as MatPhoto takes it (`clean`: at most
-  120 UTF-16 units), `folderName` for a NAS).
+  120 UTF-16 units; kept in the keychain, too: `settleName`), `folderName` for a NAS).
   `BackupTarget`s (`BackupSettings.swift`: this device in a library of a MatPhoto – one per MatPhoto – or a NAS, each with the albums of Photos chosen
   (empty = all), videos, screenshots, Wi-Fi only, since, and `libraryName`, the library as ITS server calls it – ids are mere numbers, "2" of the MatPhoto shown is another one –, noted by `.namesTargets`; `album`/`monthly` of 0.2 are only read; every field may be missing in an older setting; `since` goes by the
   day a photo was TAKEN – "Only photos taken from now on" –, and of a burst only the key photo goes, as the page of the target says), `BackupLedger` per target (append-only log of done files/assets, the
   photos that would not go – see "What counts as backed up" –, numbers), `BackupHistory` (the runs: `BackupTrigger` app/manual/refresh/processing/continued/session, per target photos, files uploaded, duplicates,
-  failed, bytes, at most 50 errors; a run in the background is kept at its start, even with nothing to do; one still open when the file is read ended with the app – "Von iOS beendet" –; finished runs older than `BackupHistory.keepDays` – 7 by default, 1/7/30/90 under History › Runs, app group key `backup.historyDays` – go, 300 at most). `BackupService` (one serial queue; `forEachAsset`: all photos or those
+  failed, bytes, at most 50 errors; a run in the background is kept at its start, even with nothing to do; one still open when the file is read ended with the app – "Von iOS beendet" –; finished runs older than `BackupHistory.keepDays` – 30 – go, 300 at most). `BackupService` (one serial queue; `forEachAsset`: all photos or those
   of the albums chosen, newest first): MatPhoto first registers the device (`PUT backup/device`, again when the choice or the name changed and, before anything new goes, whenever the app is opened or gets time; 403/404/409
   of an upload in MatPhoto's words register it once more; `BackupRefusal`: what stops the target – signed out, no right, MatPhoto's own words, a 404 without them only when it never knew this device – and what passes), asks once per target what MatPhoto has (`backup/known` in pieces of 1000,
   `ledger.isChecked`: of the photos to do – `knownChecked`, a new installation uploads nothing twice – and of those that count as done – `proved`, what is not there is open again),
-  then uploads to `backup/files` through the background `URLSession` `info.schmoldt.matphoto.backup` – while the app is open up to `aheadFiles`/`aheadBytes` prepared ahead (the
-  session uploads them after the app was left; each finished upload wakes the app for the next), in the background a few; the units handed over are kept
+  then uploads to `backup/files` through the background `URLSession` `info.schmoldt.matphoto.backup` – while the app is open many prepared ahead (`BackupAhead`: with 300 photos left or fewer 300 files and
+  4 GB, with more 1000 files and a quarter of the free space above 5 GB, at most 16 GB; the session uploads them after the app was left; each finished upload wakes the app
+  for the next), in the background a few; an original that was read is first asked for by its content (`KnownOriginals`: the app open, "Back up in the background" or at the
+  charger; `backup/known` with `hash` and `size`, up to 20 together; `OriginalHash` is MatPhoto's rule to the letter): only `there` and `waiting` keep it from going up, whatever
+  is in doubt goes; the units handed over are kept
   in `inFlight` (the task list of the session comes late: a unit between read and handed over would be planned twice), the tasks of an earlier start are
   taken over once. What an answer means is `BackupUploads.outcome`: 401 stops the connection, with MatPhoto's words 403/404/409 register the device once more and then stop, and 400/413/415
   leave the photo out (`BackupLedger.refuse`); without them (a rule or the limit of a proxy) all of these and a 5xx with its words count against the photo once another one went, no network and a busy server
-  pause the target for a minute while the photo rests. A target is kept, or moved to another library, only once MatPhoto took the device there (`BackupSetup.keep`: a library
+  pause the target for a minute while the photo rests; 507 = no room (`BackupStop.serverFull`, "The server is full."): what iOS has not begun is taken back, and one file asks again every
+  15 min and whenever the app is opened (`BackupLedger.wasFull`; a file that was there already proves no room, `BackupNotice.arrival`). A target is kept, or moved to another library, only once MatPhoto took the device there (`BackupSetup.keep`: a library
   without an import folder refuses it, in its own words; out of reach it is kept). `BackupFiles.moment`: the date of a photo goes along only in a year MatPhoto takes (1901–2199),
   else it would refuse the photo each time. An upload carries the
   key it was made with, maybe days ago: refused with one that is not the key of now it goes again and stops nothing (`BackupUploads.isSignedIn`), and `review` gives those still waiting the new one. It
@@ -166,7 +204,8 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   pinned to a commit of its main – it sets the file times): one photo after the other into `<folder>/Imports/Backup <device>/<YYYY>/<YYYY.MM>` (MatPhoto's layout of import folders, always the
   Gregorian year: `Calendar.folders`) while there
   is time (open, the half minute after leaving through `beginBackgroundTask`, a background task, a continued task), the originals written by PhotoKit into files with the time they were taken, uploaded under a
-  hidden name and renamed, the times set again (checked against the test Samba by `LiveNASTests`, `MATPHOTO_NAS_*`: created and written = the time taken, 12.12.2026); a file of that name and size there = the same photo (a duplicate), another size gets " (2)" – ONE number for
+  hidden name and renamed, the times set again (checked against the test Samba by `LiveNASTests`, `MATPHOTO_NAS_*`: created and written = the time taken, 12.12.2026); a file of that name and size there with
+  the same time, or else the same first and last megabyte (`NASSameFile`), = the same photo (a duplicate), any other gets " (2)" – ONE number for
   every file of a photo (`NASName.number`, kept in the ledger until all are there), else the video of one iPhone's IMG_0001 becomes the Live Photo of another's. `NASName` also makes the names: what a NAS
   refuses goes, NFC, at most 224 bytes. The hidden name is the same at every try (`NASName.part`, by the file on this iPhone), so what a broken-off try left is written over; halves of a day and older in the folders
   used go (`NASSession.leftovers`), those of earlier versions once per target. SMBClient leaves its handle open when an upload fails and a NAS deletes no open file: only a new connection does (`takeBack`).
@@ -178,7 +217,12 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   for a Bonjour name; else a connection of our own is asked (`LocalNetwork`, 3 s at most). `TimeLimit` ends every step that
   says nothing for its time (SMBClient waits for ever). `BackupScheduler`: BGAppRefresh, BGProcessing, and "Back up now" as a
   `BGContinuedProcessingTask` (iOS 26, `…backup.continued.<id>`, registered right before it is submitted; progress = units × 100). A notification after a
-  run in the background that uploaded (`BackupTargets.notify`).
+  run in the background that uploaded (`BackupTargets.notify`, off by default).
+- **What is told while nobody looks** (`App/Backup/BackupAlerts.swift`, 23.12.2026; on from the first target on, `backup.alerts`): a target that has stopped (`BackupStop`, every reason), once per
+  reason (`told`, kept; forgotten only when the target took a file since: a full NAS is tried again at every opening, and that is no news) and only in the background (covered for a moment iOS shows nothing) – what stopped
+  meanwhile is said when it is left (`start`). After 7 days without a look "Seit 7 Tagen nicht nachgesehen": one request with a fixed identifier, planned anew (`looked`, at most hourly) by every run that
+  left nothing or took photos, gone with the last target. iOS is asked for the permission when a target is made (`targetMade`), never at the start; targets older than that have the button
+  "Melden, wenn die Sicherung stoppt" (`BackupAlertsQuestion`). A tap opens the page of the backup (`WidgetLink.backup`). `MATPHOTO_NO_QUESTIONS=1` (DEBUG): the tests are not asked.
 - **What a finished file costs** (22.12.2026; a first backup of 30,000 photos was slower with every hour): the photos a target still misses are a list in the memory (`BackupQueue`), read from Photos
   only when something changed – the library (`photoLibraryDidChange`), the choice, the ledger: `TargetState.changed()` –, and once more before "Everything is backed up". One look for the next
   photos at a time (`look`), the registered device compared only after a change (`compared`). `history.json` and `stats.json` are kept in the memory and written at most every 5 s
@@ -238,31 +282,42 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   (`everDone`), also those deleted since –, ÷ the speed now or else the
   typical one (median of the runs of two weeks with ≥ 20 MB); it also says what was given up on (`givenUp`), whether a target was not counted or has
   stopped (`unchecked`, `stopped`) and whether only photos are left that would not go (`isResting`). Views: `BackupEstimateCard` (share done, photos and bytes left, time left and "fertig gegen",
-  speed now/üblich) at the top of "Jetzt" on the backup page (→ the history) and of the history; `BackupStatsSections` in the history: tiles Heute,
+  speed now/üblich) at the top of "Details" (`BackupHistoryView`); `BackupStatsSections` below it: tiles Heute,
   Gestern, 7 Tage, Insgesamt, the bars per day (Swift Charts, 7/14/30 days, photos or data, app open | in the background stacked, the average as a line,
-  a tapped bar names its day), the hours of the last 30 days, records. "Verlauf leeren" clears both. **Turbo** (`BackupTargets.turbo`, the backup page
-  › In the background): while the app is open up to `turboFiles` (1000, `turboBytes` 16 GB) instead of `aheadFiles` (300, `aheadBytes` 4 GB) are
-  prepared for the upload session (`keepFree` 5 GB left), which sends `uploadsPerServer` (6) at a time. NAS unchanged. DEBUG: `MATPHOTO_DEMO_STATS=1` = a month of made-up days (`BackupStats.demo`) for the screenshots
-  (`test7BackupStats`: 17-backup, 17b–e history, 17f-turbo, light and dark; needs `MATPHOTO_BACKUP_LIBRARY` and the simulator's photos).
+  a tapped bar names its day). "Verlauf leeren" clears both. There is no Turbo any more: the app decides how much it hands over (`BackupAhead`),
+  the session sends `uploadsPerServer` (6) at a time. DEBUG: `MATPHOTO_DEMO_STATS=1` = a month of made-up days (`BackupStats.demo`) for the screenshots
+  (`test7BackupStats`: 17-backup, 17b–d details, light and dark; needs `MATPHOTO_BACKUP_LIBRARY` and the simulator's photos).
+- **The page of the backup** (`BackupView`, 23.12.2026: one sentence instead of ten sections): without a target `BackupSetupCard` – "Alle Fotos dieses iPhones in „Familie“ sichern", one button that asks
+  for the photos and makes the target (`NewTarget`: the library shown, else the writable one with the most photos; `BackupSetup.keep`, then `autoSort` on – a target chosen in `AddTargetView` too, devices that
+  are there stay as they are), "Anders einrichten …" opens `AddTargetView`. With one: `BackupHeadlineCard` – `BackupHeadline.of` (App/Backup, pure) decides over all targets: stopped (the first,
+  with `BackupHelpButton`) before photos open (with how long, or why they wait) before checking, files on their way, photos given up on, partial, limited, and "Alles gesichert" only when every
+  target is –, the big button, the warnings, "Wartet auf dich", the targets, then one row each: Einstellungen (`BackupSettingsView`: Nie sichern, Zeitplan, Mitteilungen, Live-Aktivität, Name) and
+  Details. "Nur im WLAN" is asked once, at the target: a schedule that had it hands it to the targets (`BackupSchedule.moveWiFi`). Screenshots: `BackupScreenshotTests` (writes nothing;
+  `test4TheBacklog` needs `SCREENSHOT_BACKLOG=1` and a server that answers with `periods`).
+- **Setup of a NAS**: the shares come by themselves when a field is left with address, user and password there (`NASShareLookup`: never with every letter, never twice with the same password – some
+  NASes lock the account); the reason stands under the field; the share kept is never replaced (it may be hidden). A guest has the button.
 - **In the background** (10.12.2026, user: "er macht aber einfach nichts im hintergrund"): two rules of iOS. An upload handed to the background session
   while the app is in the BACKGROUND is discretionary whatever `isDiscretionary` says (it waits, often for the charger and Wi-Fi), and the wakes of the
-  session come further apart each time (the rate limiter, reset when the app is opened). So: (1) open, the app hands much to the session (`aheadFiles`
-  300 / 4 GB, Turbo more) – not discretionary, it goes on after the app was left; a wake hands over only `parallel`. (2) With time in the background
+  session come further apart each time (the rate limiter, reset when the app is opened). So: (1) open, the app hands much to the session (`BackupAhead`)
+  – not discretionary, it goes on after the app was left; a wake hands over only `parallel`, and so does a file of 32 MB or more in the half minute after leaving
+  (`goesToSystem`: started by the app it would be broken off). (2) With time in the background
   (`sendsDirectly`: the half minute after leaving, refresh, processing, the continued task) the app sends itself through a normal `URLSession`
   (`direct`, `TargetState.direct`, `uploadsPerServer` + `parallel` ahead), the same delegate (answers keyed by session and task: `key`); when the time
   ends (`settle`, `whenSettled` – two quiet seconds first, a pause is waited for –, `expire`, the continued task's end) `handOver` puts what has not finished into the background session
   (same request, body and ticket; the direct task is cancelled and its end ignored: `moved`). (3) The processing task needs the charger
   (`requiresExternalPower`, iOS runs it far more surely at night), up to an hour. (4) The backup page: `nowSection` right under the numbers – while
   photos are left a big "Im Hintergrund sichern" (the continued task, iOS 26; older: "Back up now" while open), while it runs that it goes on.
-  (5) "Was bremst" (`BackupBrakes` – Low Power Mode, Background App Refresh, no network, mobile data with a Wi-Fi-only target, how long ago iOS let it
-  run, files with iOS, not at the charger; `BackupBrakesSection`): all of it in the history, only the warnings on the backup page. Test
+  (5) "Was bremst" (`BackupBrakes` – Low Power Mode, Background App Refresh, no network, mobile data with a Wi-Fi-only target, since how many days photos wait for the background,
+  files with iOS, not at the charger; `BackupBrakesSection`): all of it in the details, only the warnings on the backup page. "Zuletzt von iOS geweckt" and "Zuletzt im Hintergrund gesichert" are
+  two dates of their own (`BackupWakes`, kept: a wake that did nothing is no backup, and the history lets old runs go); the days count from the last backup in the background or the last run that left
+  nothing (`waitingSince`), so a week without new photos is no warning. Test
   `test10BackgroundBackup` (`-SimulateBackground refresh`, needs new photos on the simulator: `simctl addmedia` of copies with bytes appended): the
   big button (20-background), the history (20b), the run of the background task with what it backed up (20c).
 - **Schedule** (`App/Backup/BackupSchedule.swift`, `BackupScheduleView`; user 10.12.2026: "MatPhoto sollte das Backup Schedulen können"): `mode`
   automatic (the long task not before 30 min – 15 with photos left –, the refresh not before 15 min) / nightly from `start` (minutes after midnight;
   `nightHours` 6: inside the night with photos left again in 15 min, else the next night) / off (both requests cancelled; open, Back up in the
   background and what lies with iOS still go); `onlyCharging` (default on: `requiresExternalPower` of the long task; the refresh checks the battery
-  itself – `allowsShortRun`, also outside the night = nothing), `wifiOnly` (what the app sends in the background: `BackupService.wifiOnly`).
+  itself – `allowsShortRun`, also outside the night = nothing), `wifiOnly` (older settings: `moveWiFi` hands it to the targets).
   `BackupScheduler.schedule()` reads it (on leaving the app, at the start of every task, on every change of the page); `planned()` = the pending
   requests of iOS ("nicht vor 01:00" – the simulator has none: "Noch nicht"). The page says honestly that iOS decides the moment. Unit test
   `testTheScheduleAsksIOSForTheNextStartAndTheShortTaskFollowsIt`; screenshots `test11Schedule` (21-schedule, 21b page, 21c at night).
@@ -297,10 +352,10 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   (`LibraryIndex.rejected` has them, newest first), the covers of albums and lists skip them, Explore's cards and a person's photos are filtered on the
   device too (`LibraryIndex.memories`: an older MatPhoto still sends them; a photo rejected meanwhile goes at once). Albums and lists show them dimmed
   (`PhotoBrowser(dimRejected:)`, `ThumbnailTile`); `RejectedToggle` ("Hide rejected", `@AppStorage albums.hideRejected`, one setting for every album and
-  list) only where the grid has a rejected photo; a smart list filtered by flag reject shows them as they are. "Reject" / "Undo rejection" (`RejectButton`)
-  in the context menu of every tile and the viewer's "…" menu, a thumbs-down in the viewer's bar (an Editor). `RejectedView` (Settings › Libraries,
-  below the trash): the rejected photos of the libraries shown from the index on the device (not `explore/media?scope=rejected`: the app has every
-  photo), what MatPhoto's timer does (`RejectedTimer.lines`), "Move all to the trash" (asks first; `media/trash` of the photos of writable libraries).
+  list; in the "…" menu of an album that has one) only where the grid has a rejected photo; a smart list filtered by flag reject shows them as they are. "Reject" / "Undo rejection" (`RejectButton`)
+  in the context menu of every tile and the viewer's "…" menu, a thumbs-down in the viewer's bar (an Editor). `RejectedView` (at the end of Albums, on the iPad in the sidebar,
+  above the trash): the rejected photos of the libraries shown from the index on the device (not `explore/media?scope=rejected`: the app has every
+  photo), what MatPhoto's timer does (`RejectedTimer.lines`), "Move all to the trash" ("Undo" in the bar; `media/trash` of the photos of writable libraries).
 - **Never back up** (MatPhoto `docs/INBOX-RULES.md`, step 2): `NotBackedUp` (`App/Backup/BackupSettings.swift`, app group key `backup.notBackedUp`): albums of Photos and single photos (local identifiers, the newest mark first) never backed up, for EVERY target; `BackupService.forEachAsset` leaves them out (`assetIDs()`: the marks and the photos of the albums, read anew per run), and what is with iOS already is taken back (`BackupService.review`), also when a photo is put into such an album or hidden in Photos later; hidden photos are never fetched anyway. The device tells MatPhoto through `PUT backup/device` (`selection.notBackedUp`: album names, at most 5000 ids, `photoCount`, `hidden`; an older MatPhoto that answers 400 `selection…` gets it again without the ids – `withoutPhotoList`). Views (`NotBackedUpViews.swift`): the section "Never back up" of the backup page, `AlbumSelectionView(excluding: true)`, `DevicePhotosView` (the photos of the iPhone, a tap marks one, "Never backed up" shows the marked ones; `DeviceThumbnail`). Screenshot test `test6NeverBackUp` (the simulator needs photos and access: `simctl addmedia`, `simctl privacy … grant photos info.schmoldt.matphoto`).
 - **The image model** (MatPhoto `docs/INBOX-RULES.md`, step 4): MatPhoto's server decides; the app edits. `InboxRule.When.similar` (`loose`/`normal`/`strict`) and
   `contents` (words), `InboxRuleSet.imageModel` (`ImageModelState`: enabled, available, done, total – nil from an older MatPhoto); `InboxRulesView` shows
@@ -322,10 +377,10 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   Bibliothek, Neue Alben in –; one `ImportGroupRow` per group: name, action chip, dates · place · count, a strip with "+N"; its long press: Aktion,
   "Zusammenführen mit …"; "Aussortieren · n" folded, a row per reason; "n schon vorhanden", "n nicht lesbar"; "Importieren"; the result "{n} importiert ·
   {n} warten weiter" only for a done import that left files waiting – `ImportRun.stillWaiting`, as the web –, else "Importiert n", nothing for a cancelled
-  one), `ImportFilesView` (a group – `ImportGroupHeader`: Albumname, Aktion
-  Importieren / Importieren und ablehnen / Verwerfen / Überspringen or "Nicht importieren" when `canSkip` is false, Album with the path where names
+  one; `ImportResult`), `ImportFilesView` (a group – `ImportGroupHeader`: Albumname (not with an album that is there), Aktion
+  Übernehmen / Übernehmen und ablehnen / Verwerfen / Überspringen or "Nicht importieren" when `canSkip` is false, Album with the path where names
   repeat and the library in front where two have one of that name – `ImportAlbumChoice.label`, as the web –, Zusammenführen mit … – or the files of one reason; all files in a grid, `MatLayout.columns` when wide; "Auswählen" with the bar Verschieben nach ›
-  (the other groups, "Neues Album aus Auswahl …") · Importieren · Überspringen · Ablehnen · Verwerfen; a long press: `ImportFileMenu`), `ImportViewer`
+  (the other groups, albums that are there, "Neues Album aus Auswahl …") · Übernehmen · Überspringen · Ablehnen · Verwerfen; a long press: `ImportFileMenu`), `ImportViewer`
   (paged, `items/{id}/preview` – an older MatPhoto: the thumbnail –, name, date, place, album, rule; the same actions). Cancelling says what becomes of the files (`ImportRun.cancelText`): those uploaded in the web (`canSkip` false) lie only
   with MatPhoto and are deleted, all others stay. Under the target stands what becomes of them otherwise (`whatHappens(into:)`): within a library MatPhoto always moves (`inPlace`), whatever "Dateien verschieben" said. Models: `ImportItem.fate` may be
   `skip`, `hasThumb`; `ImportGroup.fate(of:)` (MatPhoto's `ImportService.Imports`/`Discards`: in a skipped group a file's own `import`/`reject` imports it out of
@@ -337,12 +392,26 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   value: `ImportRunView` is itself pushed by `navigationDestination(item:)` – Waiting for you, the recent imports –, which stays on top of a value pushed
   after it: the group page showed under the review again); the review is titled by its folder for an import folder (`ImportRun.title`: "Backup Anna
   iPhone", not the library); while files are chosen the back button gives its room to the count ("Done" ends it).
-- **Waiting for you** (`App/Views/WaitingViews.swift`): `WaitingList` reads `import/waiting` of EVERY MatPhoto connected (not only this device; a row
+- **A review of a new MatPhoto** (docs/APP-API.md there, 23.12.2026; an older one sends none of it and everything is as before): `version` goes back with every decision, move and merge – always the one
+  the edits were made on, a newer one read meanwhile does not become it. 409 with `field: "version"` = somebody else changed it: the review as it is now replaces everything, one sentence
+  (`changedElsewhere`), nothing half; a save of our own whose answer got lost is told apart (`unanswered`, `ImportDecision.isKept`) and goes on. `live`: a Live Photo is one file. Any album: "Anderes
+  Album …" (`ImportAlbumSheet` = `AlbumPicker` with the albums of the library the import goes to) sends `existingAlbum { library, path }`, one of `albumChoices` its id; "Verschieben nach …" into an
+  album = a group of its own that goes there (`move(_:toAlbum:)`), or the one that goes there already – only when that one is imported: in a skipped, rejected or discarded group the photos would share
+  its fate. "Importieren" while a save is under way that is refused starts nothing (`replaced`: the person has not seen the review as it is now). `ImportMoveMenu` shows the twelve albums beside, all of them in a menu below. `ImportHeading`: Reisen, Besondere Tage, Alltag, Bildschirmfotos by `reason` – only where a trip, a day or a month is among them –, all in
+  one list (only rows on the screen are made; a strip gets six files, not thousands). `ImportPace` measures the time left. `ImportResult`: a row per album made (opens it in a sheet of its own), the
+  failed files with their reason, and once "Künftig automatisch einsortieren?" (`ImportAutoSortQuestion`, only this device's folder).
+- **Waiting for you** (`App/Views/WaitingViews.swift`, `App/Library/WaitingPlan.swift`): one list for the whole app (`WaitingList.shared`). `.waitingLine()` puts one line above Photos and Albums
+  ("300 Fotos warten · Einsortieren", an x puts it off until more is waiting), `.libraryBanner` carries `BarHeight` (iPad: the bar shared by the pages kept the height of the large title
+  and swallowed the taps on the line below it), `.backupBadge()` the number on the tab Backup ("!" when a target stopped; in the sidebar below
+  `.tag`: around it the list no longer found the tag, and the row could not be chosen); `WaitingCall` counts what nobody sorts by itself
+  and the reviews left open (not `held` of a portion the server sorts just now). A MatPhoto that did not answer keeps its rows and what was put off (`isWhole`); which folder is this device's is unknown then, never "not this one". The folder of this device with `periods` (a new MatPhoto): "15.500 Fotos warten", "Automatisch einsortieren" (`autoSort` of this device; from then on "Noch n Fotos" with
+  "Anhalten", asked again every 15 s while it shows: `.followsSorting()`), below it the years, each a review of its own (`backup/sort { year }` – only sent where MatPhoto names years: an older one
+  would sort everything). `WaitingList` reads `import/waiting` of EVERY MatPhoto connected (not only this device; a row
   with `review` – a review left open, also with `count` 0 – says "Weiter prüfen", else "Einsortieren" – ids `waitingFolder.review` / `waitingFolder`;
   `isOwn`: this device's folder by `BackupDevice.id`, looked for only in a MatPhoto with a target of the backup switched on – the device of its status,
   else `GET backup/device`: every `backup/*` call makes the device in MatPhoto, which must never happen where it does not back up); `ImportOpenView` opens a row with the API of its own MatPhoto (the MatPhoto shown never changes): the review left open, `backup/sort`
   for this device's folder, else `POST import {storage, path, move: true}`; done → that MatPhoto's library syncs when it is the one shown. On the Backup
-  tab (under "Jetzt", pushed in its stack, the tab bar hidden while choosing) and in the import sheet.
+  tab (pushed in its stack, the tab bar hidden while choosing), in the import sheet and in the sheet of the line (`WaitingSheet`: the one review there is, else the list).
 - **The import rules and the fates of the review** (MatPhoto `docs/INBOX-RULES.md`, step 3): `ImportItem.fate`/`rule` (`ImportRule`: reason,
   then, dismissed; `isCleanup`), `ImportGroup.fate`, `ImportRun.cleanup`/`rejected`/`discarded` – all nil from an older MatPhoto. "Aussortieren"
   (Clean up) with Discard/Reject/Keep all and a link to the rules; `ImportDecision.of` sends every group with its fate and every file with a fate or a rule
@@ -358,12 +427,13 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   reject, videos suggest, "Kassenzettel" discard) and the folder `Backup Admin iPhone` (videos in it). `test12ImportOutOfASkippedAlbum`
   (`SCREENSHOT_IMPORT_FOLDER=<name of a folder waiting>`: 22 Waiting for you on the Backup tab, 22b the viewer with a photo imported out of a skipped
   album, 22c that album, 22d the review with every album skipped, 22e "1 importiert · n warten weiter") imports one photo into a new album in
-  `Import-Tests`: trash that album afterwards (`POST libraries/1/albums/trash`). `LiveLibraryTests` (3 unit tests: `MATPHOTO_SERVER` +
-  `MATPHOTO_TOKEN`, library `MATPHOTO_TEST_LIBRARY` or 1; skipped without) changes marks, the heart, a list, an album and the trash as two devices would, in
-  albums of its own that it removes. `LiveImportTests` (unit tests: `MATPHOTO_SERVER` + `MATPHOTO_TOKEN` +
+  `Import-Tests`: trash that album afterwards (`POST libraries/1/albums/trash`). `LiveLibraryTests` (4 unit tests: `MATPHOTO_SERVER` +
+  `MATPHOTO_TOKEN`, library `MATPHOTO_TEST_LIBRARY` or 1; skipped without) changes marks, the heart, a list, an album and the trash as two devices would and makes two albums one (with
+  "Undo"), in albums of its own that it removes. `LiveImportTests` (unit tests: `MATPHOTO_SERVER` + `MATPHOTO_TOKEN` +
   `MATPHOTO_IMPORT_FOLDER=Imports/<folder>`, `MATPHOTO_IMPORT_LIBRARY` 1; skipped without) runs the review's own code against MatPhoto – skip, move, a new
   album, merge, a refusal, the preview, every album skipped with a photo imported and one rejected out of it, the start, the result, the folder waiting
-  again – and imports one or two photos into `Import-Tests` too. A folder for both: copies of the samples' `Inbox` below `Imports/`, each made unique
+  again – and imports one or two photos into `Import-Tests` too; its second test sorts one review on two devices (the later one is refused and reads it anew; needs a MatPhoto that
+  takes any album for a group). A folder for both: copies of the samples' `Inbox` below `Imports/`, each made unique
   by bytes appended (the library has the originals) and written as the container's user (`docker exec matmobile-test-web-1 …`: `Imports` is uid 1654).
 - **Widgets** (`Widgets/`, extension `info.schmoldt.matphoto.widgets`, app group `group.info.schmoldt.matphoto`): "An diesem Tag" (`MatPhotoMemories`:
   small/medium/large, lock screen circular (the number of photos)/rectangular/inline – words and numbers only: a photo is one colour there and
@@ -383,7 +453,8 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   written by `BackupService.publish` through `BackupWidgetFeed` when it says something new, or the same an hour later; a reload at most every 10 s, and at once before iOS may
   suspend the app: `flush`). `updated` = when the photos were counted; the widget judges for the time of each entry (`BackupState(_:at:)`): after 36 h "up to date" is "Last
   checked 2 days ago", and "up to date" always says when it looked. `WidgetFeed` (app) makes the feed 3 s after
-  every change of the index (`PhotoLibrary.onChange`), flushes it when the app is left, prepares the pictures (from `ImagePipeline`, three at a time),
+  every change of the index (`PhotoLibrary.onChange`), at once when the app is left (`finish`, in a request for time of its own) and in every background task (`renew`, broken off by `breakOff`; what was
+  cut short is made up for), prepares the pictures (from `ImagePipeline`, three at a time; written in the app's own folder and moved into the app group whole),
   removes the others and reloads the timelines; again whenever the app comes to the front (`activated`: a widget set to other photos meanwhile –
   until then it says "MatPhoto öffnen"). One feed at a time, and however often the photos change meanwhile, one more after it; none while the photos are not known (read anew after a sign-in: an empty feed takes the pictures away); that of a MatPhoto no longer
   shown is broken off. A MatPhoto removed takes its feed along (`cleanUp`: "Nicht verbunden") – none that can be read just now does not. Only a photo of an album the app has not prepared
@@ -407,7 +478,7 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   (`Shared/ShareAlbum.swift`): kept for the next time unless it was emptied (then the photos go into "Shared", the word in the empty field), and before the
   first file the albums are read for its spelling; when they cannot be, nothing is sent and the form stays, with the reason (`ShareModel.problem`). A photo
   counts as saved only when MatPhoto answered with it (`UploadBody.outcome`). It has some 120 MB of memory: a file goes into its body in pieces, each in a pool of its own (`UploadBody.make`, off the main
-  thread). It sends the date of the file unless the system just made it (`UploadBody.date`: a picture without EXIF would be one of today), waits by its size, cannot be swiped away while it uploads (Cancel
+  thread), and only a picture is ever read as bytes when there is no file of it (`ShareLoading`; a video or a full iPhone: "Not enough space on the iPhone."). It sends the date of the file unless the system just made it (`UploadBody.date`: a picture without EXIF would be one of today), waits by its size, cannot be swiped away while it uploads (Cancel
   stays), and only the answer of the MatPhoto chosen last counts (`LatestRequest`).
 - **iPad** (`App/Views/PhotoSplitView.swift`): `MainView` shows `PhotoSplitView` when wide – the sidebar `PhotoSidebar` (Photos, Albums, Lists – the
   segment `albums.segment` of the phone's switch –, Explore, Backup, Settings, a section Server with two or more and Libraries with two or more: a tap
@@ -467,7 +538,7 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   history with a made-up month, the schedule, the settings, About). iOS may start the app by itself for uploads of an earlier run, without the variables of the test: that tour starts it again.
   `SCREENSHOT_ONLY=test3Scrubber` runs one test of `ScreenshotTests` (the scrubber, light and dark: it writes nothing). `SCREENSHOT_ONLY=test9Video SCREENSHOT_VIDEO=65` opens that video through the link of the widgets while a photo is open (which must close), plays it, shows the controls and drags the time bar (19-video …: writes nothing). `SCREENSHOT_ONLY=test4People SCREENSHOT_PEOPLE=1` (every `SCREENSHOT_*` goes to the tests) opens Explore → People with the connections the app has – the one way to look at the grid of people (the test MatPhoto finds no faces): it writes nothing, its screens are a person's own photos – delete them, never into the docs. DEBUG hooks of the screenshots:
   `MATPHOTO_APPEARANCE=dark|light` (whatever the simulator is set to; `XCUIDevice.appearance` did not change it), `-ScrubberLinger <seconds>` (the
-  handle stays that long after scrolling – XCUITest takes longer than a finger to find it).
+  handle stays that long after scrolling – XCUITest takes longer than a finger to find it), `-MoveBarLinger <seconds>` (so does the bar with "Undo").
 - **iPad**: the simulator "MatMobile iPad Pro 11 (iPad-Layouts)" (`SIM_UDID=FC26D5EB-E0CE-4DC2-924F-838D232841B7`, iPad Pro 11" M5, iOS 27.2; for
   the tests and screenshots of the iPad of every app – not the person's) and "MatMobile iPhone 18 Pro Max (iPad-Layouts)" (`BB1688DE-58D0-4E35-9FE7-B7ACACFF4559`)
   to check that the phone stayed as it was. `SCREENSHOT_CLASS=IPadScreenshotTests` (every app has one, on `IPadScreenshotCase` of MatKit's product `MatTestSupport` –

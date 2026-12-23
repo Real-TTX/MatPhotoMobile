@@ -19,7 +19,9 @@ struct BackupBrakesSection: View {
         let all = BackupBrakes.make(lowPower: lowPower, refreshAllowed: refreshAllowed, offline: status.offline, cellular: status.expensiveNetwork,
                                     wifiOnly: targets.contains(where: \.wifiOnly), charging: charging, pending: status.pending,
                                     handed: status.targets.values.map { $0.handed - $0.direct }.reduce(0, +),
-                                    lastBackground: status.history.first(where: { $0.trigger.isBackground })?.started)
+                                    woken: BackupWakes.woken != nil,
+                                    // (switched off by the person: no days to count)
+                                    waitingSince: BackupSchedule.current.mode == .off ? nil : BackupBrakes.waitingSince(backedUp: BackupWakes.backedUp, runs: status.history))
         return warningsOnly ? all.filter(\.warning) : all
     }
 
@@ -38,6 +40,10 @@ struct BackupBrakesSection: View {
                             .font(.callout)
                             .foregroundStyle(brake.warning ? AnyShapeStyle(MatTheme.warningText) : AnyShapeStyle(.primary))
                             .accessibilityIdentifier("brake-" + brake.id)
+                    }
+
+                    if !warningsOnly {
+                        BackupWakeRows()
                     }
 
                     if brakes.contains(where: { $0.kind == .refreshOff }) {

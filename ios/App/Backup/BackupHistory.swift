@@ -84,24 +84,13 @@ extension BackupRun.Result {
     }
 }
 
-/// The last runs of the backup, newest first, in the app group: those of the last `keepDays` days (7 unless the person chose otherwise), at most 300.
+/// The last runs of the backup, newest first, in the app group: those of the last `keepDays` days, at most 300.
 final class BackupHistory: @unchecked Sendable {
     static let shared = BackupHistory()
     static let limit = 300
 
-    /// How long a run may be kept (days); 7 by default.
-    static let keepDaysChoices = [1, 7, 30, 90]
-    static let defaultKeepDays = 7
-    private static let keepDaysKey = "backup.historyDays"
-
-    /// How many days a run is kept: older ones go when the history is read, when a run is kept and when the person chooses fewer days.
-    static var keepDays: Int {
-        get {
-            let days = AppGroup.defaults.integer(forKey: keepDaysKey)
-            return days > 0 ? days : defaultKeepDays
-        }
-        set { AppGroup.defaults.set(max(1, newValue), forKey: keepDaysKey) }
-    }
+    /// How many days a run is kept: older ones go when the history is read and when a run is kept.
+    static let keepDays = 30
 
     private let lock = NSLock()
     private var runs: [BackupRun]
@@ -158,7 +147,7 @@ final class BackupHistory: @unchecked Sendable {
         file.flush()
     }
 
-    /// Lets the runs older than the days kept go now (after the person chose fewer days); true when some went.
+    /// Lets the runs older than the days kept go now; true when some went.
     @discardableResult
     func pruneNow(now: Date = Date()) -> Bool {
         let pruned = lock.withLock { prune(now: now) }

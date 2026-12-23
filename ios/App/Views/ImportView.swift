@@ -10,7 +10,7 @@ struct ImportStartView: View {
 
     @Environment(AppModel.self) private var model
     @State private var sources: ImportSources?
-    @State private var waiting = WaitingList()
+    private let waiting = WaitingList.shared
     @State private var history: [ImportHistoryRow] = []
     @State private var source = ""
     @State private var path = ""
@@ -127,7 +127,7 @@ struct ImportStartView: View {
                 }
             }
             .navigationDestination(item: $opened) { token in
-                ImportRunView(token: token, api: api, targets: sources?.targets ?? []) {
+                ImportRunView(token: token, api: api, targets: sources?.targets ?? [], library: library) {
                     Task { await library.syncAnew() }
                 }
                 .matPushedPage()

@@ -132,8 +132,12 @@ struct LibraryIndex: Sendable {
     var byAlbum: [String: [PhotoItem]] = [:]
     var byID: [String: PhotoItem] = [:]
     var lists: [ListEntry] = []
+    /// The photos of the smart lists and the favourites.
+    var choices = LibraryChoices()
 
-    static func build(_ snapshots: [(library: String, snapshot: LibrarySnapshot)]) -> LibraryIndex {
+    /// `elsewhere`: the libraries that are not shown (their favourites are).
+    static func build(_ snapshots: [(library: String, snapshot: LibrarySnapshot)],
+                      elsewhere: [(library: String, snapshot: LibrarySnapshot)] = []) -> LibraryIndex {
         var items: [PhotoItem] = []
         var albums: [AlbumEntry] = []
         for (library, snapshot) in snapshots {
@@ -152,8 +156,9 @@ struct LibraryIndex: Sendable {
         sort(&albums)
         let rejected = items.filter(\.media.isRejected)
         let kept = rejected.isEmpty ? items : items.filter { !$0.media.isRejected }
-        return LibraryIndex(items: items, sections: sections(of: kept), rejected: rejected, albums: albums, byAlbum: byAlbum, byID: byID,
-                            lists: lists(of: snapshots))
+        let lists = lists(of: snapshots)
+        return LibraryIndex(items: items, sections: sections(of: kept), rejected: rejected, albums: albums, byAlbum: byAlbum, byID: byID, lists: lists,
+                            choices: LibraryChoices(items: items, lists: lists, elsewhere: elsewhere))
     }
 
     static func lists(of snapshots: [(library: String, snapshot: LibrarySnapshot)]) -> [ListEntry] {
@@ -172,6 +177,7 @@ struct LibraryIndex: Sendable {
 
         items[place] = item
         byID[item.id] = item
+        choices.replace(item)
         let album = "\(item.library)/\(item.media.albumPath)"
         if let place = byAlbum[album].flatMap({ Self.place(of: item, in: $0) }) {
             byAlbum[album]?[place] = item
@@ -192,6 +198,12 @@ struct LibraryIndex: Sendable {
 
     /// Where a photo stands among sorted ones.
     private static func place(of item: PhotoItem, in items: [PhotoItem]) -> Int? {
+        let place = lowerBound(of: item, in: items)
+        return place < items.count && items[place].id == item.id ? place : nil
+    }
+
+    /// Where it stands or would stand.
+    static func lowerBound(of item: PhotoItem, in items: [PhotoItem]) -> Int {
         var low = 0
         var high = items.count
         while low < high {
@@ -203,7 +215,7 @@ struct LibraryIndex: Sendable {
             }
         }
 
-        return low < items.count && items[low].id == item.id ? low : nil
+        return low
     }
 
     /// The photos without the rejected ones (what the memories show: the favourites, a card of Explore, a person).
@@ -257,9 +269,9 @@ struct LibraryIndex: Sendable {
         return top + counts.map { AlbumEntry(library: library, path: $0.key, photoCount: $0.value, isAlbum: own.contains($0.key)) }
     }
 
-    /// The order of albums: by their path, as people sort.
+    /// The order of albums: the newest first (`AlbumOrder`).
     static func sort(_ albums: inout [AlbumEntry]) {
-        albums.sort { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+        albums = AlbumOrder.sorted(albums, path: \.path)
     }
 }
 
@@ -368,6 +380,9 @@ final class PhotoLibrary {
     /// Counts the changes of photos in libraries that are not shown: no index has them, and a view shows them all the same (Explore is about all libraries).
     private var changesElsewhere = 0
 
+    /// What is done with many photos at once, whatever page is shown meanwhile (`PhotoLibrary+Moves.swift`).
+    let moves = PhotoMoves()
+
     @ObservationIgnored let api: PhotoAPI
     @ObservationIgnored let store: LibraryStore
     @ObservationIgnored private var snapshots: [String: LibrarySnapshot] = [:]
@@ -435,6 +450,8 @@ final class PhotoLibrary {
         where (key.hasPrefix(filterKey + ".") || key.hasPrefix(syncedKey + ".")) && !kept.contains(key) {
             UserDefaults.standard.removeObject(forKey: key)
         }
+
+        RecentAlbums.cleanUp(keeping: connections)
     }
 
     /// The libraries the views show: the chosen one, or all.
@@ -486,8 +503,9 @@ final class PhotoLibrary {
 
     /// The photos of a list: a plain list in its order, a smart list by its filter.
     func items(inList entry: ListEntry) -> [PhotoItem] {
-        if let filter = entry.list.smartFilter {
-            return index.items.filter { $0.library == entry.library && filter.matches($0.media) }
+        if entry.list.isSmart {
+            // (a list changed just now, or one of a library that is not shown: looked for here once)
+            return index.choices.smart[entry] ?? LibraryChoices.photos(of: entry, in: index.items)
         }
 
         return entry.list.mediaIds.compactMap { index.byID["\(entry.library)/\($0)"] }
@@ -500,20 +518,7 @@ final class PhotoLibrary {
 
     /// The photos with the heart of the account in every library (a card of Explore), newest first – not the rejected ones (a heart on a rejected photo stays, it
     /// just shows nowhere here).
-    var favorites: [PhotoItem] {
-        _ = changesElsewhere
-        func isShown(_ media: Media) -> Bool { media.favorite == true && !media.isRejected }
-        var favorites = index.items.filter { isShown($0.media) }
-        let here = Set(shownLibraries.map(\.id))
-        let others = snapshots.filter { !here.contains($0.key) }
-        guard !others.isEmpty else { return favorites }
-        for (library, snapshot) in others {
-            favorites += snapshot.media.values.filter(isShown).map { PhotoItem(library: library, media: $0) }
-        }
-
-        LibraryIndex.sort(&favorites)
-        return favorites
-    }
+    var favorites: [PhotoItem] { index.choices.favorites }
 
     /// Whether the MatPhoto knows hearts (a photo of an older one has no `favorite`).
     var hasFavorites: Bool {
@@ -665,8 +670,8 @@ final class PhotoLibrary {
     nonisolated static let piece = 100
 
     /// Moves photos into an album of their library (photos of several libraries each into the album of that path in theirs).
-    func move(_ items: [PhotoItem], to albumPath: String, progress: ((WorkProgress) -> Void)? = nil) async throws {
-        let failure = await inPieces(Self.ids(of: items), progress) { [self] library, ids in
+    func move(_ items: [PhotoItem], to albumPath: String, piece: Int = PhotoLibrary.piece, progress: ((WorkProgress) -> Void)? = nil) async throws {
+        let failure = await inPieces(Self.ids(of: items), of: piece, progress) { [self] library, ids in
             let moved = try await api.move(library, ids: ids, to: albumPath)
             await take(moved, in: library)
         } left: { [self] library, ids in
@@ -683,17 +688,23 @@ final class PhotoLibrary {
     /// Moves photos of one library into an album of it – made first when it is not there (a new name typed in the picker). "summer" typed is the album "Summer"
     /// when there is one: MatPhoto moves the photos to the letter where it is told, and would make a second album of them.
     func move(_ items: [PhotoItem], toAlbum path: String, in library: String, progress: ((WorkProgress) -> Void)? = nil) async throws {
+        try await move(items, to: readyAlbum(path, in: library).path, progress: progress)
+        await refreshAlbums(library)
+    }
+
+    /// The album of a path as MatPhoto spells it, made when it is not there.
+    func readyAlbum(_ path: String, in library: String) async throws -> (path: String, isNew: Bool) {
         let known = snapshots[library]?.albums.map(\.path) ?? []
         let spelled = AlbumPath.spelled(path, like: known)
-        let album = AlbumPath.isThere(spelled, among: known) ? spelled : try await makeAlbum(spelled, in: library, orTake: true)
-        try await move(items, to: album, progress: progress)
-        await refreshAlbums(library)
+        if AlbumPath.isThere(spelled, among: known) { return (spelled, false) }
+        let made = try await makeAlbum(spelled, in: library, orTake: true)
+        return (made, !AlbumPath.isThere(made, among: snapshots[library]?.albums.map(\.path) ?? []))
     }
 
     /// Moves photos into the trash of their storage. They are gone here as soon as MatPhoto has moved them; the sync that counts the albums anew goes on by
     /// itself.
-    func trash(_ items: [PhotoItem], progress: ((WorkProgress) -> Void)? = nil) async throws {
-        let failure = await inPieces(Self.ids(of: items), progress) { [self] library, ids in
+    func trash(_ items: [PhotoItem], piece: Int = PhotoLibrary.piece, progress: ((WorkProgress) -> Void)? = nil) async throws {
+        let failure = await inPieces(Self.ids(of: items), of: piece, progress) { [self] library, ids in
             try await api.trash(library, ids: ids)
             await remove(ids, from: library)
         } left: { [self] library, ids in
@@ -745,15 +756,15 @@ final class PhotoLibrary {
     /// Does something with many photos in pieces, one library after the other; what a piece did shows at once. One that fails may be done in part all the
     /// same – a single photo that is gone refuses the whole piece, and MatPhoto goes on when the app has stopped waiting –, so MatPhoto is asked for what
     /// there is now, and what is left of the piece is tried once more. Answers what is left in the end.
-    private func inPieces(_ work: [String: [String]], _ progress: ((WorkProgress) -> Void)?, _ change: (String, [String]) async throws -> Void,
-                          left: (String, [String]) async -> [String]) async -> Error? {
+    private func inPieces(_ work: [String: [String]], of size: Int = PhotoLibrary.piece, _ progress: ((WorkProgress) -> Void)?,
+                          _ change: (String, [String]) async throws -> Void, left: (String, [String]) async -> [String]) async -> Error? {
         var open = Set(work.flatMap { library, ids in ids.map { "\(library)/\($0)" } })
         let total = open.count
         var reason: Error?
         progress?(WorkProgress(done: 0, total: total))
         everything: for (library, ids) in work.sorted(by: { $0.key < $1.key }) {
-            for start in stride(from: 0, to: ids.count, by: Self.piece) {
-                let piece = Array(ids[start..<min(start + Self.piece, ids.count)])
+            for start in stride(from: 0, to: ids.count, by: size) {
+                let piece = Array(ids[start..<min(start + size, ids.count)])
                 var rest = piece
                 var stops = false
                 for _ in 1...2 where !rest.isEmpty && !stops {
@@ -823,12 +834,28 @@ final class PhotoLibrary {
     }
 
     func renameAlbum(_ album: AlbumEntry, to newPath: String) async throws {
+        try await moves.afterOthers { [self] in try await placeAlbum(album, at: newPath) }
+    }
+
+    /// `renameAlbum` within a move of its own (`PhotoLibrary+Moves`): nothing before it is waited for.
+    func placeAlbum(_ album: AlbumEntry, at newPath: String) async throws {
+        moves.forgetDone()
         try await movingFiles { [self] in try await api.renameAlbum(album.library, path: album.path, to: newPath) }
+        RecentAlbums.moved(album.path, to: newPath, of: album.library, in: store.connection)
+        moves.went["\(album.library)/\(album.path)"] = "\(album.library)/\(newPath)"
+        moves.follow(from: album.path, to: newPath, of: album.library, isRenamed: true)
         await refreshAlbums(album.library)
     }
 
     func trashAlbum(_ album: AlbumEntry) async throws {
+        try await moves.afterOthers { [self] in try await dropAlbum(album) }
+    }
+
+    /// `trashAlbum` within a move of its own.
+    func dropAlbum(_ album: AlbumEntry) async throws {
+        moves.forgetDone()
         try await movingFiles { [self] in try await api.trashAlbum(album.library, path: album.path) }
+        moves.trashCounts = [:]
         await refreshAlbums(album.library)
     }
 
@@ -845,13 +872,15 @@ final class PhotoLibrary {
     }
 
     /// Makes a list with photos of a library on it.
-    func createList(_ name: String, with items: [PhotoItem] = [], in library: String) async throws {
-        let list = PhotoList(id: UUID().uuidString.lowercased(), name: name, description: nil, mediaIds: items.filter { $0.library == library }.map(\.media.id),
+    @discardableResult
+    func createList(_ name: String, with items: [PhotoItem] = [], in library: String, id: String = UUID().uuidString.lowercased()) async throws -> ListEntry {
+        let list = PhotoList(id: id, name: name, description: nil, mediaIds: items.filter { $0.library == library }.map(\.media.id),
                              smartFilter: nil, updateDate: nil)
         try await inLine("lists " + library) { [self] in
             try await api.saveList(library, list)
-            take((snapshots[library]?.lists ?? []) + [list], in: library)
+            take((snapshots[library]?.lists ?? []).filter { $0.id != id } + [list], in: library)
         }
+        return ListEntry(library: library, list: list)
     }
 
     func renameList(_ entry: ListEntry, to name: String) async throws {
@@ -901,7 +930,7 @@ final class PhotoLibrary {
     }
 
     /// The albums after a change of them. The change is done also when they cannot be read now: the next sync brings them.
-    private func refreshAlbums(_ library: String) async {
+    func refreshAlbums(_ library: String) async {
         guard let albums = try? await api.albums(library) else { return }
         await take(albums, in: library)
     }
@@ -939,9 +968,14 @@ final class PhotoLibrary {
         save([library])
         guard shownLibraries.contains(where: { $0.id == library }) else {
             changesElsewhere += 1
+            media.forEach { index.choices.replaceElsewhere(PhotoItem(library: library, media: $0)) }
+            if building != nil {
+                isStale = true
+            }
             return
         }
 
+        version += 1
         // an index being built has them as they were: it is built once more
         if media.allSatisfy({ index.replace(PhotoItem(library: library, media: $0)) }) && building == nil {
             onChange?()
@@ -974,11 +1008,31 @@ final class PhotoLibrary {
         snapshots[library]?.lists = lists
         save([library])
         index.lists = LibraryIndex.lists(of: shown)
+        let unknown = index.choices.keep(index.lists)
         if building != nil {
             isStale = true
+        } else if !unknown.isEmpty {
+            fill(unknown)
         }
 
         onChange?()
+    }
+
+    /// Looks for the photos of new or changed smart lists, off the main thread. The photos changed meanwhile: once more.
+    private func fill(_ lists: [ListEntry]) {
+        let items = index.items
+        let version = version
+        Task { [weak self] in
+            let found = await Task.detached(priority: .userInitiated) { LibraryChoices.photos(of: lists, in: items) }.value
+            guard let self, !self.closed else { return }
+            let wanted = lists.filter { self.index.lists.contains($0) && self.index.choices.smart[$0] == nil }
+            guard !wanted.isEmpty else { return }
+            if self.version == version {
+                self.index.choices.add(found.filter { wanted.contains($0.key) })
+            } else {
+                self.fill(wanted)
+            }
+        }
     }
 
     // MARK: - the sync
@@ -1253,6 +1307,8 @@ final class PhotoLibrary {
 
     // MARK: - the index
 
+    /// Raised with every change of the photos in the index.
+    @ObservationIgnored private var version = 0
     @ObservationIgnored private var building: Task<Void, Never>?
     /// Something changed since the index being built was begun.
     @ObservationIgnored private var isStale = false
@@ -1260,6 +1316,12 @@ final class PhotoLibrary {
     /// The libraries shown, with their photos.
     private var shown: [(library: String, snapshot: LibrarySnapshot)] {
         shownLibraries.compactMap { library in snapshots[library.id].map { (library: library.id, snapshot: $0) } }
+    }
+
+    /// The other libraries.
+    private var elsewhere: [(library: String, snapshot: LibrarySnapshot)] {
+        let here = Set(shownLibraries.map(\.id))
+        return snapshots.filter { !here.contains($0.key) }.map { (library: $0.key, snapshot: $0.value) }
     }
 
     /// Builds the index anew, off the main thread. One is built at a time: what changes meanwhile has it built once more, and one that is old by then is
@@ -1277,7 +1339,8 @@ final class PhotoLibrary {
                 while let self, self.isStale, !self.closed {
                     self.isStale = false
                     let input = self.shown
-                    let fresh = await Task.detached(priority: .userInitiated) { LibraryIndex.build(input) }.value
+                    let others = self.elsewhere
+                    let fresh = await Task.detached(priority: .userInitiated) { LibraryIndex.build(input, elsewhere: others) }.value
                     if !self.isStale && !self.closed {
                         self.show(fresh, of: input.map(\.library))
                     }
@@ -1291,8 +1354,10 @@ final class PhotoLibrary {
 
     private func show(_ index: LibraryIndex, of libraries: [String]) {
         self.index = index
+        version += 1
         known = Set(libraries)
         loadedCount = index.items.count
+        settleMoves()
         onChange?()
     }
 
@@ -1301,7 +1366,9 @@ final class PhotoLibrary {
         let filter = filter
         let chosen = kept.libraries.filter { filter == nil || $0.id == filter }
         let input = (chosen.isEmpty ? kept.libraries : chosen).compactMap { library in kept.snapshots[library.id].map { (library: library.id, snapshot: $0) } }
-        let index = await Task.detached(priority: .userInitiated) { LibraryIndex.build(input) }.value
+        let here = Set(input.map(\.library))
+        let others = kept.snapshots.filter { !here.contains($0.key) }.map { (library: $0.key, snapshot: $0.value) }
+        let index = await Task.detached(priority: .userInitiated) { LibraryIndex.build(input, elsewhere: others) }.value
         guard !closed else { return }
         libraries = kept.libraries
         snapshots = kept.snapshots

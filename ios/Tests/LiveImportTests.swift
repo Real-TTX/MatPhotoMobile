@@ -40,19 +40,81 @@ final class LiveImportTests: XCTestCase {
         XCTFail("MatPhoto did not finish: \(review.run?.state ?? "nothing read")")
     }
 
+    /// A review of the folder of its own: one left open by an earlier run goes first.
+    @MainActor
+    private func open(_ live: Live) async throws -> String {
+        let waiting = try await live.api.importWaiting()
+        let row = try XCTUnwrap(waiting.first { $0.library == live.library && $0.folder == live.folder }, "\(live.folder) waits")
+        if let open = row.review {
+            try await live.api.cancelImport(open)
+        }
+
+        return try await live.api.startImport(storage: live.library, path: live.folder, move: true)
+    }
+
+    /// Two devices with the same review open: what the second one decided was made on a review that is no more. MatPhoto refuses it, the person sees what the
+    /// first one made of it, and nothing is imported that nobody has seen. An album that is there already is named by its place, as the picker does it.
+    @MainActor
+    func testTwoDevicesSortOneReviewIntoAnAlbumThatIsThere() async throws {
+        let live = try live()
+        let api = live.api
+        let token = try await open(live)
+        let one = ImportReview(token: token, api: api), two = ImportReview(token: token, api: api)
+        try await settle(one)
+        await two.refresh()
+        try XCTSkipIf(one.run?.takesAnyAlbum != true, "an older MatPhoto: no versions of a review")
+        XCTAssertGreaterThanOrEqual(one.groups.count, 2, "the folder needs two albums")
+
+        // the first one skips an album, the second one knows nothing of it
+        let (a, b) = (one.groups[0].id, one.groups[1].id)
+        one.setAction("skip", of: a)
+        let saved = await one.flush()
+        XCTAssertTrue(saved)
+        two.setAction("skip", of: b)
+        let refused = await two.flush()
+        XCTAssertFalse(refused, "made on a review that is no more")
+        XCTAssertEqual(ImportUnsaved.shared.notice?.message, ImportReview.changedElsewhere)
+        ImportUnsaved.shared.notice = nil
+        XCTAssertEqual(two.group(a)?.action, "skip", "what the first one decided")
+        XCTAssertNotEqual(two.group(b)?.action, "skip", "never half of each")
+
+        // "Import" on the first one, whose review is not the one of now: it imports nothing and shows it
+        two.setAction("skip", of: b)
+        let again = await two.flush()
+        XCTAssertTrue(again, "with the review of now it goes")
+        one.start()
+        while one.busy { try await Task.sleep(for: .milliseconds(200)) }
+        XCTAssertEqual(one.run?.state, "review", "nothing is imported that the person has not seen")
+        XCTAssertEqual(one.group(b)?.action, "skip")
+        ImportUnsaved.shared.notice = nil
+
+        // one photo into an album that is there, everything else waits
+        let album = "iOS-Test \(UUID().uuidString.prefix(8))"
+        try await api.createAlbum(live.library, path: album)
+        for group in one.groups { one.setAction("skip", of: group.id) }
+        let file = try XCTUnwrap(one.groups.flatMap(\.items).first { $0.rule == nil }?.id)
+        let moved = await one.move([file], to: nil, name: "Live-Test")
+        XCTAssertTrue(moved)
+        let own = try XCTUnwrap(one.entry(file)?.group.id)
+        one.setAction("import", of: own)
+        await one.setAlbum(path: album, among: [AlbumEntry(library: live.library, path: album, photoCount: 0)], of: own)
+        XCTAssertEqual(one.group(own)?.existingAlbum?.path, album)
+        one.start()
+        while one.busy { try await Task.sleep(for: .milliseconds(200)) }
+        XCTAssertNil(ImportUnsaved.shared.notice?.message)
+        try await settle(one)
+        XCTAssertEqual(one.run?.state, "done", one.run?.message ?? "")
+        XCTAssertEqual(one.run?.albums?.map(\.path), [album], "into the album that was there, by no other name")
+        XCTAssertGreaterThan(one.run?.stillWaiting ?? 0, 0)
+        try await api.trashAlbum(live.library, path: album)
+    }
+
     @MainActor
     func testSortingAReviewAgainstMatPhoto() async throws {
         let live = try live()
         let api = live.api
-
         // the folder waits; a review left open by an earlier run goes first
-        let waiting = try await api.importWaiting()
-        let row = try XCTUnwrap(waiting.first { $0.library == live.library && $0.folder == live.folder }, "\(live.folder) waits")
-        if let open = row.review {
-            try await api.cancelImport(open)
-        }
-
-        let token = try await api.startImport(storage: live.library, path: live.folder, move: true)
+        let token = try await open(live)
         let review = ImportReview(token: token, api: api)
         try await settle(review)
         let run = try XCTUnwrap(review.run)

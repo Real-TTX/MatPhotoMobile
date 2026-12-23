@@ -17,6 +17,9 @@ struct TrashView: View {
     @State private var progress: WorkProgress?
     @State private var failure: String?
 
+    /// "Restore" and "Empty trash".
+    private var hasBottomBar: Bool { lib.canWrite && !items.isEmpty }
+
     var body: some View {
         Group {
             if !loaded, let unread {
@@ -53,7 +56,7 @@ struct TrashView: View {
         .navigationTitle(String(localized: "Trash of \(lib.name)"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if lib.canWrite && !items.isEmpty {
+            if hasBottomBar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(editMode.isEditing ? "Done" : "Select") {
                         editMode = editMode.isEditing ? .inactive : .active
@@ -72,7 +75,16 @@ struct TrashView: View {
                 }
             }
         }
+        // (the tab bar of the phone would lie over "Empty trash")
+        .toolbar(hasBottomBar ? .hidden : .visible, for: .tabBar)
+        .onAppear { library.moves.hasBottomBar = hasBottomBar }
+        .onChange(of: hasBottomBar) { _, has in library.moves.hasBottomBar = has }
+        .onDisappear { library.moves.hasBottomBar = false }
         .task { await load() }
+        // ("Undo" of the bar, or something put there: the page shows what is in the trash now)
+        .onChange(of: library.moves.trashCounts[lib.id]) { _, count in
+            if count == nil && loaded { Task { await load() } }
+        }
         .refreshable { await load() }
         .confirmationDialog("Empty the trash?", isPresented: $confirmEmpty, titleVisibility: .visible) {
             Button("Delete \(items.count) photos for good", role: .destructive) {
@@ -107,6 +119,7 @@ struct TrashView: View {
 
         unread = nil
         loaded = true
+        library.moves.trashCounts[lib.id] = items.count
         return true
     }
 

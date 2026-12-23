@@ -111,12 +111,17 @@ enum BackupFileState {
 struct BackupKnown: Codable, Equatable, Sendable {
     let asset: String
     let resource: String
+    /// What is in it (`OriginalHash`): MatPhoto also finds it under the ids of another iPhone.
+    var hash: String?
+    var size: Int64?
     var state: String?
     var mediaId: String?
 
-    init(asset: String, resource: String) {
+    init(asset: String, resource: String, hash: String? = nil, size: Int64? = nil) {
         self.asset = asset
         self.resource = resource
+        self.hash = hash
+        self.size = size
     }
 
     init(from decoder: Decoder) throws {
@@ -131,12 +136,14 @@ struct BackupKnown: Codable, Equatable, Sendable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(asset, forKey: .asset)
         try container.encode(resource, forKey: .resource)
+        try container.encodeIfPresent(hash, forKey: .hash)
+        try container.encodeIfPresent(size, forKey: .size)
     }
 
     /// MatPhoto has it, or had it: it is not uploaded.
     var isKnown: Bool { state.map(BackupFileState.known.contains) ?? false }
 
-    private enum CodingKeys: String, CodingKey { case asset, resource, state, mediaId }
+    private enum CodingKeys: String, CodingKey { case asset, resource, hash, size, state, mediaId }
 }
 
 /// The answer to an uploaded file: `waiting` in the import folder, or one MatPhoto knew already (nothing was written).
@@ -184,6 +191,10 @@ struct ImportWaiting: Decodable, Identifiable, Hashable, Sendable {
     let review: String?
     /// The files held by that review.
     let held: Int
+    /// The years of a device's folder, the newest first (nil: another folder, or an older MatPhoto, which sorts everything at once).
+    var periods: [ImportPeriod]?
+    /// Whether MatPhoto sorts the folder of the device by itself (nil: another folder, or an older MatPhoto).
+    var autoSort: Bool?
 
     var id: String { "\(library)|\(folder)" }
 
@@ -204,9 +215,40 @@ struct ImportWaiting: Decodable, Identifiable, Hashable, Sendable {
         owned = try container.decodeIfPresent(Bool.self, forKey: .owned)
         review = try container.decodeIfPresent(String.self, forKey: .review)
         held = try container.decodeIfPresent(Int.self, forKey: .held) ?? 0
+        periods = try container.decodeIfPresent([ImportPeriod].self, forKey: .periods)
+        autoSort = try container.decodeIfPresent(Bool.self, forKey: .autoSort)
     }
 
-    private enum CodingKeys: String, CodingKey { case library, libraryName, path, name, kind, device, deviceName, count, bytes, owned, review, held }
+    private enum CodingKeys: String, CodingKey {
+        case library, libraryName, path, name, kind, device, deviceName, count, bytes, owned, review, held, periods, autoSort
+    }
+}
+
+/// A year of what waits in the folder of a device (`import/waiting`, `periods`): sorted for itself with `backup/sort { year }`; `review` the open review of
+/// that year alone.
+struct ImportPeriod: Decodable, Identifiable, Hashable, Sendable {
+    let year: Int
+    /// The photos and videos waiting (a Live Photo once).
+    let count: Int
+    var review: String?
+    var held = 0
+
+    var id: Int { year }
+
+    init(year: Int, count: Int, review: String? = nil, held: Int = 0) {
+        self.year = year
+        self.count = count
+        self.review = review
+        self.held = held
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(year: try container.decode(Int.self, forKey: .year), count: try container.decodeIfPresent(Int.self, forKey: .count) ?? 0,
+                  review: try container.decodeIfPresent(String.self, forKey: .review), held: try container.decodeIfPresent(Int.self, forKey: .held) ?? 0)
+    }
+
+    private enum CodingKeys: String, CodingKey { case year, count, review, held }
 }
 
 /// The answer of `POST backup/sort`: the import started – or, `reopened`, the review of this device left open.
@@ -271,10 +313,16 @@ extension PhotoAPI {
         try await backupSend("backup/device", method: "PATCH", body: MatClient.encoder.encode(["autoSort": on]))
     }
 
-    /// What MatPhoto knows of these files (at most 1000 a call).
-    func backupKnown(_ items: [BackupKnown]) async throws -> [BackupKnown] {
+    /// What MatPhoto knows of these files (at most 1000 a call). `within`: not worth waiting for any longer.
+    func backupKnown(_ items: [BackupKnown], within seconds: TimeInterval? = nil) async throws -> [BackupKnown] {
         struct Body: Encodable { let items: [BackupKnown] }
-        return try await backupSend("backup/known", method: "POST", body: MatClient.encoder.encode(Body(items: items)))
+        var request = try backupRequest("backup/known", method: "POST", body: MatClient.encoder.encode(Body(items: items)))
+        if let seconds {
+            request.timeoutInterval = seconds
+        }
+
+        let (data, _) = try await client.send(request)
+        return try MatClient.decoder.decode([BackupKnown].self, from: data)
     }
 
     /// `POST backup/files` with a multipart body (asset, resource, takenDate, modified, file), for the upload session of the system.
@@ -284,10 +332,11 @@ extension PhotoAPI {
         return request
     }
 
-    /// Starts the import of what waits in the folder of this device (`import/{token}`); a review of this device left open is reopened instead.
-    func sortBackup() async throws -> BackupSort {
-        struct Body: Encodable {}
-        return try await backupSend("backup/sort", method: "POST", body: MatClient.encoder.encode(Body()))
+    /// Starts the import of what waits in the folder of this device (`import/{token}`); a review of this device left open is reopened instead. `year`: only
+    /// that year – only where MatPhoto names the years (`ImportWaiting.periods`): an older one would sort everything.
+    func sortBackup(year: Int? = nil) async throws -> BackupSort {
+        struct Body: Encodable { let year: Int? }
+        return try await backupSend("backup/sort", method: "POST", body: MatClient.encoder.encode(Body(year: year)))
     }
 
     /// The import folders of the person with the files waiting in them.

@@ -18,20 +18,16 @@ extension BackupSchedule {
             parts.append(String(localized: "at the charger"))
         }
 
-        if wifiOnly {
-            parts.append(String(localized: "Wi-Fi only"))
-        }
 
         return parts.joined(separator: " · ")
     }
 }
 
-/// When the backup may run while the app is not open (`BackupSchedule`): automatic, at night from a time, or off; only at the charger; only in Wi-Fi. And
-/// honestly when it ran last and what iOS has planned – "not before", iOS decides the moment.
+/// When the backup may run while the app is not open (`BackupSchedule`): automatic, at night from a time, or off; only at the charger. And honestly when it ran
+/// last and what iOS has planned – "not before", iOS decides the moment. (Only in Wi-Fi: each target says so.)
 struct BackupScheduleView: View {
     @State private var schedule = BackupSchedule.current
     @State private var planned: (long: Date?, short: Date?) = (nil, nil)
-    private var status: BackupStatus { BackupStatus.shared }
 
     var body: some View {
         Form {
@@ -63,25 +59,13 @@ struct BackupScheduleView: View {
                 Section {
                     Toggle("Only at the charger", isOn: $schedule.onlyCharging)
                         .accessibilityIdentifier("scheduleCharging")
-                    Toggle("Only in Wi-Fi", isOn: $schedule.wifiOnly)
-                        .accessibilityIdentifier("scheduleWifi")
                 } footer: {
-                    Text("At the charger iOS gives the backup the most time. Targets set to “Only over Wi-Fi” never use mobile data.")
+                    Text("At the charger iOS gives the backup the most time.")
                 }
             }
 
             Section {
-                if let last = status.history.first(where: { $0.trigger.isBackground }) {
-                    LabeledContent("Last run in the background") {
-                        Text(last.started.formatted(.relative(presentation: .named)))
-                    }
-                    Text("\(last.trigger.title): \(RunRow.line(last.total))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("iOS has not woken MatPhoto for a backup yet.")
-                        .foregroundStyle(.secondary)
-                }
+                BackupWakeRows()
 
                 if schedule.mode == .off {
                     Text("Nothing planned.")

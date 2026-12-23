@@ -137,12 +137,9 @@ final class WordingTests: XCTestCase {
         XCTAssertEqual(try say("%lld of %lld photos", "en", 1200, 9400), "1,200 of 9,400 photos")
         XCTAssertEqual(try say("%lld photos left · about %@", "de", 1, "3 MB"), "Noch 1 Foto · etwa 3 MB")
         XCTAssertEqual(try say("%lld photos left · %@", "en", 2, "3 MB"), "2 photos left · 3 MB")
-        XCTAssertEqual(try say("%@ · %lld photos", "de", "24.12.", 1), "24.12. · 1 Foto")
         XCTAssertEqual(try say("%lld photos · %@", "de", 12, "nur ansehen"), "12 Fotos · nur ansehen")
         XCTAssertEqual(try say("Rejected photos go to the trash after %lld days.", "de", 1), "Abgelehnte gehen nach 1 Tag in den Papierkorb.")
         XCTAssertEqual(try say("In %@, rejected photos go to the trash after %lld days.", "en", "Family", 1), "In Family, rejected photos go to the trash after 1 day.")
-        XCTAssertEqual(try say("%lld photos left – you can leave the app, iOS shows the progress.", "de", 1),
-                       "Noch 1 Foto – du kannst die App verlassen, iOS zeigt den Fortschritt.")
         XCTAssertEqual(try say("%lld in the background", "de", 4), "4 im Hintergrund")
     }
 

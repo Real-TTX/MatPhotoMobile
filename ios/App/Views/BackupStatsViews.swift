@@ -155,8 +155,7 @@ enum BackupMeasure: String, CaseIterable, Identifiable {
     }
 }
 
-/// The numbers of today, yesterday, the last 7 days and all of it, the bars per day (app open | in the background; a tap on a bar shows that day), the
-/// hours of the day the backup ran in and the best day.
+/// The numbers of today, yesterday, the last 7 days and all of it, and the bars per day (app open | in the background; a tap on a bar shows that day).
 struct BackupStatsSections: View {
     @State private var range = 14
     @State private var measure = BackupMeasure.photos
@@ -204,31 +203,6 @@ struct BackupStatsSections: View {
             Text("Strong colour: uploaded in the background.")
         }
 
-        Section {
-            hours(month)
-        } header: {
-            Text("When it backs up")
-        } footer: {
-            Text("The last 30 days by hour.")
-        }
-
-        if let best = everything.max(by: { $0.photos < $1.photos }), best.photos > 0 {
-            Section("Records") {
-                LabeledContent("Best day") {
-                    Text("\(best.date.formatted(date: .abbreviated, time: .omitted)) · \(best.photos) photos")
-                }
-                let active = everything.filter { $0.photos > 0 }
-                LabeledContent("Days with a backup", value: active.count.formatted())
-                LabeledContent("Average on those days") {
-                    Text("\(active.reduce(0) { $0 + $1.photos } / max(active.count, 1)) photos")
-                }
-                let background = everything.reduce(0) { $0 + $1.backgroundPhotos }
-                let all = everything.reduce(0) { $0 + $1.photos }
-                LabeledContent("In the background") {
-                    Text((Double(background) / Double(max(all, 1))).formatted(.percent.precision(.fractionLength(0))))
-                }
-            }
-        }
     }
 
     // MARK: - tiles
@@ -368,84 +342,9 @@ struct BackupStatsSections: View {
         }
         return "\(date): " + parts.joined(separator: " · ")
     }
-
-    // MARK: - the hours of the day
-
-    private struct HourBar: Identifiable {
-        let hour: Int
-        let kind: String
-        let photos: Int
-        var id: String { "\(hour)-\(kind)" }
-    }
-
-    private func hours(_ month: [BackupDay]) -> some View {
-        let bars = (0..<24).flatMap { hour -> [HourBar] in
-            let all = month.reduce(0) { $0 + $1.hours[hour] }
-            let background = month.reduce(0) { $0 + $1.backgroundHours[hour] }
-            return [HourBar(hour: hour, kind: Self.appOpen, photos: all - background), HourBar(hour: hour, kind: Self.background, photos: background)]
-        }
-        return Chart(bars) { bar in
-            // (between its hour and the next: what is between 23 and 24 is the last one)
-            BarMark(x: .value("Hour", Double(bar.hour) + 0.5), y: .value("Photos", bar.photos), width: .fixed(9))
-                .foregroundStyle(by: .value("Kind", bar.kind))
-                .accessibilityLabel(Text(verbatim: "\(bar.hour)–\(bar.hour + 1), \(bar.kind)"))
-                .accessibilityValue(Text("\(bar.photos) photos"))
-        }
-        .chartForegroundStyleScale([Self.appOpen: Color.whileOpen, Self.background: MatTheme.orchidText])
-        .chartLegend(.hidden)
-        .chartXScale(domain: -0.25...24.25)
-        .chartXAxis {
-            AxisMarks(values: [0, 6, 12, 18, 24]) { _ in
-                AxisGridLine()
-                AxisValueLabel()
-            }
-        }
-        .frame(height: 120)
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("backupHours")
-    }
 }
 
 private extension Color {
     /// The bars of what was backed up with the app open: paler than those of the background, and still apart from the card, in dark mode too (3.5:1).
     static let whileOpen = Color(light: 0xE3A5D0, dark: 0x9C5C86)
-}
-
-/// The backup page at a glance: today and yesterday, and the last 7 days as small bars (dark: in the background).
-struct BackupGlance: View {
-    private var status: BackupStatus { BackupStatus.shared }
-
-    var body: some View {
-        let _ = status.statsVersion
-        let week = BackupStats.shared.last(7)
-        HStack(alignment: .bottom, spacing: 16) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Today")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text((week.last?.photos ?? 0).formatted())
-                    .font(.system(.title3, design: .rounded).weight(.bold).monospacedDigit())
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Yesterday")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text((week.dropLast().last?.photos ?? 0).formatted())
-                    .font(.system(.title3, design: .rounded).weight(.bold).monospacedDigit())
-            }
-            Chart(week) { day in
-                BarMark(x: .value("Day", day.date, unit: .day), y: .value("Photos", day.foregroundPhotos))
-                    .foregroundStyle(Color.whileOpen)
-                BarMark(x: .value("Day", day.date, unit: .day), y: .value("Photos", day.backgroundPhotos))
-                    .foregroundStyle(MatTheme.orchidText)
-            }
-            .chartXAxis(.hidden)
-            .chartYAxis(.hidden)
-            .frame(height: 40)
-        }
-        .padding(.vertical, 2)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("backupGlance")
-    }
 }

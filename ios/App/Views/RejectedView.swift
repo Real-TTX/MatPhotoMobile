@@ -7,11 +7,6 @@ import SwiftUI
 struct RejectedView: View {
     let library: PhotoLibrary
 
-    @State private var confirmTrash = false
-    @State private var working = false
-    @State private var progress: WorkProgress?
-    @State private var failure: String?
-
     var body: some View {
         let rejected = library.index.rejected
         // only what an Editor may trash: the photos of a library the account only sees stay
@@ -31,24 +26,7 @@ struct RejectedView: View {
         }
         .navigationTitle("Rejected")
         .navigationBarTitleDisplayMode(.inline)
-        .overlay {
-            if working {
-                WorkingOverlay(progress: progress)
-            }
-        }
         .refreshable { await library.sync() }
-        .confirmationDialog(String(localized: "Move \(trashable.count) photos to the trash?"), isPresented: $confirmTrash, titleVisibility: .visible) {
-            Button("Move to trash", role: .destructive) {
-                run { try await library.trash(trashable) { progress = $0 } }
-            }
-        } message: {
-            Text("Restore from Settings › Trash.")
-        }
-        .alert("That did not work", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(failure ?? "")
-        }
     }
 
     private func header(trashable: [PhotoItem]) -> some View {
@@ -65,32 +43,19 @@ struct RejectedView: View {
             }
 
             if !trashable.isEmpty {
+                // (no question: "Undo" of the bar brings them back)
                 Button(role: .destructive) {
-                    confirmTrash = true
+                    library.startTrash(trashable)
                 } label: {
                     Label("Move all to the trash", systemImage: "trash")
                 }
                 .buttonStyle(.bordered)
                 .tint(MatTheme.errorTint)
-                .disabled(working)
                 .accessibilityIdentifier("trashAllRejected")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
-    }
-
-    private func run(_ work: @escaping @MainActor () async throws -> Void) {
-        working = true
-        progress = nil
-        Task { @MainActor in
-            defer { working = false }
-            do {
-                try await work()
-            } catch {
-                failure = ErrorText.of(error)
-            }
-        }
     }
 }
 

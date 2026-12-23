@@ -65,6 +65,8 @@ final class ShareModel {
     var libraries: [Library] = []
     var library: String?
     var album: String
+    /// The albums of the library chosen (empty until they are there, and when they cannot be read: "Shared" goes all the same).
+    private(set) var albums: [AlbumOption] = []
     var saved = 0
     var duplicates = 0
     var failures: [String] = []
@@ -119,6 +121,27 @@ final class ShareModel {
         }
     }
 
+    /// Whose albums the choice shows. Nil until the library kept from the last time (or the one chosen) is one of this MatPhoto.
+    var albumsOf: String? {
+        guard let account, let library, libraries.contains(where: { $0.id == library }) else { return nil }
+        return "\(account.connectionID)/\(library)"
+    }
+
+    /// The albums the choice shows.
+    func loadAlbums() async {
+        albums = []
+        guard albumsOf != nil, let account, let library, let found = try? await account.api.albums(library), library == self.library, account.connectionID == self.account?.connectionID else { return }
+        albums = found.filter { !$0.path.isEmpty }.map { AlbumOption(path: $0.path, photoCount: $0.photoCount) }
+    }
+
+    /// The albums used last in the library chosen.
+    var recent: [String] {
+        guard let account, let library else { return [] }
+        return RecentAlbums.of(library, in: account.connectionID)
+    }
+
+    var dateFormat: String? { libraries.first { $0.id == library }?.albumDateFormat }
+
     /// The MatPhoto chosen cannot be used now. With another one to choose the form stays, and says so below.
     private func fail(_ message: String) {
         guard connections.count > 1 else {
@@ -165,6 +188,8 @@ final class ShareModel {
         do {
             // (the word the empty field shows)
             albumPath = try await ShareAlbum.path(album, or: String(localized: "Shared"), in: library, of: account.api)
+            album = albumPath
+            RecentAlbums.remember(albumPath, of: library, in: account.connectionID)
         } catch {
             // nothing was sent: what was chosen stays, to be tried again
             guard let message = ErrorText.of(error) else { return }
@@ -213,7 +238,8 @@ final class ShareModel {
                 }
             } catch {
                 // (nothing to say of what the person ended)
-                if let message = ErrorText.of(error) {
+                let isFull = ShareLoading.isTooFull(error, for: type, free: name == nil ? ShareLoading.free() : nil)
+                if let message = isFull ? String(localized: "Not enough space on the iPhone.") : ErrorText.of(error) {
                     failures.append([name, message].compactMap { $0 }.joined(separator: ": "))
                 }
             }
@@ -243,7 +269,7 @@ final class ShareModel {
         return nil
     }
 
-    /// The file of an item copied into `folder` (the one the system hands over is gone after the callback); the bytes when there is no file (a screenshot just taken).
+    /// The file of an item copied into `folder` (the one the system hands over is gone after the callback); the bytes when there is no file (`ShareLoading`).
     nonisolated static func copy(_ provider: NSItemProvider, type: UTType, into folder: URL) async throws -> URL {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let ext = type.preferredFilenameExtension ?? "jpg"
@@ -266,6 +292,7 @@ final class ShareModel {
                 }
             }
         } catch {
+            guard ShareLoading.asksForBytes(type, after: error) else { throw error }
             return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL, Error>) in
                 _ = provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, error in
                     guard let data else {
@@ -306,6 +333,7 @@ final class ShareModel {
 
 struct ShareView: View {
     @State var model: ShareModel
+    @State private var choosing = false
 
     var body: some View {
         NavigationStack {
@@ -338,11 +366,20 @@ struct ShareView: View {
                                 }
                             }
                         }
-                        LabeledContent("Album") {
-                            TextField("Shared", text: $model.album)
-                                .multilineTextAlignment(.trailing)
-                                .autocorrectionDisabled()
+                        Button { choosing = true } label: {
+                            LabeledContent("Album") {
+                                HStack(spacing: 6) {
+                                    Text(AlbumOption(path: model.album).name)
+                                        .multilineTextAlignment(.trailing)
+                                    Image(systemName: "chevron.right")
+                                        .font(.footnote.weight(.semibold))
+                                        .foregroundStyle(.tertiary)
+                                }
+                            }
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("shareAlbum")
                     }
                     if model.isAsking {
                         ProgressView()
@@ -369,7 +406,7 @@ struct ShareView: View {
                 case .done:
                     Section {
                         if model.saved > 0 {
-                            Label("\(model.saved) saved", systemImage: "checkmark.circle.fill")
+                            Label("\(model.saved) saved in “\(AlbumOption(path: model.album).name)”", systemImage: "checkmark.circle.fill")
                                 .foregroundStyle(MatTheme.okText)
                         }
                         if model.duplicates > 0 {
@@ -407,5 +444,12 @@ struct ShareView: View {
             }
         }
         .task { await model.load() }
+        .task(id: model.albumsOf) { await model.loadAlbums() }
+        .sheet(isPresented: $choosing) {
+            // (as the app has it, but without the pictures: the memory of the share sheet is small)
+            AlbumPicker(choices: model.albums, title: String(localized: "Album"), present: model.album, recent: model.recent, dateFormat: model.dateFormat) {
+                model.album = $0
+            }
+        }
     }
 }

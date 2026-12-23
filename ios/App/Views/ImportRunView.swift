@@ -8,11 +8,17 @@ struct ImportRunView: View {
     @State private var review: ImportReview
     @State private var confirmCancel = false
     @State private var cleanupOpen = false
+    /// The photos of the MatPhoto it is in, when that is the one shown: the albums made open.
+    private let library: PhotoLibrary?
+    private let autoSort: ImportAutoSortQuestion?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
 
     /// `onImported`: once, when the import is done (the library of that MatPhoto syncs).
-    init(token: String, api: PhotoAPI, targets: [ImportSources.Target] = [], onImported: @escaping () -> Void = {}) {
+    init(token: String, api: PhotoAPI, targets: [ImportSources.Target] = [], library: PhotoLibrary? = nil, autoSort: ImportAutoSortQuestion? = nil,
+         onImported: @escaping () -> Void = {}) {
+        self.library = library
+        self.autoSort = autoSort
         if let kept = ImportUnsaved.shared.kept(token) {
             kept.onImported = onImported
             _review = State(initialValue: kept)
@@ -34,7 +40,7 @@ struct ImportRunView: View {
                 case "importing":
                     progressSection(run, title: String(localized: "Importing …"))
                 default:
-                    result(run)
+                    ImportResult(review: review, run: run, library: library, autoSort: autoSort) { dismiss() }
                 }
             } else if let failure = review.loadFailure {
                 FailedRows(text: failure) { review.readAgain() }
@@ -81,6 +87,11 @@ struct ImportRunView: View {
                 Text("\(run.done) of \(run.total)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if let left = review.pace.left(total: run.total) {
+                    Text(BackupEstimateCard.timeLeft(left, live: true))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 if review.isCutOff {
                     Label("No connection. The app keeps trying.", systemImage: "wifi.exclamationmark")
                         .font(.caption)
@@ -105,9 +116,10 @@ struct ImportRunView: View {
 
         destinationSection(run)
 
-        if !review.groups.isEmpty {
-            Section("Albums") {
-                ForEach(review.groups) { group in
+        // (rows of one list: only those on the screen are made, also with a hundred albums)
+        ForEach(ImportHeading.parts(of: review.groups)) { part in
+            Section(part.heading?.title ?? String(localized: "Albums")) {
+                ForEach(part.groups) { group in
                     // a link with its page, not a value: this page is itself pushed by `navigationDestination(item:)` (Waiting for you, the
                     // recent imports), which stays on top of a value pushed after it – the group showed under the review again
                     NavigationLink {
@@ -177,11 +189,17 @@ struct ImportRunView: View {
                     .autocorrectionDisabled()
                     .accessibilityIdentifier("importTargetFolder")
             }
+            if let years = review.targetYears {
+                Toggle("In year folders", isOn: Binding(get: { years }, set: { review.setTargetYears($0) }))
+                    .accessibilityIdentifier("importYearFolders")
+            }
         } header: {
             Text("Destination")
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
-                Text("\(run.total) files · \(review.groups.count) albums suggested")
+                // (photos, as "Waiting for you" counts them: a Live Photo is one, `run.total` its two files)
+                Text("\(review.groups.reduce(0) { $0 + $1.items.count }) photos · \(review.groups.count) albums suggested")
+                    .accessibilityIdentifier("importSuggested")
                 if let text = run.whatHappens(into: review.targetLibrary) {
                     Text(text)
                         .accessibilityIdentifier("importWhatHappens")
@@ -228,7 +246,7 @@ struct ImportRunView: View {
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
-                                ImportStrip(review: review, entries: reason.entries)
+                                ImportStrip(review: review, entries: Array(reason.entries.prefix(ImportStrip.most)), count: reason.entries.count)
                             }
                             .padding(.vertical, 2)
                         }
@@ -267,55 +285,6 @@ struct ImportRunView: View {
         }
     }
 
-    // MARK: - the result
-
-    @ViewBuilder
-    private func result(_ run: ImportRun) -> some View {
-        Section {
-            switch run.state {
-            case "done":
-                Label("Imported", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(MatTheme.okText)
-            case "cancelled":
-                Label("Cancelled", systemImage: "xmark.circle")
-            default:
-                Label("The import failed", systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(MatTheme.errorText)
-            }
-
-            // "… still waiting" only when a done import left files waiting (as the web); a cancelled one imported nothing
-            if let waiting = run.stillWaiting {
-                Text("\(run.imported) imported · \(waiting) still waiting")
-                    .accessibilityIdentifier("importResult")
-            } else if run.state != "cancelled" || run.imported > 0 {
-                LabeledContent("Imported", value: run.imported.formatted())
-                    .accessibilityIdentifier("importResult")
-            }
-            if let rejected = run.rejected, rejected > 0 {
-                LabeledContent("Of them rejected", value: rejected.formatted())
-            }
-            if let discarded = run.discarded, discarded > 0 {
-                LabeledContent("Discarded", value: discarded.formatted())
-            }
-            if run.skipped > 0 {
-                LabeledContent("Duplicates", value: run.skipped.formatted())
-            }
-            if run.failed > 0 {
-                LabeledContent("Failed", value: run.failed.formatted())
-            }
-            if let message = run.message, !message.isEmpty {
-                Text(message)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-
-        Section {
-            Button("Done") { dismiss() }
-                .accessibilityIdentifier("importDone")
-        }
-    }
-
     static func stateText(_ state: String) -> String {
         switch state {
         case "collecting", "analyzing": String(localized: "Analysing")
@@ -332,27 +301,31 @@ struct ImportRunView: View {
 struct ImportGroupRow: View {
     let review: ImportReview
     let group: ImportGroup
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
+            let large = size.isAccessibilitySize
+            let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+            layout {
                 Text(group.title)
                     .font(.headline)
-                    .lineLimit(1)
-                Spacer()
+                    .lineLimit(large ? 3 : 1)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !large { Spacer() }
                 ImportActionChip(action: group.action, review: review)
             }
             Text(group.details)
                 .font(.caption)
                 .foregroundStyle(.secondary)
             if let album = review.albumText(of: group) {
-                Label(album, systemImage: "rectangle.stack")
+                RowLine(Text(album), symbol: "rectangle.stack")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             // every tile shows what becomes of its file (in a skipped album a photo imported out of it is not dimmed)
-            ImportStrip(review: review, entries: group.items.map { (item: $0, group: group) })
+            ImportStrip(review: review, entries: group.items.prefix(ImportStrip.most).map { (item: $0, group: group) }, count: group.items.count)
             if review.failedGroup == group.id, let failure = review.failure {
                 Text(failure)
                     .font(.caption)
@@ -366,12 +339,15 @@ struct ImportGroupRow: View {
 /// The first files as small tiles, the rest as "+N".
 struct ImportStrip: View {
     let review: ImportReview
+    /// The first files: a row never carries thousands of them.
     let entries: [(item: ImportItem, group: ImportGroup)]
+    let count: Int
+    static let most = 6
 
     var body: some View {
         // (six and "+N" are wider than the row of most iPhones)
         ViewThatFits(in: .horizontal) {
-            strip(6)
+            strip(Self.most)
             strip(5)
             strip(4)
         }
@@ -385,9 +361,11 @@ struct ImportStrip: View {
                     .frame(width: 44, height: 44)
                     .clipShape(RoundedRectangle(cornerRadius: 4))
             }
-            if entries.count > shown {
-                Text(verbatim: "+\(entries.count - shown)")
+            if count > shown {
+                Text(verbatim: "+\(count - shown)")
                     .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                     .foregroundStyle(.secondary)
                     .frame(width: 44, height: 44)
                     .background(Color(.secondarySystemFill), in: RoundedRectangle(cornerRadius: 4))
@@ -396,13 +374,13 @@ struct ImportStrip: View {
     }
 }
 
-/// The choices of a group's action: Import · Import and reject · Discard · Skip (or "Don't import").
+/// The choices of a group's action: Add to library · Add as rejected · Discard · Skip (or "Don't import").
 struct ImportGroupActions: View {
     let review: ImportReview
 
     var body: some View {
-        Text("Import").tag("import")
-        Text("Import and reject").tag("reject")
+        Text("Add to library").tag("import")
+        Text("Add as rejected").tag("reject")
         Text("Discard").tag("discard")
         Text(review.skipTitle).tag("skip")
     }

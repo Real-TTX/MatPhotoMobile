@@ -82,6 +82,7 @@ struct SettingsView: View {
                         Text("About")
                     }
                     .accessibilityIdentifier("about")
+                    CrashReportsRow()
                 } footer: {
                     Text("MatPhoto speaks German and English. The language is changed in the settings of iOS.")
                 }
@@ -214,7 +215,7 @@ struct ConnectionRow: View {
     }
 }
 
-/// The libraries of the MatPhoto shown: which one the views show, and their trash.
+/// The libraries of the MatPhoto shown: which one the views show, and their import rules. (The rejected photos and the trash stand at the end of Albums.)
 struct LibrariesSection: View {
     let library: PhotoLibrary
 
@@ -252,32 +253,6 @@ struct LibrariesSection: View {
                     LibraryRow(lib: lib)
                 }
             }
-
-            ForEach(library.libraries.filter(\.canWrite)) { lib in
-                NavigationLink {
-                    TrashView(library: library, lib: lib)
-                        .matPushedPage(ground: nil)
-                } label: {
-                    Label(library.libraries.count > 1 ? String(localized: "Trash of \(lib.name)") : String(localized: "Trash"), systemImage: "trash")
-                }
-                .accessibilityIdentifier("trashLink")
-            }
-
-            // below the trash, as MatPhoto's menu has it: the photos that are "not kept"
-            NavigationLink {
-                RejectedView(library: library)
-                    .matPushedPage(ground: nil)
-            } label: {
-                HStack {
-                    Label("Rejected", systemImage: "hand.thumbsdown")
-                    Spacer()
-                    if !library.index.rejected.isEmpty {
-                        Text(library.index.rejected.count, format: .number)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .accessibilityIdentifier("rejectedLink")
 
             // the import rules of each library this account may change (MatPhoto docs/INBOX-RULES.md, step 3)
             ForEach(library.libraries.filter(\.canWrite)) { lib in

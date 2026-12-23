@@ -16,6 +16,8 @@ final class ImportReview {
     private(set) var groups: [ImportGroup] = []
     private(set) var targetLibrary: String?
     private(set) var targetFolder = ""
+    /// New albums go into a folder of their year (nil: this MatPhoto does not offer it).
+    private(set) var targetYears: Bool?
     /// Changed here and not sent yet.
     private(set) var edited = false
     /// A request that changes the review is under way (start, move, merge): the pages wait for it.
@@ -31,6 +33,8 @@ final class ImportReview {
     private(set) var targetsFailure: String?
     /// The pages of the review shown, the top one last: only it shows `failure` (the review, a group, the viewer).
     private(set) var pages: [String] = []
+    /// How fast MatPhoto works on it, for the time that is left.
+    private(set) var pace = ImportPace()
 
     /// Once, when the import is done; set again by the page that opens a review kept with refused edits.
     @ObservationIgnored var onImported: () -> Void
@@ -41,6 +45,13 @@ final class ImportReview {
     @ObservationIgnored private var lastSave: Task<Bool, Never>?
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var importedSent = false
+    /// The version of the review the person sees and changes (`ImportRun.version`). One read while edits wait does not become it: the edits were made on
+    /// the older one, and MatPhoto has to say so.
+    @ObservationIgnored private var version: String?
+    /// The decisions whose answer got lost: the one MatPhoto has after all is ours, not somebody else's change.
+    @ObservationIgnored private var unanswered: [ImportDecision] = []
+    /// How often the review was replaced by what somebody else made of it: a start asked for before that is off.
+    @ObservationIgnored private var replaced = 0
 
     init(token: String, api: PhotoAPI, targets: [ImportSources.Target] = [], onImported: @escaping () -> Void = {}) {
         self.token = token
@@ -69,7 +80,33 @@ final class ImportReview {
     func albumText(of group: ImportGroup) -> String? {
         guard let album = group.existingAlbum else { return nil }
         let choices = run?.albumChoices ?? []
-        return choices.first { $0.id == album.id }?.place(among: choices, libraries: targets) ?? album.path ?? album.id
+        return choice(of: album)?.place(among: choices, libraries: targets) ?? album.path ?? album.id
+    }
+
+    /// The album among those MatPhoto offers.
+    func choice(of album: ImportAlbumRef) -> ImportAlbumChoice? {
+        run?.albumChoices?.first { album.isSame($0.id, library: $0.library, path: $0.path) }
+    }
+
+    /// The albums MatPhoto offers beside a new one: those near the dates of the import, and those used last.
+    var nearAlbums: [ImportAlbumChoice] { (run?.albumChoices ?? []).filter { $0.recent != true } }
+    var recentAlbums: [ImportAlbumChoice] { (run?.albumChoices ?? []).filter { $0.recent == true } }
+    /// Any album can be chosen, not only those.
+    var takesAnyAlbum: Bool { canSort && run?.takesAnyAlbum == true && targetLibrary != nil }
+
+    /// Every album of the library the import goes to, for the picker. (Not the folders that only hold albums: MatPhoto refuses them as the album of a group.)
+    func albums() async throws -> [AlbumEntry] {
+        guard let library = targetLibrary else { return [] }
+        var albums = LibraryIndex.folders(of: library, albums: try await api.albums(library)).filter(\.isAlbum)
+        LibraryIndex.sort(&albums)
+        return albums
+    }
+
+    /// What the picker of albums shows for some files: their days, and as paths of that library the albums that fit them and those used last.
+    func hints(for ids: [String]) -> (days: [String], fitting: [String], recent: [String]) {
+        func paths(_ choices: [ImportAlbumChoice]) -> [String] { choices.filter { $0.library == targetLibrary }.compactMap(\.path) }
+        let wanted = Set(ids)
+        return (groups.flatMap(\.items).filter { wanted.contains($0.id) }.compactMap { $0.takenDate.map { String($0.prefix(10)) } }, paths(nearAlbums), paths(recentAlbums))
     }
 
     /// A file of the review with its group.
@@ -157,6 +194,40 @@ final class ImportReview {
         }
     }
 
+    /// Any album of the library the import goes to, as the picker names it: one MatPhoto offers by its id, one that is there by its place; a name that is
+    /// not there yet is a new album (made at once when it lies elsewhere than the new albums of this import).
+    func setAlbum(path: String, among albums: [AlbumEntry], of id: String) async {
+        guard let library = targetLibrary else { return }
+        let path = AlbumPath.spelled(path, like: albums.map(\.path))
+        if let choice = run?.albumChoices?.first(where: { $0.library == library && $0.path == path }) {
+            setAlbum(choice, of: id)
+            return
+        }
+
+        if !albums.contains(where: { $0.path == path }) {
+            if !path.contains("/"), targetFolder.isEmpty, targetYears != true {
+                edit(id) { group in
+                    group.existingAlbum = nil
+                    group.name = path
+                    return true
+                }
+                return
+            }
+
+            do {
+                try await api.createAlbum(library, path: path)
+            } catch {
+                report(error)
+                return
+            }
+        }
+
+        edit(id) { group in
+            group.existingAlbum = ImportAlbumRef(id: "", library: library, path: path)
+            return true
+        }
+    }
+
     func setTargetLibrary(_ library: String) {
         guard library != targetLibrary else { return }
         targetLibrary = library
@@ -166,6 +237,12 @@ final class ImportReview {
     func setTargetFolder(_ folder: String) {
         guard folder != targetFolder else { return }
         targetFolder = folder
+        changed()
+    }
+
+    func setTargetYears(_ on: Bool) {
+        guard targetYears != nil, on != targetYears else { return }
+        targetYears = on
         changed()
     }
 
@@ -339,14 +416,20 @@ final class ImportReview {
         guard edited, run?.state == "review" else { return true }
         let sent = revision
         do {
-            let fresh = try await api.decide(token, decision(start: false))
+            let fresh = try await decide(start: false)
             if revision == sent {
                 accept(fresh)
             } else {
                 run = fresh
+                version = fresh.version
             }
             return true
         } catch {
+            if Self.isChangedElsewhere(error) {
+                await showCurrent(error)
+                return false
+            }
+
             report(error)
             // every page of the review went (closed, left): nobody sees `failure` – the page that stays says it, the edits are kept for the next opening
             if pages.isEmpty {
@@ -356,16 +439,69 @@ final class ImportReview {
         }
     }
 
+    /// The decision as it is now. A save whose answer got lost made another version of the review: when MatPhoto has just what was sent, it was ours, and this
+    /// one follows it.
+    private func decide(start: Bool) async throws -> ImportRun {
+        let decision = decision(start: start)
+        do {
+            let fresh = try await api.decide(token, decision)
+            unanswered = []
+            return fresh
+        } catch {
+            if Self.isChangedElsewhere(error), !unanswered.isEmpty, let fresh = try? await api.importRun(token), unanswered.contains(where: { $0.isKept(in: fresh) }) {
+                unanswered = []
+                version = fresh.version
+                return try await decide(start: start)
+            }
+
+            if Self.passes(error) { unanswered.append(decision) }
+            throw error
+        }
+    }
+
+    /// Somebody else changed the review meanwhile (the web, another device).
+    static func isChangedElsewhere(_ error: Error) -> Bool {
+        guard let error = error as? MatAPIError else { return false }
+        return error.status == 409 && error.field == "version"
+    }
+
+    static let changedElsewhere = String(localized: "Somebody else changed this import. You see it as it is now.")
+
+    /// The review as it is now instead of what was changed here, with one sentence: never half of each. Not to be read just now: the edits stay, and the
+    /// next save asks again.
+    private func showCurrent(_ error: Error) async {
+        guard let fresh = try? await api.importRun(token) else {
+            report(error)
+            return
+        }
+
+        unanswered = []
+        replaced += 1
+        accept(fresh)
+        if fresh.isWorking { watch() }
+        guard fresh.state == "review" else { return }
+        if pages.isEmpty {
+            ImportUnsaved.shared.notice = .init(message: Self.changedElsewhere, kept: false)
+        } else {
+            failure = Self.changedElsewhere
+        }
+    }
+
     /// "Import": the decision with `start` – MatPhoto imports, the page follows it.
     func start() {
         guard !busy else { return }
         busy = true
         failedGroup = nil
+        let seen = replaced
         Task {
             defer { busy = false }
             _ = await lastSave?.value
+            // (the save under way brought what somebody else decided: the person has not seen it, nothing is imported)
+            guard replaced == seen else { return }
             do {
-                accept(try await api.decide(token, decision(start: true)))
+                accept(try await decide(start: true))
+            } catch where Self.isChangedElsewhere(error) {
+                await showCurrent(error)
             } catch {
                 // the answer may be all that got lost: MatPhoto knows whether it imports (the review stayed as it was, and starting once more was refused)
                 await refresh()
@@ -384,13 +520,54 @@ final class ImportReview {
     @discardableResult
     func move(_ ids: [String], to group: String?, name: String? = nil) async -> Bool {
         let name = name.map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 }
-        return await change { [api, token] in try await api.moveImportItems(token, ImportMove(items: ids, group: group, name: name)) }
+        return await change { [api, token] version in try await api.moveImportItems(token, ImportMove(items: ids, group: group, name: name, version: version)) }
+    }
+
+    /// Files into an album that is there: with those that go there already, else as a group of their own that goes there. (Never with a group that is skipped,
+    /// rejected or discarded: they would share its fate.)
+    @discardableResult
+    func move(_ ids: [String], toAlbum album: ImportAlbumRef) async -> Bool {
+        guard let first = ids.first else { return false }
+        if let group = groups.first(where: { $0.action == "import" && $0.existingAlbum?.isSame(album.id, library: album.library, path: album.path) == true }) {
+            let there = Set(group.items.map(\.id))
+            let others = ids.filter { !there.contains($0) }
+            return others.isEmpty ? true : await move(others, to: group.id)
+        }
+
+        let name = album.path?.split(separator: "/").last.map(String.init)
+        guard await move(ids, to: nil, name: name), let made = entry(first)?.group.id else { return false }
+        edit(made) { group in
+            group.existingAlbum = album
+            return true
+        }
+        return await flush()
+    }
+
+    /// The same with the album the picker names.
+    @discardableResult
+    func move(_ ids: [String], toAlbum path: String, among albums: [AlbumEntry]) async -> Bool {
+        guard let library = targetLibrary else { return false }
+        let path = AlbumPath.spelled(path, like: albums.map(\.path))
+        if let choice = run?.albumChoices?.first(where: { $0.library == library && $0.path == path }) {
+            return await move(ids, toAlbum: ImportAlbumRef(id: choice.id, library: choice.library, path: choice.path))
+        }
+
+        if !albums.contains(where: { $0.path == path }) {
+            do {
+                try await api.createAlbum(library, path: path)
+            } catch {
+                report(error)
+                return false
+            }
+        }
+
+        return await move(ids, toAlbum: ImportAlbumRef(id: "", library: library, path: path))
     }
 
     /// Every file of a group into another; the group is gone then.
     @discardableResult
     func merge(_ group: String, into: String) async -> Bool {
-        await change { [api, token] in try await api.mergeImportGroups(token, ImportMerge(group: group, into: into)) }
+        await change { [api, token] version in try await api.mergeImportGroups(token, ImportMerge(group: group, into: into, version: version)) }
     }
 
     func cancelImport() {
@@ -409,15 +586,18 @@ final class ImportReview {
     }
 
     /// A move or a merge: the edits first, then the call, whose answer replaces the review; a refusal reads the review again.
-    private func change(_ call: @escaping () async throws -> ImportRun) async -> Bool {
+    private func change(_ call: @escaping (String?) async throws -> ImportRun) async -> Bool {
         guard !busy else { return false }
         busy = true
         failedGroup = nil
         defer { busy = false }
         guard await flush() else { return false }
         do {
-            accept(try await call())
+            accept(try await call(version))
             return true
+        } catch where Self.isChangedElsewhere(error) {
+            await showCurrent(error)
+            return false
         } catch {
             report(error)
             await refresh()
@@ -429,7 +609,7 @@ final class ImportReview {
         // (a folder typed here gets a name MatPhoto takes, the one it named itself stays as it is)
         let kept = run?.target?.folder ?? ""
         let folder = AlbumPath.isSame(targetFolder, kept) ? kept : AlbumPath.named(targetFolder)
-        return ImportDecision.of(groups: groups, target: .init(library: targetLibrary, folder: folder), start: start)
+        return ImportDecision.of(groups: groups, target: .init(library: targetLibrary, folder: folder, yearFolders: targetYears), start: start, version: version)
     }
 
     /// What MatPhoto answered while reading: what the person changed and has not sent stays.
@@ -440,6 +620,12 @@ final class ImportReview {
         } else {
             run = fresh
         }
+
+        if fresh.isWorking {
+            pace.heard(done: fresh.done)
+        } else {
+            pace.forget()
+        }
     }
 
     /// The answer of MatPhoto replaces the review (edits kept after a refusal are gone then).
@@ -448,6 +634,8 @@ final class ImportReview {
         groups = fresh.groups
         targetLibrary = fresh.target?.library ?? targetLibrary ?? targets.first?.id
         targetFolder = fresh.target?.folder ?? ""
+        targetYears = fresh.target?.yearFolders
+        version = fresh.version
         edited = false
         ImportUnsaved.shared.forget(token)
         loadFailure = nil
@@ -475,7 +663,7 @@ enum ImportFileAction: String, Identifiable, CaseIterable {
 
     var title: String {
         switch self {
-        case .include: String(localized: "Import")
+        case .include: String(localized: "Add to library")
         case .reject: String(localized: "Reject")
         case .discard: String(localized: "Discard")
         case .skip: String(localized: "Skip")
@@ -536,7 +724,12 @@ extension ImportGroup {
             parts.append(place)
         }
 
-        parts.append(items.count == 1 ? String(localized: "1 file") : String(localized: "\(items.count) files"))
+        // (a MatPhoto that joins the two files of a Live Photo counts photos)
+        if items.contains(where: { $0.live != nil }) {
+            parts.append(String(localized: "\(items.count) photos"))
+        } else {
+            parts.append(items.count == 1 ? String(localized: "1 file") : String(localized: "\(items.count) files"))
+        }
         return parts.joined(separator: " · ")
     }
 
@@ -548,13 +741,13 @@ extension ImportGroup {
 /// The words and the colour of an action of a group or a file.
 @MainActor
 enum ImportActionStyle {
-    /// `file`: the words of a single file ("Reject" instead of "Import and reject").
+    /// `file`: the words of a single file ("Reject" instead of "Add as rejected").
     static func title(_ action: String, review: ImportReview, file: Bool = false) -> String {
         switch action {
-        case "reject": file ? String(localized: "Reject") : String(localized: "Import and reject")
+        case "reject": file ? String(localized: "Reject") : String(localized: "Add as rejected")
         case "discard": String(localized: "Discard")
         case "skip": review.skipTitle
-        default: String(localized: "Import")
+        default: String(localized: "Add to library")
         }
     }
 
@@ -625,10 +818,12 @@ struct ImportThumbnail: View {
             .overlay(alignment: .bottomTrailing) {
                 if item.kind == "video" {
                     Image(systemName: "play.fill").font(.caption2).foregroundStyle(.white).padding(4).shadow(radius: 1)
+                } else if item.live == true {
+                    Image(systemName: "livephoto").font(.caption2).foregroundStyle(.white).padding(4).shadow(radius: 1)
                 }
             }
             .accessibilityElement()
-            .accessibilityLabel(item.fileName)
+            .accessibilityLabel(item.live == true ? String(localized: "\(item.fileName), Live Photo") : item.fileName)
             .accessibilityValue(ImportThumbnail.fateText(fate))
     }
 
@@ -642,37 +837,149 @@ struct ImportThumbnail: View {
     }
 }
 
-/// "Move to …": the other groups by name (their days below), and a new album of the files.
+/// "Move to …": the other groups by name (their days below), the albums that are there, and a new album of the files.
 struct ImportMoveMenu: View {
     let review: ImportReview
     let ids: [String]
     /// The group the files are in (left out of the list), nil when they come from several.
     let from: String?
+    /// "Other album …": the picker, opened by the page (this menu is gone by then).
+    let otherAlbum: () -> Void
     let newAlbum: () -> Void
+    /// A long review has a hundred of them: a menu shows the first, the albums near the files.
+    private static let most = 12
+
+    /// The groups nearest to the one the files are in, or the first of them (`beside`): what belongs together lies side by side.
+    static func near(_ groups: [ImportGroup], to from: String?, beside: String? = nil) -> [ImportGroup] {
+        let others = groups.filter { $0.id != from }
+        guard others.count > most, let place = groups.firstIndex(where: { $0.id == from ?? beside }) else { return Array(others.prefix(most)) }
+        let start = min(max(0, place - most / 2), others.count - most)
+        return Array(others[start ..< start + most])
+    }
 
     var body: some View {
         Menu {
-            ForEach(review.groups.filter { $0.id != from }) { group in
-                Button {
-                    Task { await review.move(ids, to: group.id) }
-                } label: {
-                    Text(group.title)
-                    if let days = group.days {
-                        Text(days)
+            Section("Albums of this import") {
+                ForEach(Self.near(review.groups, to: from, beside: from == nil ? ids.first.flatMap { review.entry($0)?.group.id } : nil)) { into($0) }
+                // (those further away, in a menu of their own)
+                if review.groups.count > Self.most + 1 {
+                    Menu("All albums") {
+                        ForEach(review.groups.filter { $0.id != from }) { into($0) }
                     }
                 }
             }
 
-            Divider()
+            ImportAlbumChoices(review: review) { choice in
+                Task { await review.move(ids, toAlbum: ImportAlbumRef(id: choice.id, library: choice.library, path: choice.path)) }
+            }
 
-            Button(ids.count > 1 ? String(localized: "New album from selection …") : String(localized: "New album …"), systemImage: "plus") {
-                newAlbum()
+            Section {
+                if review.takesAnyAlbum {
+                    Button("Other album …", systemImage: "rectangle.stack") { otherAlbum() }
+                        .accessibilityIdentifier("importMoveOther")
+                }
+                Button(ids.count > 1 ? String(localized: "New album from selection …") : String(localized: "New album …"), systemImage: "plus") {
+                    newAlbum()
+                }
             }
         } label: {
             Label("Move to", systemImage: "folder")
         }
         .disabled(ids.isEmpty || review.busy)
         .accessibilityIdentifier("importMove")
+    }
+
+    private func into(_ group: ImportGroup) -> some View {
+        Button {
+            Task { await review.move(ids, to: group.id) }
+        } label: {
+            Text(group.title)
+            if let days = group.days {
+                Text(days)
+            }
+        }
+    }
+}
+
+/// The albums MatPhoto offers, in a menu: those near the dates of the import, and those used last.
+struct ImportAlbumChoices: View {
+    let review: ImportReview
+    let choose: (ImportAlbumChoice) -> Void
+
+    var body: some View {
+        // (an older MatPhoto sends the albums of any date among them)
+        part(review.run?.takesAnyAlbum == true ? String(localized: "Fits the date") : String(localized: "Albums"), review.nearAlbums)
+        part(String(localized: "Used last"), review.recentAlbums)
+    }
+
+    @ViewBuilder
+    private func part(_ title: String, _ albums: [ImportAlbumChoice]) -> some View {
+        if !albums.isEmpty {
+            Section(title) {
+                ForEach(albums) { album in
+                    Button(album.label(among: review.run?.albumChoices ?? [], libraries: review.targets)) { choose(album) }
+                }
+            }
+        }
+    }
+}
+
+/// "Other album …": every album of the library the import goes to (`AlbumPicker`), read when it opens.
+struct ImportAlbumSheet: ViewModifier {
+    @Binding var isOpen: Bool
+    let review: ImportReview
+    /// The files that go there.
+    let files: [String]
+    /// The path chosen, with the albums it was chosen from.
+    let choose: (String, [AlbumEntry]) -> Void
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: $isOpen) {
+            Loader(review: review, files: files, choose: choose)
+        }
+    }
+
+    private struct Loader: View {
+        let review: ImportReview
+        let files: [String]
+        let choose: (String, [AlbumEntry]) -> Void
+        @Environment(AppModel.self) private var model
+        @State private var albums: [AlbumEntry]?
+        @State private var failure: String?
+        @Environment(\.dismiss) private var dismiss
+
+        var body: some View {
+            if let albums {
+                let hints = review.hints(for: files)
+                AlbumPicker(albums: albums, recent: hints.recent, fitting: hints.fitting, days: hints.days,
+                            dateFormat: review.targetLibrary.flatMap { model.library?.dateFormat(of: $0) }) { choose($0, albums) }
+            } else {
+                NavigationStack {
+                    Group {
+                        if let failure {
+                            FailedPage(title: String(localized: "That did not work"), text: failure) { await load() }
+                        } else {
+                            ProgressView()
+                        }
+                    }
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cancel") { dismiss() }
+                        }
+                    }
+                }
+                .task { await load() }
+            }
+        }
+
+        private func load() async {
+            failure = nil
+            do {
+                albums = try await review.albums()
+            } catch {
+                failure = ErrorText.of(error)
+            }
+        }
     }
 }
 
@@ -681,6 +988,7 @@ struct ImportFileMenu: View {
     let review: ImportReview
     let item: ImportItem
     let group: ImportGroup
+    let otherAlbum: () -> Void
     let newAlbum: () -> Void
 
     var body: some View {
@@ -699,7 +1007,7 @@ struct ImportFileMenu: View {
         }
 
         if review.canSort {
-            ImportMoveMenu(review: review, ids: [item.id], from: group.id, newAlbum: newAlbum)
+            ImportMoveMenu(review: review, ids: [item.id], from: group.id, otherAlbum: otherAlbum, newAlbum: newAlbum)
         }
     }
 

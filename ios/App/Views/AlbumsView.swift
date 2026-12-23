@@ -1,14 +1,18 @@
 import MatKit
 import SwiftUI
 
-/// The albums – the folders of the libraries – as cards, a folder opening the albums in it and its own photos. An Editor makes, renames and trashes albums here.
+/// The albums – the folders of the libraries – as cards, the newest first, a folder opening the albums in it and its own photos. An Editor makes, renames, moves,
+/// merges and trashes albums here. A search goes over all of them; at the end wait the rejected photos and the trash.
 struct AlbumsView: View {
     let library: PhotoLibrary
     let api: PhotoAPI
     @Environment(AppModel.self) private var model
+    @WideLayout private var wide
+    @State private var path = NavigationPath()
+    @State private var search = ""
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Group {
                 if library.index.albums.isEmpty {
                     NothingToShow(library: library) {
@@ -18,25 +22,18 @@ struct AlbumsView: View {
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 24) {
-                            ForEach(library.shownLibraries) { lib in
-                                let top = library.topAlbums(of: lib.id)
-                                if !top.isEmpty {
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        if library.shownLibraries.count > 1 {
-                                            Text(lib.name)
-                                                .font(.title3.weight(.semibold))
-                                                .padding(.horizontal)
-                                        }
-
-                                        AlbumCards(albums: top, library: library, api: api)
-                                    }
-                                }
+                            if AlbumChoices.words(search).isEmpty {
+                                all
+                            } else {
+                                found
                             }
                         }
                         .padding(.vertical)
                     }
+                    .searchable(text: $search, prompt: Text("Search albums"))
                 }
             }
+            .waitingLine()
             .libraryBanner(library)
             .navigationTitle(library.filterName ?? String(localized: "Albums"))
             .navigationBarTitleDisplayMode(.inline)
@@ -58,6 +55,44 @@ struct AlbumsView: View {
                 }
             }
             .refreshable { await library.sync() }
+        }
+        // the album photos have just gone into, tapped in the bar
+        .onChange(of: library.moves.opening, initial: true) { _, album in
+            guard let album else { return }
+            path = NavigationPath([album])
+            library.moves.opening = nil
+        }
+    }
+
+    @ViewBuilder
+    private var all: some View {
+        ForEach(library.shownLibraries) { lib in
+            let top = library.topAlbums(of: lib.id)
+            if !top.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    if library.shownLibraries.count > 1 {
+                        Text(lib.name)
+                            .font(.title3.weight(.semibold))
+                            .padding(.horizontal)
+                    }
+
+                    AlbumCards(albums: top, library: library, api: api)
+                }
+            }
+        }
+
+        if !wide {
+            SetAsideRows(library: library)
+        }
+    }
+
+    @ViewBuilder
+    private var found: some View {
+        let hits = library.albums(matching: search)
+        if hits.isEmpty {
+            ContentUnavailableView.search(text: search)
+        } else {
+            AlbumCards(albums: hits, library: library, api: api, showsFolder: true)
         }
     }
 }
@@ -168,177 +203,127 @@ struct AlbumCards: View {
     let albums: [AlbumEntry]
     let library: PhotoLibrary
     let api: PhotoAPI
+    /// A search shows albums of every folder: below the name stands which.
+    var showsFolder = false
 
-    @State private var renaming: AlbumEntry?
-    @State private var newName = ""
-    @State private var trashing: AlbumEntry?
-    @State private var working = false
-    @State private var failure: String?
+    @State private var action = AlbumAction()
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 14)], spacing: 18) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 14, alignment: .top)], spacing: 18) {
             ForEach(albums) { album in
-                NavigationLink(value: album) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Color.clear
-                            .aspectRatio(1, contentMode: .fit)
-                            .overlay {
-                                if let cover = cover(of: album) {
-                                    RemoteImage(item: cover, kind: .thumb, api: api)
-                                } else {
-                                    Rectangle()
-                                        .fill(Color(.secondarySystemFill))
-                                        .overlay { Image(systemName: "folder").font(.largeTitle).foregroundStyle(.secondary) }
-                                }
-                            }
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                        Text(library.name(of: album))
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                        Text("\(album.photoCount) photos")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("album")
-                .contextMenu {
-                    if library.canChange(album) {
-                        Button("Rename", systemImage: "pencil") {
-                            newName = album.name
-                            renaming = album
-                        }
-                        Button("Move to trash", systemImage: "trash", role: .destructive) {
-                            trashing = album
-                        }
-                        .tint(.red)
-                    }
-                }
+                AlbumCard(album: album, library: library, api: api, folder: showsFolder ? album.parent : "", action: action)
             }
         }
         .padding(.horizontal)
-        .overlay {
-            if working {
-                ProgressView()
-            }
-        }
-        .alert("Rename album", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-            TextField("Name", text: $newName)
-            Button("Rename") {
-                guard let album = renaming else { return }
-                let path = AlbumPath.sibling(of: album, named: newName)
-                renaming = nil
-                guard !AlbumPath.named(newName).isEmpty, path != album.path else { return }
-                run { try await library.renameAlbum(album, to: path) }
-            }
-            Button("Cancel", role: .cancel) { renaming = nil }
-        }
-        .confirmationDialog(String(localized: "Move “\(trashing?.name ?? "")” to the trash?"), isPresented: Binding(get: { trashing != nil }, set: { if !$0 { trashing = nil } }),
-                            titleVisibility: .visible) {
-            Button("Move to trash", role: .destructive) {
-                guard let album = trashing else { return }
-                trashing = nil
-                run { try await library.trashAlbum(album) }
-            }
-        } message: {
-            Text("The folder goes with all its photos and the albums in it into the trash folder of its storage.")
-        }
-        .alert("That did not work", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(failure ?? "")
-        }
-    }
-
-    private func run(_ work: @escaping @MainActor () async throws -> Void) {
-        working = true
-        Task { @MainActor in
-            defer { working = false }
-            do {
-                try await work()
-            } catch {
-                failure = ErrorText.of(error)
-            }
-        }
-    }
-
-    /// The newest photo of the album that is not rejected, else of the first album below it that has one.
-    private func cover(of album: AlbumEntry) -> PhotoItem? {
-        if let first = library.items(inAlbum: album).first(where: { !$0.media.isRejected }) {
-            return first
-        }
-
-        guard !album.isTop else { return nil }
-        let prefix = album.path + "/"
-        return library.index.albums.lazy
-            .filter { $0.library == album.library && $0.path.hasPrefix(prefix) }
-            .compactMap { library.items(inAlbum: $0).first(where: { !$0.media.isRejected }) }
-            .first
+        .albumActions(action, of: library)
     }
 }
 
-/// "+" of a folder: a new album inside it (at the top of a library it is an entry of `CollectionsAddMenu`).
-struct NewAlbumButton: View {
-    let library: PhotoLibrary
-    let parent: AlbumEntry
-
-    @State private var isNaming = false
-    @State private var name = ""
-    @State private var failure: String?
-
-    var body: some View {
-        Button {
-            name = ""
-            isNaming = true
-        } label: {
-            Image(systemName: "plus")
-        }
-        .accessibilityLabel("New album")
-        .alert("New album", isPresented: $isNaming) {
-            TextField("Name", text: $name)
-            Button("Create") {
-                guard !AlbumPath.named(name).isEmpty else { return }
-                Task { @MainActor in
-                    do {
-                        try await library.createAlbum(name, in: parent.library, below: parent)
-                    } catch {
-                        failure = ErrorText.of(error)
-                    }
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Inside “\(parent.name)”.")
-        }
-        .alert("That did not work", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(failure ?? "")
-        }
-    }
-}
-
-/// A folder: the albums in it, then its own photos (with "Select").
-struct FolderView: View {
+/// An album with its newest photo, its name and "…". Photos can be dropped on it.
+private struct AlbumCard: View {
     let album: AlbumEntry
     let library: PhotoLibrary
     let api: PhotoAPI
-    @AppStorage(RejectedToggle.key) private var hideRejected = false
+    let folder: String
+    let action: AlbumAction
 
     var body: some View {
+        let mayChange = library.canChange(album)
+        NavigationLink(value: album) {
+            VStack(alignment: .leading, spacing: 4) {
+                Color.clear
+                    .aspectRatio(1, contentMode: .fit)
+                    .overlay {
+                        if let cover = library.cover(of: album) {
+                            RemoteImage(item: cover, kind: .thumb, api: api)
+                        } else {
+                            Rectangle()
+                                .fill(Color(.secondarySystemFill))
+                                .overlay { Image(systemName: "folder").font(.largeTitle).foregroundStyle(.secondary) }
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(library.name(of: album))
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                    if !folder.isEmpty {
+                        Text(folder)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Text("\(album.photoCount) photos")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                // (beside "…")
+                .padding(.trailing, mayChange ? 36 : 0)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("album")
+        .contextMenu {
+            if mayChange { AlbumMenuItems(album: album, library: library, action: action) }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if mayChange {
+                Menu {
+                    AlbumMenuItems(album: album, library: library, action: action)
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .foregroundStyle(MatTheme.orchidText)
+                        .frame(width: 44, height: 36)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(Text("More for “\(album.name)”"))
+                .accessibilityIdentifier("albumMenu")
+            }
+        }
+        .albumDrop(album, library)
+    }
+}
+
+/// A folder: the albums in it, then its own photos (with "Select"). Renamed, moved or merged while it is open it shows the album it is now; gone into the trash it
+/// closes.
+struct FolderView: View {
+    let opened: AlbumEntry
+    let library: PhotoLibrary
+    let api: PhotoAPI
+    @AppStorage(RejectedToggle.key) private var hideRejected = false
+    @WideLayout private var wide
+    @Environment(\.dismiss) private var dismiss
+    @State private var action = AlbumAction()
+    @State private var isAdding = false
+    @State private var isNaming = false
+    @State private var name = ""
+
+    init(album: AlbumEntry, library: PhotoLibrary, api: PhotoAPI) {
+        opened = album
+        self.library = library
+        self.api = api
+    }
+
+    var body: some View {
+        let now = library.follow(opened)
+        let album = now ?? opened
         let children = library.albums(below: album)
         let all = library.items(inAlbum: album)
         let items = RejectedToggle.shown(all, hide: hideRejected)
+        let mayAdd = library.canWrite(album.library) && !album.isTop
+        let hasRejected = all.contains(where: \.media.isRejected)
         Group {
             if children.isEmpty && items.isEmpty {
                 ContentUnavailableView {
                     Label("This album is empty", systemImage: "photo.on.rectangle")
                 } description: {
-                    if !all.isEmpty {
-                        Text("All photos here are rejected and hidden.")
-                    } else if !album.isTop {
-                        Text("Move photos here: choose them in any grid and tap Move.")
+                    if !all.isEmpty { Text("All photos here are rejected and hidden.") }
+                } actions: {
+                    if all.isEmpty && mayAdd {
+                        Button("Add photos") { isAdding = true }
+                            .buttonStyle(.borderedProminent)
+                            .tint(MatTheme.orchid)
                     }
                 }
             } else {
@@ -351,18 +336,71 @@ struct FolderView: View {
             }
         }
         .navigationTitle(library.name(of: album))
-        .navigationBarTitleDisplayMode(.inline)
+        // (beside the buttons of a phone only the date of "2026.12.24 Christmas" had room)
+        .navigationBarTitleDisplayMode(wide || library.moves.choosing ? .inline : .large)
         .toolbar {
-            if library.canWrite(album.library) && !album.isTop {
-                ToolbarItem(placement: .topBarTrailing) {
-                    NewAlbumButton(library: library, parent: album)
+            if !library.moves.choosing {
+                if mayAdd {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { isAdding = true } label: { Image(systemName: "plus") }
+                            .accessibilityLabel("Add photos")
+                            .accessibilityIdentifier("addPhotosToAlbum")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Button("Add photos", systemImage: "photo.badge.plus") { isAdding = true }
+                            Button("New album", systemImage: "rectangle.stack.badge.plus") {
+                                name = ""
+                                isNaming = true
+                            }
+                            .accessibilityIdentifier("newAlbumInside")
+                            // (no button of its own beside "+" and "…": on the phone the name of the album would have no room)
+                            if hasRejected {
+                                Divider()
+                                Toggle("Hide rejected", systemImage: "hand.thumbsdown", isOn: $hideRejected)
+                                    .accessibilityIdentifier("hideRejected")
+                            }
+                            if library.canChange(album) {
+                                Divider()
+                                AlbumMenuItems(album: album, library: library, action: action)
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                        .accessibilityLabel("More")
+                        .accessibilityIdentifier("folderMenu")
+                    }
+                }
+                if hasRejected && !mayAdd {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        RejectedToggle()
+                    }
                 }
             }
-            if all.contains(where: \.media.isRejected) {
-                ToolbarItem(placement: .topBarTrailing) {
-                    RejectedToggle()
+        }
+        .albumActions(action, of: library)
+        .alert("New album", isPresented: $isNaming) {
+            TextField("Name", text: $name)
+            Button("Create") {
+                guard !AlbumChoices.name(name).isEmpty else { return }
+                Task { @MainActor in
+                    do {
+                        try await library.createAlbum(name, in: album.library, below: album)
+                    } catch {
+                        action.failure = ErrorText.of(error)
+                    }
                 }
             }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Inside “\(album.name)”.")
+        }
+        .sheet(isPresented: $isAdding) {
+            AddPhotosView(album: album, library: library, api: api)
+        }
+        .closesForLinks { isAdding = false }
+        .onChange(of: now == nil) { _, isGone in
+            if isGone { dismiss() }
         }
     }
 }

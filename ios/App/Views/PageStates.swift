@@ -59,6 +59,7 @@ extension View {
     /// Above the photos of a MatPhoto that may be old: signed out or offline.
     func libraryBanner(_ library: PhotoLibrary) -> some View {
         safeAreaInset(edge: .top, spacing: 0) { LibraryBanner(library: library) }
+            .background(BarHeight())
     }
 }
 

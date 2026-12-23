@@ -278,8 +278,9 @@ enum WidgetPictures {
             return false
         }
 
+        // written in the own folder of the app and only then moved: iOS ends an app it suspends while a file of the app group is open (0xdead10cc)
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let temporary = file.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".tmp")
+        let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jpg")
         guard let destination = CGImageDestinationCreateWithURL(temporary as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {
             return false
         }

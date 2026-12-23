@@ -31,6 +31,31 @@ final class IPadScreenshotTests: IPadScreenshotCase {
         shot(app, "ipad-30-narrow")
     }
 
+    /// An album opened from the search, the iPad turned: the page must fill the screen. iPadOS laid other pages out as if the keyboard were still up, which no frame
+    /// says, only the picture (`.matPushedPage()`) – so the tiles are large and the album (`SCREENSHOT_ALBUM`, Gardasee) has enough of them to reach the end.
+    func test4OpenedFromTheSearchAndTurned() throws {
+        let app = launch("light")
+        app.launchArguments += ["-timeline.columns", "2"]
+        app.launch()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        expect(tile(app), in: app, "ipad-12-found-album-across", timeout: 60)
+        let search = app.searchFields.firstMatch
+        expect(search, in: app, "ipad-12-found-album-across")
+        search.tap()
+        search.typeText(environment["SCREENSHOT_ALBUM"] ?? "Gardasee")
+        let album = item(app, "foundAlbum")
+        expect(album, in: app, "ipad-12-found-album-across")
+        album.tap()
+        sleep(3)
+        shot(app, "ipad-12-found-album-across")
+        XCUIDevice.shared.orientation = .portrait
+        sleep(3)
+        shot(app, "ipad-13-found-album-upright")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(3)
+        shot(app, "ipad-14-found-album-across-again")
+    }
+
     private func tour(_ look: String) {
         let app = launch(look)
         XCUIDevice.shared.orientation = .landscapeLeft

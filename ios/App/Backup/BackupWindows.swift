@@ -21,8 +21,12 @@ struct BackupWindows: Equatable {
     private(set) var tasks: [String: Date] = [:]
     /// iOS ended the time before the backup was done, and has given none since.
     private(set) var stopping = false
+    /// Until when a wake of the upload session gives time.
+    private(set) var wokenUntil: Date?
 
     static let leaving = "leaving"
+    /// What a wake may take: iOS gives some 30 s, and ends an app that has not answered by then.
+    static let wake: TimeInterval = 20
     static let requestTimeout: TimeInterval = 60
 
     enum BackUpNow: Equatable {
@@ -96,14 +100,31 @@ struct BackupWindows: Equatable {
     }
 
     /// iOS woke the app for its uploads: that gives time too. (With a window open the backup works anyway, and nothing changes.)
-    mutating func sessionWoke() {
+    mutating func sessionWoke(now: Date = Date(), lasts: TimeInterval = Self.wake) {
         stopping = false
+        wokenUntil = foreground ? nil : now.addingTimeInterval(lasts)
+    }
+
+    /// The wake was answered.
+    mutating func wakeEnded() {
+        wokenUntil = nil
+    }
+
+    /// Whether a wake of the session leaves the time to read another photo.
+    func isWoken(now: Date = Date()) -> Bool {
+        wokenUntil.map { $0.timeIntervalSince(now) > 5 } ?? false
+    }
+
+    /// The seconds of a wake are all there is: only what lies on the iPhone is read, a video from iCloud takes longer than they last.
+    func isOnlyWoken(now: Date = Date()) -> Bool {
+        wokenUntil != nil && !mayWork(now: now)
     }
 
     /// The app came to the front: the windows of background tasks close (their work goes on in the run of the app; their tasks are finished).
     mutating func becameActive() -> [String] {
         foreground = true
         stopping = false
+        wokenUntil = nil
         let open = Array(tasks.keys).sorted()
         tasks = [:]
         return open
@@ -124,6 +145,11 @@ struct BackupWindows: Equatable {
     func deadline(now: Date = Date()) -> Date? {
         guard !foreground, continued == nil else { return nil }
         return tasks.values.max()
+    }
+
+    /// The half minute after leaving is all the time there is.
+    var isLeaving: Bool {
+        !foreground && continued == nil && !tasks.isEmpty && tasks.keys.allSatisfy { $0 == Self.leaving }
     }
 
     /// Whether there is time to work now.

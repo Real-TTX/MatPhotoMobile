@@ -97,6 +97,44 @@ final class LiveLibraryTests: XCTestCase {
         XCTAssertNil(two.index.lists.first { $0.list.name.hasPrefix(marker) })
     }
 
+    /// Two albums become one and two again, as the bar over the pages does it: `albums/merge` takes the empty one away, "Undo" makes it anew.
+    func testTwoAlbumsBecomeOne() async throws {
+        let one = try await device(), two = try await device()
+        let some = try photos(4, of: one)
+        let first = marker + " A", second = marker + " B"
+        try await one.move(Array(some.prefix(2)), toAlbum: first, in: library)
+        try await one.move(Array(some.suffix(2)), toAlbum: second, in: library)
+        await two.sync()
+
+        two.moves.shows = .seconds(120)
+        two.startMerge(try XCTUnwrap(two.album(first, of: library)), into: second)
+        await two.moves.last?.value
+        XCTAssertEqual(two.moves.shown?.state, .done)
+        XCTAssertNil(two.album(first, of: library), "the empty album is gone")
+        await one.sync()
+        XCTAssertNil(one.album(first, of: library), "on the other device, too")
+        XCTAssertEqual(one.index.byAlbum["\(library)/\(second)"]?.count, 4)
+
+        two.undo(try XCTUnwrap(two.moves.shown?.id))
+        await two.moves.last?.value
+        XCTAssertEqual(two.moves.shown?.state, .undone)
+        await one.sync()
+        func files(_ album: String) -> Set<String> { Set(one.index.byAlbum["\(library)/\(album)"]?.map(\.media.fileName) ?? []) }
+        XCTAssertEqual(files(first), Set(some.prefix(2).map(\.media.fileName)))
+        XCTAssertEqual(files(second), Set(some.suffix(2).map(\.media.fileName)))
+
+        // everything where it was, and the albums away
+        for (album, those) in [(first, some.prefix(2)), (second, some.suffix(2))] {
+            for photo in those {
+                let now = try XCTUnwrap(one.index.byAlbum["\(library)/\(album)"]?.first { $0.media.fileName == photo.media.fileName })
+                try await one.move([now], to: photo.media.albumPath)
+            }
+            try await one.trashAlbum(try XCTUnwrap(one.album(album, of: library)))
+        }
+        await two.sync()
+        XCTAssertNil(two.index.albums.first { $0.path.hasPrefix(marker) })
+    }
+
     func testMovingIntoANewAlbumAndTheTrash() async throws {
         let one = try await device(), two = try await device()
         let some = try photos(3, of: one)

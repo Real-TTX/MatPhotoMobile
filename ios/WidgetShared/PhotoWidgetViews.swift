@@ -92,7 +92,8 @@ enum PhotoTimeline {
     /// The photos turned so that the one of this interval comes first.
     static func rotated(_ photos: [WidgetPhoto], at date: Date, every interval: PhotoInterval = .hour, calendar: Calendar = .current) -> [WidgetPhoto] {
         guard photos.count > 1 else { return photos }
-        let index = slot(date, every: interval, calendar: calendar) % photos.count
+        // (an iPhone set to a day before 2001 counts below zero)
+        let index = ((slot(date, every: interval, calendar: calendar) % photos.count) + photos.count) % photos.count
         return Array(photos[index...] + photos[..<index])
     }
 

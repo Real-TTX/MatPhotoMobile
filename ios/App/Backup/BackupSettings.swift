@@ -138,7 +138,6 @@ struct NotBackedUp: Codable, Equatable, Sendable {
 enum BackupTargets {
     private static let key = "backup.targets"
     private static let notifyKey = "backup.notify"
-    private static let turboKey = "backup.turbo"
     private static let liveActivityKey = "backup.liveActivity"
     /// The pages change the list, and the backup when it finds an album again: one after the other, or one of the changes is lost.
     private static let lock = NSLock()
@@ -248,13 +247,6 @@ enum BackupTargets {
     static var notify: Bool {
         get { AppGroup.defaults.bool(forKey: notifyKey) }
         set { AppGroup.defaults.set(newValue, forKey: notifyKey) }
-    }
-
-    /// Turbo: everything the free space allows is handed to the upload of iOS at once (`BackupService.turboFiles`), which uploads it several files at a
-    /// time while MatPhoto sleeps – also after the app was left. Off: `aheadFiles` ahead while the app is open, a few in a wake of the session.
-    static var turbo: Bool {
-        get { AppGroup.defaults.bool(forKey: turboKey) }
-        set { AppGroup.defaults.set(newValue, forKey: turboKey) }
     }
 
     /// The backup as a Live Activity (`BackupLiveActivity`); on unless switched off.

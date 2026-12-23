@@ -105,7 +105,7 @@ final class BackupStatus {
 /// - **MatPhoto** = MatPhoto's backup of devices: the device is registered with what it backs up (`PUT backup/device`), MatPhoto is asked once what it has
 ///   of the files of this iPhone (`backup/known`: a new installation uploads nothing twice), then every file goes through a background `URLSession` into
 ///   the import folder of the library (`POST backup/files`), where it waits until the import of MatPhoto sorts it. While the app is open it prepares many
-///   uploads ahead (`aheadFiles`, `aheadBytes`), which the system uploads on its own after the app was left; every finished upload wakes the app for a
+///   uploads ahead (`BackupAhead`), which the system uploads on its own after the app was left; every finished upload wakes the app for a
 ///   moment to prepare the next ones. A file MatPhoto has already is answered `there` (nothing is written), which counts as done.
 /// - **NAS** over SMB while the app runs: open, in the time iOS gives it in the background (refresh, processing) and in "Back up now", which goes on after the
 ///   app was left as a continued task of the system (iOS 26 and later, with its progress shown by iOS).
@@ -125,19 +125,11 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
 
     /// Files read from the photo library at the same time; uploads at the same time per server.
     static let parallel = 3
-    /// What the app prepares for the upload session of the system while it is open – the system uploads it after the app was left, at once and one
-    /// after the other. Only what is handed over while the app is OPEN goes so: an upload handed over in the background is "discretionary" for iOS
-    /// whatever the session says (it waits, often for the charger and Wi-Fi), and the wakes of the session come further apart each time (iOS's rate
-    /// limiter; reset when the app is opened). So the app hands over much while it is open and little in a wake.
-    static let aheadFiles = 300
-    static let aheadBytes: Int64 = 4_000_000_000
-    /// Turbo (`BackupTargets.turbo`): everything the free space allows is handed to the upload of iOS while the app is open.
-    static let turboFiles = 1000
-    static let turboBytes: Int64 = 16_000_000_000
-    /// Uploads at the same time per server in the session of the system.
+    /// Uploads at the same time per server in the session of the system. It gets them while the app is open (`BackupAhead`) and sends them after the app was
+    /// left, at once. An upload handed over in the background is "discretionary" for iOS whatever the session says (it waits, often for the charger and
+    /// Wi-Fi), and the wakes of the session come further apart each time (iOS's rate limiter; reset when the app is opened). So the app hands over much
+    /// while it is open and little in a wake.
     static let uploadsPerServer = 6
-    /// Below this much free space on the iPhone nothing is prepared ahead.
-    static let keepFree: Int64 = 5_000_000_000
     /// How often the photos still to back up are counted through the whole library (the count shown); in between the plan stops once it has enough.
     static let countEvery: TimeInterval = 30
     /// The pause after several different photos failed one after the other: it is not the photos then.
@@ -259,8 +251,12 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         var compared = false
         var registering = false
         var checkingKnown = false
+        /// MatPhoto: what it has already is asked for by its content before it is uploaded.
+        let originals = KnownOriginals()
         /// A refusal of an upload registers the device again once (it was removed in MatPhoto); a second one stops.
         var registeredAgain = false
+        /// The server is full: the wait running now, after which one photo asks again.
+        var fullWait = LatestRequest()
         /// NAS: the loop running now.
         var nasTask: Task<Void, Never>?
         var current: String?
@@ -295,11 +291,11 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
             uploadsRead = connection.kind == .nas
             if ledger.wasFull {
                 // the app was ended since: why nothing went is said until the first try says something else
-                notice.triesAgain(after: NASError(kind: .full).stop)
+                notice.triesAgain(after: connection.kind == .nas ? NASError(kind: .full).stop : .serverFull)
             }
         }
 
-        /// A NAS that was full took a file, or no file is left for it.
+        /// A NAS or a server that was full took a file, or no file is left for it.
         func hasRoom() {
             if ledger.wasFull {
                 ledger.wasFull = false
@@ -335,7 +331,10 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
     private var never: NotBackedUp?
     /// Closed for a while when iCloud did not give several originals: then only what lies on the iPhone is read.
     private var cloud = CloudGate()
-    private var backgroundCompletion: (() -> Void)?
+    /// The wake of the upload session iOS waits for an answer to (`endWake`).
+    private var wake: BackgroundAnswer<Void>?
+    /// iOS ended the time: every walk through the photos stops now (raised off the queue, `isEnding`).
+    private let brake = BackgroundBrake()
 
     /// The time the backup has – the app open, background tasks until their end, a continued task of the system – and the rules that keep it ONE
     /// backup whatever starts it (`BackupWindows`).
@@ -354,7 +353,13 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
     #if DEBUG
     /// Tests: the background task to play once the app is left (`-SimulateBackground`); nothing runs while the app is open.
     var simulating: BackupTrigger?
+    /// Tests: how long a wake of the session may take.
+    var wakeLasts = BackupWindows.wake
+    #else
+    private let wakeLasts = BackupWindows.wake
     #endif
+    /// How long the last things may take once iOS ended the time; then it is answered, whatever they are at.
+    static let ending: TimeInterval = 3
 
     private let pathMonitor = NWPathMonitor()
     private var path: NWPath?
@@ -424,6 +429,7 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         queue.async {
             // the windows of background tasks close (their tasks are finished, the work goes on here); a continued task goes on and its run stays
             let closed = self.windows.becameActive()
+            self.brake.isPulled = false
             _ = self.session
             self.observe()
             self.begin(.app)
@@ -466,6 +472,13 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
             self.go()
             self.settle(BackupWindows.leaving)
         }
+    }
+
+    /// iOS ended the half minute after leaving before it was used up. Called on the main thread, which has to end the request at once: nothing waits here.
+    func leavingExpired() {
+        isEnding()
+        lastWords()
+        expire(window: BackupWindows.leaving)
     }
 
     /// A setting changed, a target was added or switched on, the person wants it again after an error: forgets the stops and starts what can go. What is on
@@ -715,7 +728,15 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
     }
 
     private static func isOnIPhone(_ asset: String) -> Bool {
-        PHAsset.fetchAssets(withLocalIdentifiers: [asset], options: everywhere()).count > 0
+        !onIPhone([asset]).isEmpty
+    }
+
+    /// Those of these photos that are on the iPhone.
+    private static func onIPhone(_ assets: Set<String>) -> Set<String> {
+        var there: Set<String> = []
+        guard !assets.isEmpty else { return there }
+        PHAsset.fetchAssets(withLocalIdentifiers: Array(assets), options: everywhere()).enumerateObjects { asset, _, _ in there.insert(asset.localIdentifier) }
+        return there
     }
 
     private static let authorizationField = "Authorization"
@@ -749,7 +770,7 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         // (ended together with the app nobody tried it)
         ticket.tries = (ticket.tries ?? 0) + (outcome == .brokenOff ? 0 : 1)
         guard let anew = renewed(task, ticket, authorization: Self.authorization(of: state)) else { return false }
-        let wait = BackupUploads.wait(tries: anew.ticket.tries ?? 0)
+        let wait = BackupUploads.wait(tries: anew.ticket.tries ?? 0, after: outcome)
         start(anew, in: session, after: wait)
         if wait > 0 {
             state.held.insert(ticket.unit)
@@ -819,11 +840,18 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         task.resume()
     }
 
-    /// The system woke the app for events of the upload session: they come to the delegate, then the handler is called.
+    /// The system woke the app for events of the upload session: they come to the delegate, then the handler is called – after `wakeLasts` seconds at the
+    /// latest, whatever is still read (PhotoKit cannot be told to stop), and shortly after that even when the queue is busy with something else.
     func handleBackgroundEvents(_ completion: @escaping () -> Void) {
+        let answer = BackgroundAnswer<Void> { DispatchQueue.main.async(execute: completion) }
+        answer.give((), after: wakeLasts + Self.ending, first: { self.lastWords() })
         queue.async {
-            self.backgroundCompletion = completion
-            self.windows.sessionWoke()
+            // (two wakes on top of each other: each handler is one iOS waits for)
+            self.wake?.give()
+            self.wake = answer
+            self.windows.sessionWoke(lasts: self.wakeLasts)
+            self.brake.isPulled = false
+            self.queue.asyncAfter(deadline: .now() + self.wakeLasts) { self.endWake(answer) }
             // (the app slept: photos may have come, or gone into an album that is never backed up)
             self.libraryChanges += 1
             for state in self.states.values {
@@ -840,16 +868,46 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         }
     }
 
+    /// The wake is over: nothing is left to do in it, or its time is.
+    private func endWake(_ answer: BackgroundAnswer<Void>) {
+        guard wake === answer else { return }
+        wake = nil
+        windows.wakeEnded()
+        if run?.trigger == .session {
+            end(note: nil)
+        }
+
+        saveRecords()
+        track()
+        answer.give()
+    }
+
+    /// iOS says that the time is over, on a thread of its own: what the queue is at stops.
+    private func isEnding() {
+        brake.isPulled = true
+    }
+
+    /// The end of a window came through the queue. With other time left what was broken off goes on.
+    private func releaseBrake() {
+        guard brake.isPulled, !windows.stopping else { return }
+        brake.isPulled = false
+        if mayWork {
+            go()
+        }
+    }
+
     /// A background task of the system (refresh, processing): works until `seconds` are over or nothing is left, then calls `done`. With the app open or
-    /// a continued task running the backup runs already: `done` at once. Several background tasks share one window.
-    func runInBackground(_ trigger: BackupTrigger, seconds: TimeInterval, _ done: @escaping () -> Void) {
+    /// a continued task running the backup runs already: `done` at once. Several background tasks share one window. `isOver`: iOS ended the task before it
+    /// began here – a window opened then would never be closed.
+    func runInBackground(_ trigger: BackupTrigger, seconds: TimeInterval, isOver: @escaping () -> Bool = { false }, _ done: @escaping () -> Void) {
         queue.async {
             let id = trigger.rawValue
-            guard self.windows.taskStarted(id, until: Date().addingTimeInterval(seconds)) else {
+            guard !isOver(), self.windows.taskStarted(id, until: Date().addingTimeInterval(seconds)) else {
                 done()
                 return
             }
 
+            self.brake.isPulled = false
             self.windowDone.removeValue(forKey: id)?()
             self.windowDone[id] = done
             _ = self.session
@@ -861,17 +919,26 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
     }
 
     /// The time iOS gave a background task is over: its window closes; was it the last, the NAS stops after the file going now, the uploads of the app go
-    /// into the session of the system and the run is kept with the reason. Then `done`.
+    /// into the session of the system and the run is kept with the reason. Then `done` – which iOS does not wait for longer than `ending`.
     func expire(_ trigger: BackupTrigger, _ done: @escaping () -> Void = {}) {
+        isEnding()
+        expire(window: trigger.rawValue, done)
+    }
+
+    private func expire(window id: String, _ done: @escaping () -> Void = {}) {
         queue.async {
-            let id = trigger.rawValue
-            guard self.windowDone[id] != nil else {
+            guard let before = self.windowDone[id] else {
+                self.releaseBrake()
                 done()
                 return
             }
 
-            self.windowDone[id] = done
+            self.windowDone[id] = {
+                done()
+                before()
+            }
             self.close(id, expired: true)
+            self.releaseBrake()
         }
     }
 
@@ -898,6 +965,7 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
     private func close(_ id: String, expired: Bool) {
         let done = windowDone.removeValue(forKey: id) ?? {}
         guard windows.taskEnded(id, expired: expired) else {
+            track()
             done()
             return
         }
@@ -922,10 +990,17 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
 
     /// The history and the numbers of the days change with every file and are written now and then (`BundledFile`), and the widget is made again now and then:
     /// now, before iOS suspends the app.
-    private func saveRecords() {
+    func saveRecords() {
         BackupHistory.shared.flush()
         BackupStats.shared.flush()
         BackupWidgetFeed.shared.flush()
+    }
+
+    /// iOS is answered by the clock, whatever the queue is at: the records, and that the time is over. (Suspended without that word the app would look like one
+    /// ended at work, when iOS reclaims it later: `track`.)
+    func lastWords() {
+        saveRecords()
+        ExitTracker.shared.timeEnded()
     }
 
     /// The uploads the app sends itself go into the session of the system before iOS suspends the app (they start there anew; the body stays). Calls
@@ -994,35 +1069,50 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
 
     @available(iOS 26.0, *)
     func runContinued(_ task: BGContinuedProcessingTask) {
+        let answer = BackgroundAnswer<Bool> { task.setTaskCompleted(success: $0) }
+        // the service lives as long as the app (`shared`)
+        task.expirationHandler = {
+            self.isEnding()
+            answer.give(false, after: Self.ending, first: { self.lastWords() })
+            self.queue.async {
+                if self.continued === task {
+                    self.end(note: String(localized: "iOS paused the backup."))
+                    self.finishContinued(task, answer, expired: true)
+                } else {
+                    // (ended before it began here, or finished already)
+                    answer.give(false)
+                }
+
+                self.releaseBrake()
+            }
+        }
+
         queue.async {
             // ONE continued task: a second one iOS starts anyway is finished at once (its progress would stand beside the first one's)
             let id = task.identifier
-            guard self.windows.continuedStarted(id) else {
-                task.setTaskCompleted(success: true)
+            guard !answer.isGiven else {
+                self.windows.continuedRefused()
                 return
             }
 
+            guard self.windows.continuedStarted(id) else {
+                answer.give(true)
+                return
+            }
+
+            self.brake.isPulled = false
             self.continued = task
             self.unitsDone = 0
             self.forgetStops()
 
             _ = self.session
             self.begin(.continued)
-            // the service lives as long as the app (`shared`)
-            task.expirationHandler = {
-                self.queue.async {
-                    guard self.continued === task else { return }
-                    self.end(note: String(localized: "iOS paused the backup."))
-                    self.finishContinued(task, expired: true)
-                }
-            }
-
             self.go()
             self.updateContinued()
             self.whenSettled(waitForUploads: true) {
                 guard self.continued === task else { return }
                 self.end(note: nil)
-                self.finishContinued(task, expired: false)
+                self.finishContinued(task, answer, expired: false)
             }
         }
     }
@@ -1030,7 +1120,7 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
     /// The continued task ends: in the background with no other time left the NAS stops and the uploads of the app go to iOS first; open, the backup goes on
     /// as the run of the app.
     @available(iOS 26.0, *)
-    private func finishContinued(_ task: BGContinuedProcessingTask, expired: Bool) {
+    private func finishContinued(_ task: BGContinuedProcessingTask, _ answer: BackgroundAnswer<Bool>, expired: Bool) {
         continued = nil
         let last = windows.continuedEnded(task.identifier, expired: expired)
         if last && expired {
@@ -1043,9 +1133,9 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
 
         publish()
         if last {
-            handOver { task.setTaskCompleted(success: !expired) }
+            handOver { answer.give(!expired) }
         } else {
-            task.setTaskCompleted(success: !expired)
+            answer.give(!expired)
         }
     }
 
@@ -1072,7 +1162,7 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         }
 
         for target in targets {
-            let connection = connections[target.connectionID]!
+            guard let connection = connections[target.connectionID] else { continue }
             if connection.kind == .nas, let state = states[target.id], state.connection != connection {
                 // another address, folder or account: what runs still goes to the NAS as it was
                 drop(target.id)
@@ -1107,8 +1197,8 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         return status == .authorized || status == .limited
     }
 
-    /// Whether there is time to work: the app open, a background task, a continued task.
-    private var mayWork: Bool { windows.mayWork() }
+    /// Whether there is time to work: the app open, a background task, a continued task – and iOS does not end it at this moment.
+    private var mayWork: Bool { !brake.isPulled && windows.mayWork() }
 
     /// Starts what can go on every target.
     private func go() {
@@ -1214,14 +1304,17 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
             guard state.albumStop == nil else { return [] }
             Self.reopenForRAW(ledger)
             state.seen = libraryChanges
-            state.queue.read { add in
-                Self.forEachAsset(of: target) { asset in
+            state.queue.read(until: { brake.isPulled }, from: { add in
+                Self.forEachAsset(of: target, until: { self.brake.isPulled }) { asset in
                     add(asset.localIdentifier, ledger.isDone(asset: asset.localIdentifier))
                     return true
                 }
-            }
+            })
             state.recount = true
         }
+
+        // (iOS ended the time: what was not looked through is no count, and nothing new begins)
+        guard !brake.isPulled else { return [] }
 
         let whole = state.recount || now.timeIntervalSince(state.counted) >= Self.countEvery
         var complete = true
@@ -1254,7 +1347,13 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
             return false
         }
 
+        var isCut = false
         BackupOrder.walk(state.queue.photos, stumbled: ledger.stumbled) { id in
+            guard !brake.isPulled else {
+                isCut = true
+                return false
+            }
+
             if ledger.isDone(asset: id) {
                 finished.insert(id)
                 return true
@@ -1314,6 +1413,15 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
             }
 
             return true
+        }
+
+        guard !isCut else {
+            if sent > 0 {
+                record(state) { $0.photos += sent }
+            }
+
+            state.recount = true
+            return []
         }
 
         count.done += finished.count
@@ -1383,7 +1491,8 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         }
 
         if !mayLoad && (state.inCloud.contains(asset) || inCloud >= Self.cloudProbes) {
-            return .resting(until: .distantFuture, reason: BackupReadProblem.cloud.text)
+            // (in the seconds of a wake nothing is loaded from iCloud, and nothing went wrong)
+            return .resting(until: .distantFuture, reason: windows.isOnlyWoken() ? nil : BackupReadProblem.cloud.text)
         }
 
         return .due
@@ -1461,19 +1570,23 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
 
     /// Whether originals may be loaded from iCloud for a target now: a network it may use, and iCloud did not fail several times in a row a moment ago.
     private func mayLoadFromCloud(_ state: TargetState) -> Bool {
-        guard !cloud.isClosed() else { return false }
+        guard !cloud.isClosed(), !windows.isOnlyWoken() else { return false }
         // (just started, the network is not known yet)
         guard let path else { return !wifiOnly(state) }
         return path.status == .satisfied && BackupReading.mayLoad(wifiOnly: wifiOnly(state), metered: path.isMetered)
     }
 
     /// How many more uploads may be prepared for a target now, never more than `parallel` read at once:
-    /// - open: many (`aheadFiles`/`aheadBytes`, Turbo `turboFiles`/`turboBytes`, the free space allowing) – the session of the system uploads them at
-    ///   once and after the app was left;
+    /// - open: many (`BackupAhead`: by what is left and the free space) – the session of the system uploads them at once and after the app was left;
     /// - time in the background: as many as the app sends at once, and a few ready behind them;
-    /// - a wake of the session: a few (handed over now they are discretionary for iOS).
+    /// - a wake of the session: a few (handed over now they are discretionary for iOS);
+    /// - a server that was full: one, which asks whether there is room.
     private func room(_ state: TargetState) -> Int {
         let reading = Self.parallel - state.preparing.count
+        if state.ledger.wasFull {
+            return max(0, 1 - state.going - state.preparing.count)
+        }
+
         if state.doubtful {
             return max(0, reading - state.going)
         }
@@ -1485,16 +1598,18 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         let inFlight = state.going + state.preparing.count
         let ahead: Int
         if foreground {
-            let free = (try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
-                .volumeAvailableCapacityForImportantUsage ?? 0
-            let room = min(BackupTargets.turbo ? Self.turboBytes : Self.aheadBytes, free - Self.keepFree)
-            ahead = BackupOutbox.bytes() < room ? (BackupTargets.turbo ? Self.turboFiles : Self.aheadFiles) : Self.parallel
+            let budget = budget(state)
+            ahead = BackupOutbox.bytes() < budget.bytes ? budget.files : Self.parallel
         } else {
             // woken by the session: enough to keep it going until the next wake
             ahead = Self.parallel
         }
 
         return max(0, min(ahead - inFlight, reading))
+    }
+
+    private func budget(_ state: TargetState) -> BackupAhead.Budget {
+        BackupAhead.budget(left: state.count?.left ?? 0, free: BackupAhead.free())
     }
 
     /// Goes on with a target in a MatPhoto. Called after every upload, so nothing here takes long: what the device looks like is asked only when something
@@ -1590,7 +1705,7 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
             return
         }
 
-        let room = mayWork || backgroundCompletion != nil ? room(state) : 0
+        let room = mayWork || (windows.isWoken() && !brake.isPulled) ? room(state) : 0
         for unit in plan(state, busy: state.inFlight.union(state.preparing), limit: room) {
             prepare(unit, state, account: account)
         }
@@ -1836,13 +1951,16 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         writing.formUnion([body.lastPathComponent, raw.lastPathComponent])
         let fromCloud = Box(false)
         let options = PhotoExport.options(mayLoad: mayLoad, fromCloud: fromCloud)
+        let name = BackupFiles.name(unit.asset, unit.resource.type)
+        let asks = asksForContent && state.originals.asks()
+        let device = state.ledger.device
         PHAssetResourceManager.default().writeData(for: unit.resource, toFile: raw, options: options) { error in
-            // the copy into the body off the queue of the backup (a large video takes seconds), then back to it
-            DispatchQueue.global(qos: .utility).async {
-                var size: Int64 = 0
+            // (`isThere`: MatPhoto has just this file, nothing goes up)
+            func finish(isThere: OriginalHash.File?) {
+                var size = isThere?.size ?? 0
                 var problem = error.map { BackupReadProblem.of($0, mayLoad: mayLoad) }
                 let loaded = problem == nil && fromCloud.value
-                if problem == nil {
+                if problem == nil, isThere == nil {
                     do {
                         size = try writer.append(contentsOf: raw)
                         try writer.finish()
@@ -1878,12 +1996,33 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
 
                     state.notice.after(.read, in: state.pause)
                     self.blame(state.readDoubts.settle(after: unit.asset), state)
+                    if isThere != nil {
+                        writer.cancel()
+                        // (the word of the MatPhoto that was asked: another one may answer under the address by now, and it does not have the file)
+                        if state.ledger.device == device {
+                            self.arrived(unit.key, of: unit.asset, all: unit.all, state, duplicate: true, bytes: size)
+                            // (iOS ends a continued task that shows no progress)
+                            self.updateContinued()
+                        }
+                        self.fillMatPhoto(state)
+                        return
+                    }
+
+                    guard state.halt != .serverFull else {
+                        // full since it was read: it is on the iPhone, and goes when there is room
+                        writer.cancel()
+                        self.fillMatPhoto(state)
+                        return
+                    }
+
                     let wifiOnly = self.wifiOnly(state)
                     var request = account.api.backupFile(contentType: multipart.contentType)
                     request.timeoutInterval = UploadBody.timeout(bytes: size)
                     request.allowMetered(!wifiOnly)
-                    // with time in the background the app sends it itself; open (or in a wake) the session of the system takes it
+                    // with time in the background the app sends it itself; open (or in a wake) the session of the system takes it – and a large one in the
+                    // half minute after leaving, which would not be enough for it
                     let direct = self.sendsDirectly
+                        && !BackupAhead.goesToSystem(size: size, isLeaving: self.windows.isLeaving, lying: BackupOutbox.bytes(), budget: self.budget(state))
                     let task = (direct ? self.direct : self.session).uploadTask(with: request, fromFile: body)
                     task.taskDescription = Ticket(target: state.target.id, unit: unit.key, asset: unit.asset, all: unit.all, body: body.lastPathComponent,
                                                   name: unit.name, bytes: size, wifiOnly: wifiOnly, whole: true).encoded
@@ -1895,7 +2034,26 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
                     self.fillMatPhoto(state)
                 }
             }
+
+            // the hash and the copy into the body off the queue of the backup (a large video takes seconds), then back to it
+            DispatchQueue.global(qos: .utility).async {
+                guard error == nil, asks, let file = OriginalHash.of(raw, isVideo: name.resource != "photo") else {
+                    finish(isThere: nil)
+                    return
+                }
+
+                state.originals.ask(.init(name: name, file: file), with: { try await account.api.backupKnown($0, within: 15) }) { isThere in
+                    DispatchQueue.global(qos: .utility).async { finish(isThere: isThere ? file : nil) }
+                }
+            }
         }
+    }
+
+    /// Whether MatPhoto is asked by its content for an original that was read (`KnownOriginals`): with the app open, in "Back up in the background", and at the
+    /// charger – the seconds iOS gives else are for sending.
+    private var asksForContent: Bool {
+        windows.foreground || windows.continued != nil
+            || (windows.tasks[BackupTrigger.processing.rawValue] != nil && BackupSchedule.current.onlyCharging)
     }
 
     // MARK: URLSessionDataDelegate
@@ -1967,6 +2125,8 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
             state.rests.rest(ticket.asset, reason: nil, passing: true)
             note(state, ErrorText.of(error ?? said))
             later(state, .sending)
+        case .full:
+            serverIsFull(state, ticket)
         case .device where http?.statusCode == 401:
             signedOut(state, sent: Self.authorization(in: task.originalRequest))
         case .device:
@@ -1985,6 +2145,50 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         }
 
         updateContinued()
+    }
+
+    /// The server has no room (507). Every further file would travel there for nothing, again and again: the target stops, and what iOS has not begun to send
+    /// is taken back – the photos are on the iPhone. One photo asks again when the app is opened, with new time in the background, or after a while; once a
+    /// file was taken everything goes on (`TargetState.hasRoom`).
+    private func serverIsFull(_ state: TargetState, _ ticket: Ticket) {
+        let stop = BackupStop.serverFull
+        state.heldReason = stop.reason
+        state.ledger.wasFull = true
+        // (a large video finds no room where a photo still does: it goes behind the others)
+        state.ledger.stumble(ticket.asset)
+        guard state.halt == nil else { return }
+        state.halt = stop
+        record(state) { $0.add(error: stop.reason) }
+        publish()
+        takeBack(of: state)
+        let wait = state.fullWait.ask()
+        queue.asyncAfter(deadline: .now() + BackupStop.fullWait) {
+            // (tried again meanwhile, and full again: that one has a wait of its own)
+            guard state.fullWait.isLatest(wait), self.isCurrent(state), state.halt == stop else { return }
+            state.halt = nil
+            state.notice.triesAgain(after: stop)
+            state.recount = true
+            self.go()
+        }
+    }
+
+    /// The uploads of a target that have not begun, as far as their photos are on the iPhone: the last copy of a photo stays where it is.
+    private func takeBack(of state: TargetState) {
+        for session in [session, direct] {
+            session.getAllTasks { tasks in
+                self.queue.async {
+                    guard state.halt != nil else { return }
+                    let waiting = tasks.filter { ($0.state == .running || $0.state == .suspended) && $0.countOfBytesSent == 0 }.compactMap { task in
+                        Ticket.decode(task.taskDescription).flatMap { $0.target == state.target.id ? (task: task, asset: $0.asset) : nil }
+                    }
+                    // (asked for together: there may be a thousand)
+                    let there = Self.onIPhone(Set(waiting.map(\.asset)))
+                    for (task, asset) in waiting where there.contains(asset) {
+                        task.cancel()
+                    }
+                }
+            }
+        }
     }
 
     /// A file that was not taken. `forGood`: MatPhoto says that it does not take it – a kind it does not know, too large –, and the photo is left out. Else it
@@ -2017,18 +2221,14 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
     }
 
     func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        // (with a wake after this one what is read then is no longer about this one)
+        let wake = wake
         whenSettled {
-            if self.run?.trigger == .session {
+            if let now = self.wake, wake == nil || wake === now {
+                self.endWake(now)
+            } else if self.wake == nil, self.run?.trigger == .session {
                 self.end(note: nil)
             }
-
-            guard let completion = self.backgroundCompletion else {
-                return
-            }
-
-            self.backgroundCompletion = nil
-            self.saveRecords()
-            DispatchQueue.main.async(execute: completion)
         }
     }
 
@@ -2054,6 +2254,7 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         state.looksOnly = looksOnly
         state.placeAsked = true
         let scratch = scratch
+        let pulls = brake.pulls
         state.nasTask = Task.detached(priority: .utility) { [weak self] in
             guard let self else { return }
             await self.nasLoop(state, account: account, scratch: scratch)
@@ -2066,6 +2267,8 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
                 state.progress = nil
                 state.sending = 0
                 self.lookAgainForCopies(state)
+                // (iOS ended one of several times, or a task with the app open: the loop stopped for it, and the time goes on)
+                let cancelled = cancelled || self.brake.pulls != pulls
                 if self.isCurrent(state), BackupWindows.restarts(cancelled: cancelled, recount: state.recount, mayWork: self.mayWork) {
                     self.go()
                 } else {
@@ -2375,8 +2578,9 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
 
             do {
                 if number == nil {
-                    let sizes: [(name: String, size: UInt64?)] = names.map { file in
-                        (name: file.name, size: files.first { $0.item.key == file.key }.map { UInt64($0.bytes) })
+                    let sizes: [(name: String, size: UInt64?, file: URL?)] = names.map { file in
+                        let read = files.first { $0.item.key == file.key }
+                        return (name: file.name, size: read.map { UInt64($0.bytes) }, file: read?.url)
                     }
                     number = try await self.number(for: sizes, file.item, state, on: nas)
                 }
@@ -2399,7 +2603,8 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
 
     /// The number the files of a photo get on the NAS. One of several files keeps it (`BackupLedger.number`), so that a file that goes later stays with the
     /// others; without a remembered one those that went before have none in their names.
-    private func number(for files: [(name: String, size: UInt64?)], _ unit: NASOutbox.Item, _ state: TargetState, on nas: NASSession) async throws -> Int {
+    private func number(for files: [(name: String, size: UInt64?, file: URL?)], _ unit: NASOutbox.Item, _ state: TargetState,
+                        on nas: NASSession) async throws -> Int {
         guard unit.all.count > 1 else { return 1 }
         if let known = state.ledger.number(of: unit.asset) {
             return known
@@ -2420,7 +2625,8 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
             try await nas.put(file, folder: nas.path(unit.folder), name: unit.name, number: number, key: unit.key) { fraction in
                 self.queue.async {
                     state.current = unit.name
-                    state.progress = fraction
+                    // (of an empty file SMBClient says 0 of 0, which is no number, and turning that into one ends the app)
+                    state.progress = fraction.isFinite ? min(max(fraction, 0), 1) : 0
                     self.updateContinued()
                 }
             }.duplicate
@@ -2503,8 +2709,12 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         state.rests.clear(asset)
         blame(state.sendDoubts.settle(after: asset), state)
         changePause(state) { $0.worked() }
-        state.hasRoom()
-        state.notice.after(.arrived, in: state.pause)
+        let event = BackupNotice.arrival(isDuplicate: duplicate, wasFull: ledger.wasFull)
+        if event == .arrived {
+            state.hasRoom()
+        }
+
+        state.notice.after(event, in: state.pause)
 
         unitsDone += 1
         record(state) {
@@ -2608,6 +2818,8 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         }
 
         BackupStats.shared.flush()
+        BackupWakes.note(run)
+        if run.pending == 0 || run.photos > 0 { Task { @MainActor in BackupAlerts.shared.looked() } }
         if run.trigger.isBackground, run.photos > 0, BackupTargets.notify {
             Self.notify(run)
         }
@@ -2855,7 +3067,19 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
             shown.continuedRunning = continuedRunning
             shown.expensiveNetwork = expensive
             BackupLiveActivity.shared.refresh(shown)
+            BackupAlerts.shared.check(shown)
         }
+
+        track()
+    }
+
+    /// For the crash reports (`ExitTracker`): an end while iOS gave time in the background is no usual one. So every time that ends is noted, before iOS hears
+    /// of it.
+    private func track() {
+        let working = states.values.reduce(0) { $0 + $1.preparing.count + $1.direct.count + ($1.nasTask == nil ? 0 : 1) }
+        ExitTracker.shared.backup(ExitTracker.BackupNote(trigger: run?.trigger.rawValue, working: working, handed: states.values.reduce(0) { $0 + $1.queued },
+                                                         pending: states.values.map(\.open).max() ?? 0,
+                                                         hasTime: !windows.tasks.isEmpty || windows.continued != nil || wake != nil))
     }
 
     /// What a target backs up. Of a burst Photos gives the key photo only (`includeAllBurstAssets` is not set; the page of the target says so).
@@ -2895,11 +3119,17 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
     /// What this iPhone never backs up (`NotBackedUp`: albums and single photos) is left out for every target. Each photo in a pool of its own: a library of
     /// tens of thousands would keep every PHAsset until the end.
     static func forEachAsset(of target: BackupTarget, _ body: (PHAsset) -> Bool) {
+        forEachAsset(of: target, until: { false }, body)
+    }
+
+    /// `stops` ends it, also while the photos of the albums are collected.
+    static func forEachAsset(of target: BackupTarget, until stops: @escaping () -> Bool, _ body: (PHAsset) -> Bool) {
         let lists = lists(of: target)
         let never = NotBackedUp.load().assetIDs()
         guard !target.albums.isEmpty else {
             for result in lists {
                 for index in 0..<result.count {
+                    guard !stops() else { return }
                     let more = autoreleasepool {
                         let asset = result.object(at: index)
                         return never.contains(asset.localIdentifier) ? true : body(asset)
@@ -2916,15 +3146,23 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
         var seen: Set<String> = []
         var assets: [PHAsset] = []
         for result in lists {
-            result.enumerateObjects { asset, _, _ in
+            result.enumerateObjects { asset, _, stop in
+                guard !stops() else {
+                    stop.pointee = true
+                    return
+                }
+
                 if !never.contains(asset.localIdentifier), seen.insert(asset.localIdentifier).inserted {
                     assets.append(asset)
                 }
             }
         }
 
+        guard !stops() else { return }
+
         assets.sort { ($0.creationDate ?? .distantPast) > ($1.creationDate ?? .distantPast) }
         for asset in assets {
+            guard !stops() else { return }
             let more = autoreleasepool { body(asset) }
             if !more {
                 return
@@ -3065,7 +3303,22 @@ enum BackupScheduler {
     }
 
     private static func handle(_ task: BGTask, trigger: BackupTrigger, seconds: TimeInterval) {
+        BackupWakes.noteWoken()
         schedule()
+        let answer = BackgroundAnswer<Bool> { task.setTaskCompleted(success: $0) }
+        // the widgets have their part of every background task: made anew once a day, though nobody opens the app
+        let parts = BackgroundParts(2) { answer.give(true) }
+        task.expirationHandler = {
+            Task { @MainActor in WidgetFeed.shared.breakOff() }
+            // the uploads the app sends itself go into the session of the system first – as far as it gets
+            BackupService.shared.expire(trigger) { answer.give(false) }
+            answer.give(false, after: BackupService.ending, first: { BackupService.shared.lastWords() })
+        }
+        Task { @MainActor in
+            await WidgetFeed.shared.renew()
+            parts.finished()
+        }
+
         // the short task follows the schedule itself (the long one asked iOS for the charger): not at the charger, or outside the night = nothing
         if trigger == .refresh {
             let charging = DispatchQueue.main.sync {
@@ -3074,26 +3327,11 @@ enum BackupScheduler {
             }
 
             guard BackupSchedule.current.allowsShortRun(at: Date(), charging: charging) else {
-                task.setTaskCompleted(success: true)
+                parts.finished()
                 return
             }
         }
 
-        let finished = Box(false)
-        let lock = NSLock()
-        let complete: (Bool) -> Void = { success in
-            lock.lock()
-            defer { lock.unlock() }
-            guard !finished.value else { return }
-            finished.value = true
-            task.setTaskCompleted(success: success)
-        }
-
-        task.expirationHandler = {
-            // the uploads the app sends itself go into the session of the system first
-            BackupService.shared.expire(trigger) { complete(false) }
-        }
-
-        BackupService.shared.runInBackground(trigger, seconds: seconds) { complete(true) }
+        BackupService.shared.runInBackground(trigger, seconds: seconds, isOver: { answer.isGiven }) { parts.finished() }
     }
 }

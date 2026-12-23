@@ -18,6 +18,22 @@
 			<string>%lld photos and videos</string>
 		</dict>
 	</dict>
+	<key>%lld photos</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld photo</string>
+			<key>other</key>
+			<string>%lld photos</string>
+		</dict>
+	</dict>
 	<key>%lld were there already</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -35,6 +51,16 @@
 		</dict>
 	</dict>
 	<!-- device: begin -->
+	<key>Not enough space on the iPhone.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>Not enough space on the iPhone.</string>
+			<key>ipad</key>
+			<string>Not enough space on the iPad.</string>
+		</dict>
+	</dict>
 	<key>The server no longer accepts this iPhone. Connect it again.</key>
 	<dict>
 		<key>NSStringDeviceSpecificRuleType</key>

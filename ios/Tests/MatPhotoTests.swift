@@ -668,7 +668,7 @@ final class ConnectionAndBackupTests: XCTestCase {
         history.keep(run("going", daysAgo: 9, ended: false))
         history.keep(run("week", daysAgo: 6))
         history.keep(run("today", daysAgo: 0.1))
-        // 7 days by default: the finished run of 8 days ago went, the one still going stays
+        // the finished run of 8 days ago went, the one still going stays
         XCTAssertEqual(Set(history.all.map(\.id)), ["going", "week", "today"])
 
         days = 1
@@ -677,7 +677,7 @@ final class ConnectionAndBackupTests: XCTestCase {
         XCTAssertFalse(history.pruneNow(now: now))
         // read again from the file, by another start of the app: the run still going ended with the one before, and is older than the days kept
         XCTAssertEqual(BackupHistory(file: file, keepDays: { 1 }).all.map(\.id), ["today"])
-        XCTAssertEqual(BackupHistory.defaultKeepDays, 7)
+        XCTAssertEqual(BackupHistory.keepDays, 30)
     }
 
     func testAConnectionSaysWhereItGoes() {
@@ -703,7 +703,7 @@ final class LanguageTests: XCTestCase {
         XCTAssertEqual(try text("%lld photos", 1, in: "de"), "1 Foto")
         XCTAssertEqual(try text("%lld photos", 3, in: "de"), "3 Fotos")
         XCTAssertEqual(try text("%lld stars", 1, in: "de"), "1 Stern")
-        XCTAssertEqual(try text("Move %lld photos to the trash?", 1, in: "de"), "1 Foto in den Papierkorb legen?")
+        XCTAssertEqual(try text("%lld photos stayed behind", 1, in: "de"), "1 Foto blieb liegen")
     }
 
     /// The sign-in reads the same in every app of the family.

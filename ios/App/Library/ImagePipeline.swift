@@ -40,6 +40,30 @@ actor ImagePipeline {
             configuration.urlCache = nil
             self.session = URLSession(configuration: configuration)
         }
+
+        // (NSCache may let go of something by itself, but nothing says when: iOS warns once, and then ends the app)
+        warning = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.forgetMemory()
+        }
+    }
+
+    nonisolated(unsafe) private var warning: NSObjectProtocol?
+
+    deinit {
+        if let warning {
+            NotificationCenter.default.removeObserver(warning)
+        }
+    }
+
+    /// The app is left: the large pictures go, some 15 MB each. Of the apps nobody looks at iOS ends those first that take the most. (The disk has them still.)
+    nonisolated func forgetPreviews() {
+        previews.removeAllObjects()
+    }
+
+    /// iOS runs out of memory: nothing is kept that can be read again.
+    nonisolated func forgetMemory() {
+        thumbs.removeAllObjects()
+        previews.removeAllObjects()
     }
 
     private static func memory(megabytes: Int) -> NSCache<NSString, UIImage> {

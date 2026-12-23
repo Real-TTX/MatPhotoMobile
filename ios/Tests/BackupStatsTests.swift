@@ -319,21 +319,21 @@ final class BackupStatsTests: XCTestCase {
     func testWhatSlowsTheBackupDownNamesWhatThePersonCanChangeFirst() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let none = BackupBrakes.make(lowPower: false, refreshAllowed: true, offline: false, cellular: false, wifiOnly: false, charging: true, pending: 0,
-                                     handed: 0, lastBackground: nil, now: now)
+                                     handed: 0, woken: true, waitingSince: now.addingTimeInterval(-8 * 86_400), now: now)
         XCTAssertEqual(none, [], "nothing left, nothing slows it")
 
         let all = BackupBrakes.make(lowPower: true, refreshAllowed: false, offline: false, cellular: true, wifiOnly: true, charging: false, pending: 40,
-                                    handed: 12, lastBackground: now.addingTimeInterval(-2 * 24 * 60 * 60), now: now)
+                                    handed: 12, woken: true, waitingSince: now.addingTimeInterval(-8.5 * 86_400), now: now)
         XCTAssertEqual(all.map(\.kind), [.lowPower, .refreshOff, .cellular, .longAgo, .handed, .notCharging])
         XCTAssertEqual(all.filter(\.warning).map(\.kind), [.lowPower, .refreshOff, .cellular, .longAgo])
+        XCTAssertTrue(all[3].text.contains(String(localized: "Nothing backed up in the background for \(8) days.")), all[3].text)
 
-        // mobile data matters only for a target that waits for Wi-Fi; no network always; a recent run in the background is said, not warned
+        // mobile data matters only for a target that waits for Wi-Fi; no network always; less than a day is nothing to speak of
         let recent = BackupBrakes.make(lowPower: false, refreshAllowed: true, offline: false, cellular: true, wifiOnly: false, charging: true, pending: 5,
-                                       handed: 0, lastBackground: now.addingTimeInterval(-3600), now: now)
-        XCTAssertEqual(recent.map(\.kind), [.lastWake])
-        XCTAssertFalse(recent[0].warning)
+                                       handed: 0, woken: true, waitingSince: now.addingTimeInterval(-3600), now: now)
+        XCTAssertEqual(recent, [])
         let offline = BackupBrakes.make(lowPower: false, refreshAllowed: true, offline: true, cellular: true, wifiOnly: true, charging: true, pending: 5,
-                                        handed: 0, lastBackground: nil, now: now)
+                                        handed: 0, woken: false, waitingSince: nil, now: now)
         XCTAssertEqual(offline.map(\.kind), [.offline, .neverWoken])
     }
 

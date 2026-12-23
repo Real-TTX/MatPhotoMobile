@@ -45,7 +45,7 @@ enum VideoAnswer: Equatable, Sendable {
         case 202:
             struct Pending: Decodable { let progress: Double? }
             let progress = (try? JSONDecoder().decode(Pending.self, from: body))?.progress ?? 0
-            return .preparing(percent: progress > 0 ? min(Int(progress), 100) : nil, again: min(max(again ?? 2, 1), 30))
+            return .preparing(percent: progress > 0 ? Int(min(progress, 100)) : nil, again: min(max(again ?? 2, 1), 30))
         case 503:
             return .unavailable(again: min(max(again ?? 10, 2), 60))
         case 422:

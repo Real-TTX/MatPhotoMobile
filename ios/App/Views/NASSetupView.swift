@@ -19,6 +19,15 @@ struct NASSetupView: View {
     @State private var backUp = true
     @State private var shares: [String] = []
     @State private var loadingShares = false
+    @State private var lookup = NASShareLookup()
+    /// The address the shares are of.
+    @State private var sharesHost = ""
+    /// Why the shares did not come: under the field, the person is still typing.
+    @State private var sharesFailure: String?
+    @FocusState private var field: Field?
+
+    private enum Field { case host, user, password }
+
     @State private var saving = false
     @State private var failure: String?
     @State private var saveAnyway = false
@@ -89,6 +98,7 @@ struct NASSetupView: View {
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .multilineTextAlignment(.trailing)
+                            .focused($field, equals: .host)
                             .accessibilityIdentifier("nasHost")
                     }
                 } header: {
@@ -109,12 +119,15 @@ struct NASSetupView: View {
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .multilineTextAlignment(.trailing)
+                            .focused($field, equals: .user)
                             .accessibilityIdentifier("nasUser")
                     }
                     LabeledContent("Password") {
                         SecureField(isNew ? "" : String(localized: "unchanged"), text: $password)
                             .textContentType(.password)
                             .multilineTextAlignment(.trailing)
+                            .focused($field, equals: .password)
+                            .submitLabel(.done)
                             .accessibilityLabel("Password")
                             .accessibilityIdentifier("nasPassword")
                     }
@@ -140,18 +153,23 @@ struct NASSetupView: View {
                         .accessibilityIdentifier("nasShare")
                     }
 
-                    Button {
-                        loadShares()
-                    } label: {
+                    if loadingShares {
                         HStack {
-                            Text("Load the shares of the NAS")
+                            Text("Looking for shares …")
+                                .foregroundStyle(.secondary)
                             Spacer()
-                            if loadingShares {
-                                ProgressView()
-                            }
+                            ProgressView()
                         }
+                    } else if shares.isEmpty {
+                        if let sharesFailure {
+                            Text(sharesFailure)
+                                .font(.callout)
+                                .foregroundStyle(MatTheme.errorText)
+                        }
+                        Button(sharesFailure == nil ? String(localized: "Load the shares of the NAS") : String(localized: "Try again")) { loadShares() }
+                            .disabled(!hasAddress)
+                            .accessibilityIdentifier("nasLoadShares")
                     }
-                    .disabled(!hasAddress || loadingShares)
 
                     LabeledContent("Folder") {
                         TextField("The top of the share", text: $folder)
@@ -205,6 +223,11 @@ struct NASSetupView: View {
                 }
             }
             .onAppear(perform: fill)
+            .onChange(of: field) { before, _ in
+                if !shares.isEmpty, account.host != sharesHost { shares = [] }
+                guard before != nil, lookup.asks(.init(host: account.host, user: account.user, password: account.password), hasAddress: hasAddress) else { return }
+                loadShares()
+            }
             .sheet(isPresented: $picking) {
                 FolderSheet {
                     NASFolderPicker(account: account, path: "") {
@@ -249,17 +272,21 @@ struct NASSetupView: View {
     }
 
     private func loadShares() {
+        guard !loadingShares else { return }
         loadingShares = true
+        sharesFailure = nil
+        let asked = account
         Task {
             defer { loadingShares = false }
             do {
-                shares = try await NASProbe.shares(host: account.host, user: account.user, password: account.password)
-                if !shares.contains(share) {
-                    share = shares.first ?? ""
-                }
+                let found = try await NASProbe.shares(host: asked.host, user: asked.user, password: asked.password)
+                // (typed on meanwhile: what came is of another NAS)
+                guard asked.host == account.host else { return }
+                (share, shares) = NASShareLookup.choice(of: share, among: found)
+                sharesHost = asked.host
             } catch {
-                failure = ErrorText.of(error)
-                saveAnyway = false
+                shares = []
+                sharesFailure = ErrorText.of(error)
             }
         }
     }
@@ -296,6 +323,10 @@ struct NASSetupView: View {
                 var target = BackupTarget(connectionID: connection.id)
                 target.wifiOnly = true
                 BackupTargets.put(target)
+                Task {
+                    guard await BackupAccess.ask() else { return }
+                    await BackupAlerts.shared.targetMade()
+                }
             }
 
             if startsOver || accepts {

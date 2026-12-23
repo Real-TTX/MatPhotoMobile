@@ -134,13 +134,12 @@ struct RunRow: View {
     }
 }
 
-/// How far the backup is and how long it still needs, the numbers per day as bars, the hours it runs in, then every run kept by day: so the person sees
+/// "Details": how far the backup is and how long it still needs, what slows it down, the numbers per day as bars, then every run kept by day: so the person sees
 /// whether and when iOS lets the backup run in the background.
 struct BackupHistoryView: View {
     @Environment(AppModel.self) private var model
     @State private var backgroundOnly = false
     @State private var confirmClear = false
-    @State private var keepDays = BackupHistory.keepDays
     private var status: BackupStatus { BackupStatus.shared }
 
     private var days: [(day: Date, runs: [BackupRun])] {
@@ -168,23 +167,8 @@ struct BackupHistoryView: View {
                     Text("In the background").tag(true)
                 }
                 .pickerStyle(.segmented)
-
-                Picker("Keep runs for", selection: $keepDays) {
-                    ForEach(BackupHistory.keepDaysChoices, id: \.self) { days in
-                        Text("\(days) days").tag(days)
-                    }
-                }
-                .accessibilityIdentifier("history.keepDays")
-                .onChange(of: keepDays) { _, days in
-                    BackupHistory.keepDays = days
-                    if BackupHistory.shared.pruneNow() {
-                        status.history = BackupHistory.shared.all
-                    }
-                }
             } header: {
                 Text("Runs")
-            } footer: {
-                Text("Older runs are deleted automatically; the daily numbers stay.")
             }
 
             if days.isEmpty {
@@ -203,7 +187,7 @@ struct BackupHistoryView: View {
             }
         }
         .matReadableWidth()
-        .navigationTitle("History")
+        .navigationTitle("Details")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {

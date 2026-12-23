@@ -135,6 +135,8 @@ enum BackupUploads {
         case doubt
         /// Nobody took it for now: no network, the server busy.
         case busy
+        /// The server has no room for it, nor for the others.
+        case full
         /// MatPhoto does not take this iPhone any more, or not yet again.
         case device
         /// iOS ended it together with the app, which the person swiped away.
@@ -150,6 +152,8 @@ enum BackupUploads {
             return BackupFileAnswer.accepted(data) == nil ? .foreign : .accepted
         case 401:
             return .device
+        case 507:
+            return .full
         case 403, 404, 409:
             // (a rule in front of MatPhoto may refuse this one file: about the iPhone only MatPhoto itself says something, and always in its own words)
             return MatAPIError.from(status: status, data: data).hasOwnMessage ? .device : .doubt
@@ -182,16 +186,17 @@ enum BackupUploads {
     static func keepsBody(_ outcome: Outcome, onIPhone: @autoclosure () -> Bool) -> Bool {
         switch outcome {
         case .accepted, .refused, .takenBack: false
-        case .foreign, .doubt, .busy, .device, .brokenOff: !onIPhone()
+        case .foreign, .doubt, .busy, .full, .device, .brokenOff: !onIPhone()
         }
     }
 
     /// How long such a last copy waits before it goes once more. It lies with iOS, which sends it whatever the app does then.
     static let waits: [TimeInterval] = [60, 5 * 60, 15 * 60, 60 * 60, 6 * 60 * 60, 24 * 60 * 60]
 
-    /// `tries`: how often it did not go.
-    static func wait(tries: Int) -> TimeInterval {
-        tries < 1 ? 0 : waits[min(tries, waits.count) - 1]
+    /// `tries`: how often it did not go. A full server is not asked sooner than for the other photos.
+    static func wait(tries: Int, after outcome: Outcome = .busy) -> TimeInterval {
+        let wait = tries < 1 ? 0 : waits[min(tries, waits.count) - 1]
+        return outcome == .full ? max(wait, BackupStop.fullWait) : wait
     }
 
     /// When an answer was given, by the clock of MatPhoto (or of the proxy in front of it).

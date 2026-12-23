@@ -71,15 +71,21 @@ enum NASName {
     /// How many numbers are tried.
     static let numbers = 50
 
-    /// The number all files of a photo get: the first under which each of them finds its name free, or a file of its size, which is the same one. Numbered one
+    /// The number all files of a photo get: the first under which each of them finds its name free, or itself (a file of its size, and `isSame`). Numbered one
     /// by one, a photo and its video parted where another iPhone had a photo of that name: the video then belonged to the photo of the other one. A size not
-    /// known (nil) needs a free name. `taken`: the size of the file of a name in the folder, nil when there is none.
-    static func number(for files: [(name: String, size: UInt64?)], taken: (String) async throws -> UInt64?) async throws -> Int? {
+    /// known (nil) needs a free name. `taken`: the size of the file of a name in the folder, nil when there is none; `isSame`: whether one of the right size is
+    /// the file at that place of `files`.
+    static func number(for files: [(name: String, size: UInt64?)], taken: (String) async throws -> UInt64?,
+                       isSame: (String, Int) async throws -> Bool = { _, _ in true }) async throws -> Int? {
         for number in 1...numbers {
             var fits = true
-            for file in files where fits {
-                if let there = try await taken(numbered(file.name, number)) {
+            for (index, file) in files.enumerated() where fits {
+                let name = numbered(file.name, number)
+                if let there = try await taken(name) {
                     fits = there == file.size
+                    if fits {
+                        fits = try await isSame(name, index)
+                    }
                 }
             }
 

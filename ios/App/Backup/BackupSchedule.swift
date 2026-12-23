@@ -36,6 +36,19 @@ struct BackupSchedule: Codable, Equatable {
         }
     }
 
+    /// "Only in Wi-Fi" is asked once, at the target. A schedule that says so from before hands it to the targets: more often in Wi-Fi than asked, never on mobile
+    /// data against the wish.
+    static func moveWiFi() {
+        var schedule = current
+        guard schedule.wifiOnly else { return }
+        for var target in BackupTargets.all() where !target.wifiOnly {
+            target.wifiOnly = true
+            BackupTargets.put(target)
+        }
+        schedule.wifiOnly = false
+        current = schedule
+    }
+
     init() {}
 
     init(from decoder: Decoder) throws {

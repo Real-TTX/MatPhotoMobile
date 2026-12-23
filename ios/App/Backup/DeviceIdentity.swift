@@ -1,8 +1,10 @@
 import Foundation
+import MatKit
 import Darwin
 
 /// This device as MatPhoto's device backup knows it: a stable id made once and kept in the keychain (it outlives a reinstall of the app, so MatPhoto
-/// keeps the device and what it backed up), and a name the person may change ("iPhone", "iPad von Anna").
+/// keeps the device and what it backed up), and a name the person may change ("iPhone", "iPad von Anna"), kept there too: under another name a reinstalled
+/// app would put everything into a second folder on the NAS.
 enum DeviceIdentity {
     private static let idKey = "device.id"
     private static let nameKey = "device.name"
@@ -26,7 +28,24 @@ enum DeviceIdentity {
     /// The name of the device in MatPhoto and in the folder of its backups (`Imports/Backup Matthias iPhone`).
     static var name: String {
         get { clean(AppGroup.defaults.string(forKey: nameKey) ?? "") }
-        set { AppGroup.defaults.set(newValue.trimmingCharacters(in: .whitespaces), forKey: nameKey) }
+        set {
+            AppGroup.defaults.set(newValue.trimmingCharacters(in: .whitespaces), forKey: nameKey)
+            settleName()
+        }
+    }
+
+    /// The name into the keychain when it is not there yet, or back out of it after the app was installed anew. Whenever the app is opened: while the iPhone was
+    /// not unlocked since its start nothing is read, and nothing changed.
+    static func settleName(defaults: UserDefaults = AppGroup.defaults, keychain: KeychainStore = AppGroup.keychain) {
+        let kept = keychain.kept(nameKey)
+        guard kept != .unreadable else { return }
+        if let name = defaults.string(forKey: nameKey) {
+            if kept != .value(name) {
+                keychain.write(name, account: nameKey)
+            }
+        } else if case .value(let name) = kept {
+            defaults.set(name, forKey: nameKey)
+        }
     }
 
     /// A name as MatPhoto takes it – with one it refuses nothing would be backed up there: no control characters, not too long (a character is never cut in

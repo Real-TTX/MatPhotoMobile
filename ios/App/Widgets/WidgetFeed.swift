@@ -37,6 +37,10 @@ final class WidgetFeed {
     /// The photos are others than those of the last feed begun.
     private var isStale = false
     private var removals: [@Sendable (String) -> Bool] = []
+    /// iOS ended the time before the last feed and its pictures were ready: the next background task makes them.
+    private(set) var isCut = false
+    /// Opens the photos where nobody looks at the app (`AppModel.showPhotos`).
+    var wantsPhotos: () -> Void = {}
 
     init(make: Making? = nil, remove: Removing? = nil) {
         self.make = make ?? { await Self.make($0, $1) }
@@ -69,6 +73,42 @@ final class WidgetFeed {
         guard waiting != nil else { return }
         waiting?.cancel()
         update()
+    }
+
+    /// The app is left: what waits is done now, and this returns once the widgets have it – the pictures are files of the app group, and iOS ends an app it
+    /// suspends while one of those is open.
+    func finish() async {
+        flush()
+        await worker?.value
+    }
+
+    /// iOS ends the time: no picture is begun any more.
+    func breakOff() {
+        waiting?.cancel()
+        guard waiting != nil || worker != nil else { return }
+        waiting = nil
+        isStale = false
+        isCut = true
+        making?.cancel()
+    }
+
+    /// The part of the widgets in a background task: once a day, or when the last feed was cut short, the photos are read and a feed is made of them – at once,
+    /// for nobody changes anything more here. Returns when the widgets have it. `needed`: nil = it looks for itself.
+    func renew(needed: Bool? = nil) async {
+        var needed = needed ?? isCut
+        if !needed {
+            needed = await Self.needsPhotos()
+        }
+
+        guard needed else { return }
+        isCut = false
+        wantsPhotos()
+        guard let library = source?.library else { return }
+        await library.sync()
+        guard !isCut, source?.library === library else { return }
+        waiting?.cancel()
+        update()
+        await worker?.value
     }
 
     /// The app came to the front: a widget may have been set to other photos meanwhile (the app hears nothing of it) – the feed is made again.
@@ -119,6 +159,9 @@ final class WidgetFeed {
                 making = feed
                 await feed.value
                 making = nil
+                if !feed.isCancelled {
+                    isCut = false
+                }
             }
             worker = nil
         }

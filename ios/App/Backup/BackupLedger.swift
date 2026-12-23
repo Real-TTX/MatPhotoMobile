@@ -362,7 +362,7 @@ final class BackupLedger: @unchecked Sendable {
         set { mark("leftovers", newValue) }
     }
 
-    /// A NAS: it was full when a file should go there last.
+    /// The NAS or the server was full when a file should go there last.
     var wasFull: Bool {
         get { isMarked("full") }
         set { mark("full", newValue) }

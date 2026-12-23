@@ -7,20 +7,20 @@ extension BackupTrigger {
         case .app: String(localized: "App open")
         case .manual: String(localized: "Back up now")
         case .refresh: String(localized: "Background refresh")
-        case .processing: String(localized: "Background processing")
+        case .processing: String(localized: "Long backup")
         case .continued: String(localized: "Going on in the background")
-        case .session: String(localized: "Upload of iOS")
+        case .session: String(localized: "Upload in the background")
         }
     }
 
     var symbol: String {
         switch self {
-        case .app: "iphone"
+        case .app: DeviceIdentity.symbol
         case .manual: "hand.tap"
         case .refresh: "arrow.clockwise"
         case .processing: "moon.zzz"
         case .continued: "arrow.up.forward.app"
-        case .session: "icloud.and.arrow.up"
+        case .session: "arrow.up.circle"
         }
     }
 }
@@ -34,7 +34,7 @@ struct RunRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Label(run.trigger.title, systemImage: run.trigger.symbol)
+                RowLine(Text(run.trigger.title), symbol: run.trigger.symbol)
                     .font(.subheadline.weight(.medium))
                 Spacer()
                 if live {
@@ -48,7 +48,7 @@ struct RunRow: View {
 
             Text(summary)
                 .font(.caption)
-                .foregroundStyle(run.failed > 0 ? .orange : .secondary)
+                .foregroundStyle(run.failed > 0 ? MatTheme.warningText : .secondary)
 
             if run.results.count > 1 {
                 ForEach(run.results.keys.sorted(), id: \.self) { target in
@@ -63,13 +63,13 @@ struct RunRow: View {
             if let note = run.note {
                 Text(note)
                     .font(.caption2)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(MatTheme.warningText)
             }
 
             ForEach(Array(run.results.values.flatMap(\.errors).prefix(3).enumerated()), id: \.offset) { _, error in
                 Text(error)
                     .font(.caption2)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(MatTheme.errorText)
                     .lineLimit(2)
             }
         }
@@ -80,16 +80,28 @@ struct RunRow: View {
         let start = run.started.formatted(date: .omitted, time: .shortened)
         guard let ended = run.ended else { return start }
         let seconds = Int(ended.timeIntervalSince(run.started))
-        let length = seconds < 60 ? String(localized: "\(seconds) s") : String(localized: "\(seconds / 60) min")
-        return "\(start) · \(length)"
+        // (nobody knows how long one took that ended with the app)
+        guard seconds > 0 else { return start }
+        return "\(start) · \(Self.length(seconds))"
+    }
+
+    /// "40 Sek.", then as everywhere: "11 Min.", "3 Std., 5 Min."
+    static func length(_ seconds: Int, locale: Locale = .current) -> String {
+        seconds < 60 ? Duration.seconds(seconds).formatted(.units(allowed: [.seconds], width: .abbreviated).locale(locale))
+            : BackupEstimateCard.duration(TimeInterval(seconds), locale: locale)
     }
 
     private var summary: String {
         if !run.didSomething {
-            return run.ended == nil ? String(localized: "Running …") : String(localized: "Nothing to do")
+            if run.ended == nil {
+                return String(localized: "Running …")
+            }
+
+            // (one that was ended had something to do, as far as anybody knows)
+            return run.note == nil ? String(localized: "Nothing to do") : String(localized: "Nothing backed up")
         }
 
-        var parts = [Self.line(BackupRun.Result(uploaded: run.uploaded, duplicates: run.duplicates, failed: run.failed, bytes: run.bytes))]
+        var parts = [Self.line(run.total)]
         if let pending = run.pending, pending > 0 {
             parts.append(String(localized: "\(pending) left"))
         }
@@ -99,15 +111,15 @@ struct RunRow: View {
 
     static func line(_ result: BackupRun.Result) -> String {
         var parts: [String] = []
-        parts.append(result.uploaded == 1 ? String(localized: "1 backed up") : String(localized: "\(result.uploaded) backed up"))
+        parts.append(result.photos == 1 ? String(localized: "1 backed up") : String(localized: "\(result.photos) backed up"))
         if result.bytes > 0 {
             parts.append(ByteCountFormatter.string(fromByteCount: result.bytes, countStyle: .file))
         }
         if result.duplicates > 0 {
-            parts.append(String(localized: "\(result.duplicates) there already"))
+            parts.append(String(localized: "\(result.duplicates) files there already"))
         }
         if result.failed > 0 {
-            parts.append(String(localized: "\(result.failed) failed"))
+            parts.append(String(localized: "\(result.failed) files failed"))
         }
         return parts.joined(separator: " · ")
     }

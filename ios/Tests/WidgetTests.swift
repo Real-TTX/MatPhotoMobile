@@ -99,6 +99,36 @@ final class WidgetTests: XCTestCase {
         XCTAssertNotEqual(feed.picture(photo), feed.picture(developed))
     }
 
+    /// Photos right in the folder of a library are in the album of its name: the widget had no album with them, and nowhere a name for it.
+    func testThePhotosAtTheTopOfALibraryAreAnAlbumOfItsName() throws {
+        let all = [item("1", "2025-01-01T10:00:00", album: ""), item("2", "2025-01-02T10:00:00", album: "2025")]
+        func input(_ libraries: [String: String]) -> WidgetFeedBuilder.Input {
+            WidgetFeedBuilder.Input(connection: "c", connectionName: "MatPhoto", items: all, all: all,
+                                    albums: LibraryIndex.folders(of: "1", albums: [Album(path: "", photoCount: 1), Album(path: "2025", photoCount: 1)]),
+                                    hasFavorites: true, libraryNames: libraries)
+        }
+
+        let two = input(["1": "Familie", "2": "Verein"])
+        let feed = WidgetFeedBuilder.build(two, today: day("2026-12-10"), calendar: calendar)
+        let top = try XCTUnwrap(feed.albums.first { $0.id == "1/" })
+        XCTAssertEqual(top.name, "Familie")
+        XCTAssertNil(top.libraryName, "it would stand there twice")
+        XCTAssertEqual(top.photos.map(\.media), ["1"], "none of the albums beside it")
+        let album = try XCTUnwrap(feed.albums.first { $0.id == "1/2025" })
+        XCTAssertEqual(album.name, "2025")
+        XCTAssertEqual(album.libraryName, "Familie")
+        XCTAssertEqual(album.photos.map(\.media), ["2"])
+        XCTAssertNil(WidgetFeedBuilder.build(input(["1": "Familie"]), today: day("2026-12-10"), calendar: calendar).albums.first { $0.id == "1/2025" }?.libraryName)
+        let byID = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
+        XCTAssertEqual(WidgetFeedBuilder.photos(of: PhotoSelection(albums: ["1/"]), two, byID: byID, seed: "x").photos.map(\.media), ["1"])
+
+        // the feed another version of the app wrote is still read, and an album chosen that is gone has a name all the same
+        let old = try JSONDecoder().decode(WidgetAlbum.self, from: Data(#"{"id":"1/2025","library":"1","path":"2025","count":1,"photos":[]}"#.utf8))
+        XCTAssertEqual(old.name, "2025")
+        XCTAssertEqual(AlbumQuery.name(of: "1/2025/Urlaub"), "Urlaub")
+        XCTAssertEqual(AlbumQuery.name(of: "1/"), String(localized: "Album"))
+    }
+
     // MARK: - people, albums, keywords and lists
 
     private func makeInput(_ all: [PhotoItem], lists: [ListEntry] = [], people: [String: [String]] = [:], selections: [PhotoSelection] = [],
@@ -223,5 +253,85 @@ final class WidgetTests: XCTestCase {
         XCTAssertEqual(summary.waiting, 5)
         XCTAssertFalse(summary.running)
         XCTAssertNil(BackupSummary(updated: last, allowed: true, targets: []).pending)
+    }
+
+    // MARK: - what the backup widget is given
+
+    private let counted = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func backup(_ pending: Int?, id: String = "a", sending: Int = 0, waiting: Int? = nil, limited: Bool = false,
+                        updated: Date? = nil) -> BackupSummary {
+        let target = BackupSummary.Target(id: id, name: "MatPhoto", nas: false, pending: pending, done: 10, running: 0, lastSuccess: nil, blocked: nil,
+                                          error: nil, waiting: waiting, skipped: pending.map { _ in 0 }, total: pending.map { 10 + $0 }, sending: sending)
+        return BackupSummary(updated: updated ?? counted, allowed: true, limited: limited, targets: [target])
+    }
+
+    /// What the feed wrote for the widget, and how often it had it made again.
+    private final class Shown {
+        var saved: [BackupSummary] = []
+        var reloads = 0
+        var reloaded: XCTestExpectation?
+    }
+
+    private func feed(_ shown: Shown, last: BackupSummary? = nil) -> BackupWidgetFeed {
+        BackupWidgetFeed(last: last, save: { shown.saved.append($0) }, reload: {
+            shown.reloads += 1
+            shown.reloaded?.fulfill()
+        })
+    }
+
+    /// The app was left within ten seconds: iOS suspended it before the widget was made again, and it showed the state before for hours.
+    func testTheWidgetGetsTheLastStateBeforeIOSSuspendsTheApp() {
+        let shown = Shown()
+        let feed = feed(shown)
+        shown.reloaded = expectation(description: "the first state goes at once")
+        feed.update(backup(3))
+        waitForExpectations(timeout: 5)
+        shown.reloaded = nil
+
+        feed.update(backup(0))
+        XCTAssertEqual(shown.saved.map(\.pending), [3, 0])
+        XCTAssertEqual(shown.reloads, 1, "not after every file")
+        feed.flush()
+        XCTAssertEqual(shown.reloads, 2)
+        feed.flush()
+        XCTAssertEqual(shown.reloads, 2, "nothing waits any more")
+    }
+
+    /// Each time the app was opened the widget fell back to "Not counted yet", and often stayed there.
+    func testATargetCountedAnewKeepsItsLastNumbersInTheWidget() {
+        let shown = Shown()
+        let feed = feed(shown, last: backup(0, sending: 1, waiting: 4))
+        feed.update(backup(nil, updated: counted + 60))
+        XCTAssertTrue(shown.saved.isEmpty, "there is nothing new to say: \(shown.saved)")
+        feed.update(backup(2, waiting: 4, updated: counted + 90))
+        XCTAssertEqual(shown.saved, [backup(2, waiting: 4, updated: counted + 90)], "now it was counted")
+
+        // the time stays that of the numbers
+        let kept = backup(nil, updated: counted + 7200).keeping(backup(0))
+        XCTAssertEqual(kept, backup(0))
+        XCTAssertEqual(BackupState(kept, at: counted + 7200), .done)
+        XCTAssertEqual(BackupState(kept, at: counted + 48 * 3600), .stale(counted))
+    }
+
+    func testNumbersThatSayNothingAnyMoreAreNotKept() {
+        let before = backup(0)
+        let now = backup(nil, updated: counted + 60)
+        XCTAssertEqual(now.keeping(before, except: ["a"]), now, "other albums, or another place")
+        XCTAssertEqual(BackupState(now.keeping(before, except: ["a"]), at: counted + 60), .notCounted)
+        XCTAssertEqual(backup(nil, id: "b").keeping(before).pending, nil, "a new target")
+        XCTAssertNil(backup(nil, limited: true).keeping(before).pending, "the app sees other photos now")
+        XCTAssertNil(now.keeping(nil).pending)
+    }
+
+    /// `updated` says how old "up to date" is, so the app has to write it again – not after every file.
+    func testTheSameStateIsWrittenAgainAfterAWhile() {
+        let shown = Shown()
+        let feed = feed(shown, last: backup(0))
+        feed.update(backup(0, updated: counted + 10))
+        XCTAssertTrue(shown.saved.isEmpty)
+        feed.update(backup(0, updated: counted + 7200))
+        XCTAssertEqual(shown.saved.map(\.updated), [counted + 7200])
+        XCTAssertEqual(BackupState(shown.saved.last, at: counted + 37 * 3600), .done, "looked at two hours later")
     }
 }

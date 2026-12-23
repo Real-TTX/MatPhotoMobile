@@ -1,2 +1,3 @@
-"NSPhotoLibraryUsageDescription" = "MatPhoto sichert die Fotos und Videos dieses iPhones in deine Bibliothek von MatPhoto oder auf deine NAS.";
-"NSLocalNetworkUsageDescription" = "MatPhoto verbindet sich mit deinem MatPhoto und deiner NAS im lokalen Netz.";
+"NSPhotoLibraryUsageDescription" = "MatPhoto sichert deine Fotos und Videos in die Bibliothek auf deinem Server oder auf dein NAS.";
+"NSPhotoLibraryAddUsageDescription" = "MatPhoto speichert die Fotos und Videos, die du teilst, in deiner Mediathek.";
+"NSLocalNetworkUsageDescription" = "MatPhoto verbindet sich im lokalen Netz mit deinem Server und deinem NAS.";

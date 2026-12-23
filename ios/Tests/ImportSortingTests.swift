@@ -121,13 +121,84 @@ final class ImportSortingTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(BackupSort.self, from: Data(#"{"token":"abc","reopened":true}"#.utf8)), BackupSort(token: "abc", reopened: true))
     }
 
+    // MARK: - where the files go
+
+    /// The review as it is for a folder of the storage `storage`, imported into the library "1".
+    private func folder(of storage: String, move: Bool, inPlace: Bool?) throws -> ImportRun {
+        let json = Self.review.replacingOccurrences(of: #""inbox":true"#, with: #""inbox":false"#)
+            .replacingOccurrences(of: #"{"storage":"1","name":"Backup Anna iPhone","path":"Imports/Backup Anna iPhone","move":true}"#,
+                                  with: #"{"storage":"\#(storage)","name":"Familie","path":"Kamerarolle","move":\#(move)}"#)
+            .replacingOccurrences(of: #""inPlace":false"#, with: inPlace.map { #""inPlace":\#($0)"# } ?? #""older":true"#)
+        return try JSONDecoder().decode(ImportRun.self, from: Data(json.utf8))
+    }
+
+    /// "Move files" was off, and the folder was empty afterwards: within a library MatPhoto moves all the same. Its pages say so, the app said nothing.
+    func testTheReviewSaysWhetherTheFilesAreMoved() throws {
+        let within = String(localized: "The files are moved within the library. Empty folders go into the trash.")
+        let moved = String(localized: "The files are moved."), copied = String(localized: "The files are copied.")
+        XCTAssertEqual(try folder(of: "1", move: false, inPlace: true).whatHappens(into: "1"), within)
+        XCTAssertEqual(try folder(of: "1", move: false, inPlace: nil).whatHappens(into: "1"), within, "an older MatPhoto does not say it")
+        XCTAssertEqual(try folder(of: "9", move: false, inPlace: false).whatHappens(into: "1"), copied)
+        XCTAssertEqual(try folder(of: "9", move: false, inPlace: nil).whatHappens(into: "1"), copied)
+        XCTAssertEqual(try folder(of: "9", move: true, inPlace: false).whatHappens(into: "1"), moved)
+
+        // another library chosen, and not saved yet
+        XCTAssertEqual(try folder(of: "2", move: false, inPlace: false).whatHappens(into: "2"), within)
+        XCTAssertNil(try folder(of: "1", move: true, inPlace: true).whatHappens(into: "2"), "what was asked for shows once it is saved")
+
+        // an import folder is emptied whatever the library, and files uploaded in the web lie nowhere else
+        let inbox = try JSONDecoder().decode(ImportRun.self, from: Data(Self.review.utf8))
+        XCTAssertEqual(inbox.whatHappens(into: "1"), String(localized: "The files are moved. What the library already has goes into the trash."))
+        let upload = Self.review.replacingOccurrences(of: #""storage":"1","name""#, with: #""storage":null,"name""#)
+            .replacingOccurrences(of: #""inbox":true"#, with: #""inbox":false"#)
+        XCTAssertNil(try JSONDecoder().decode(ImportRun.self, from: Data(upload.utf8)).whatHappens(into: "1"))
+    }
+
+    /// "2024/Sommer" of two libraries were two lines alike: the photos went where other people see them.
+    @MainActor
+    func testAlbumsOfTheSameNameAreToldApart() async throws {
+        func album(_ id: String, _ library: String?, _ path: String, _ name: String) -> ImportAlbumChoice {
+            ImportAlbumChoice(id: id, library: library, path: path, name: name, startDate: nil)
+        }
+
+        let libraries = [ImportSources.Target(id: "1", name: "Familie"), .init(id: "2", name: "Privat")]
+        let choices = [album("10", "1", "2024/Sommer", "Sommer"), album("11", "2", "2024/Sommer", "sommer"), album("12", "1", "2024/Herbst", "Herbst"),
+                       album("13", "1", "2025/Herbst", "Herbst"), album("14", "1", "2024/Winter", "Winter"), album("15", "2", "2024/See", "See"), album("16", "9", "See", "See")]
+        XCTAssertEqual(choices.map { $0.label(among: choices, libraries: libraries) },
+                       ["Familie / 2024/Sommer", "Privat / 2024/Sommer", "2024/Herbst", "2025/Herbst", "Winter", "Privat / 2024/See", "See"])
+        XCTAssertEqual(choices[4].place(among: choices, libraries: libraries), "2024/Winter")
+
+        // the row of a group names the album it goes into in the same way
+        let json = Self.review.replacingOccurrences(of: #""albumChoices":[]"#, with: #""albumChoices":[{"id":"10","library":"1","path":"2024/Sommer","name":"Sommer"},{"id":"11","library":"2","path":"2024/Sommer","name":"Sommer"}]"#)
+            .replacingOccurrences(of: #""name":"Gardasee","#, with: #""name":"Gardasee","existingAlbum":{"id":"11","path":"2024/Sommer"},"#)
+        StubServer.answers = ["GET import/t": json]
+        let review = ImportReview(token: "t", api: api(), targets: libraries)
+        await review.refresh()
+        XCTAssertEqual(review.albumText(of: try XCTUnwrap(review.group("5"))), "Privat / 2024/Sommer")
+        XCTAssertNil(review.albumText(of: try XCTUnwrap(review.group("7"))))
+    }
+
+    /// "New albums in" takes a folder like a new album; the one MatPhoto named itself stays as it is.
+    @MainActor
+    func testTheFolderOfTheNewAlbumsGetsANameMatPhotoTakes() async throws {
+        let json = Self.review.replacingOccurrences(of: #""target":{"library":"1","folder":""}"#, with: #""target":{"library":"1","folder":"2026/24.12."}"#)
+        StubServer.answers = ["GET import/t": json, "POST import/t/decide": json]
+        let review = ImportReview(token: "t", api: api())
+        await review.refresh()
+        func sent() -> String? { (StubServer.asked("POST import/t/decide").last?.json?["target"] as? [String: Any])?["folder"] as? String }
+        review.setName("Gardasee 2026", of: "5")
+        let kept = await review.flush()
+        XCTAssertTrue(kept)
+        XCTAssertEqual(sent(), "2026/24.12.")
+        review.setTargetFolder(" Oma: 80 / 24.12. ")
+        let changed = await review.flush()
+        XCTAssertTrue(changed)
+        XCTAssertEqual(sent(), "Oma 80/24.12")
+    }
+
     // MARK: - the review talking to MatPhoto (a stubbed server)
 
-    private func api() -> PhotoAPI {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [StubServer.self]
-        return PhotoAPI(client: MatClient(baseURL: URL(string: "https://photo.test/api/apps/v1")!, token: "x", session: URLSession(configuration: configuration)))
-    }
+    private func api() -> PhotoAPI { StubServer.api }
 
     override func setUp() {
         StubServer.reset()
@@ -166,6 +237,20 @@ final class ImportSortingTests: XCTestCase {
         XCTAssertNil(try run("cancelled", waiting: #""waiting":0"#).stillWaiting)
         XCTAssertNil(try run("failed", waiting: #""waiting":2"#).stillWaiting)
         XCTAssertNil(try run("done", waiting: #""older":true"#).stillWaiting, "an older MatPhoto")
+    }
+
+    /// Cancelling: files uploaded in the web lie only with MatPhoto until they are imported, and go with the import. Everything else stays where it is.
+    func testCancellingSaysWhatBecomesOfTheFiles() throws {
+        func text(_ inbox: String, _ canSkip: String) throws -> String {
+            let json = Self.review.replacingOccurrences(of: #""inbox":true,"canSkip":true"#, with: #""inbox":\#(inbox),"canSkip":\#(canSkip)"#)
+            return try JSONDecoder().decode(ImportRun.self, from: Data(json.utf8)).cancelText
+        }
+
+        XCTAssertEqual(try text("false", "false"), String(localized: "The uploaded files are deleted."))
+        XCTAssertEqual(try text("true", "true"), String(localized: "The files stay under “Waiting for you”."))
+        XCTAssertEqual(try text("false", "true"), String(localized: "The files stay where they are."))
+        let older = try JSONDecoder().decode(ImportRun.self, from: Data(Self.older.utf8))
+        XCTAssertEqual(older.cancelText, String(localized: "Nothing has been imported yet."), "an older MatPhoto does not say where the files lie")
     }
 
     /// What was changed goes first (decide, start false), then the move; its answer replaces the review. A name set to what it was changes nothing.
@@ -359,6 +444,128 @@ final class ImportSortingTests: XCTestCase {
         XCTAssertEqual(unsaved.notice, ImportUnsaved.Notice(message: "Der Import wird nicht mehr geprüft.", kept: false))
     }
 
+    // MARK: - the connection breaks meanwhile
+
+    /// The review in another state, as while MatPhoto works on it.
+    private func answer(_ state: String) -> StubServer.Answer {
+        .text(Self.review.replacingOccurrences(of: #""state":"review""#, with: #""state":"\#(state)""#))
+    }
+
+    /// The answer to "Import" got lost, and MatPhoto imports all the same: the page follows it and says nothing of an error (it stayed a review, and
+    /// "Import" tapped once more was refused).
+    @MainActor
+    func testAStartWhoseAnswerGotLostIsFollowed() async throws {
+        let states = [answer("review"), answer("importing"), answer("importing"), answer("done")]
+        var read = 0
+        StubServer.handler = { request in
+            guard request.route == "GET import/t" else { return .lost(.timedOut) }
+            read += 1
+            return states[min(read, states.count) - 1]
+        }
+        var imported = 0
+        let review = ImportReview(token: "t", api: api(), onImported: { imported += 1 })
+        review.pause = .milliseconds(10)
+        await review.refresh()
+        review.start()
+        await eventually("it is imported") { review.run?.state == "done" && !review.busy }
+        XCTAssertNil(review.failure)
+        XCTAssertEqual(imported, 1)
+        XCTAssertEqual(StubServer.asked("POST import/t/decide").count, 1)
+    }
+
+    /// MatPhoto did refuse the start: the review stays, with the reason.
+    @MainActor
+    func testAStartThatIsRefusedSaysWhy() async throws {
+        StubServer.answers = ["GET import/t": Self.review]
+        StubServer.refusals = ["POST import/t/decide": (400, #"{"message":"Ein Album braucht einen Namen.","field":"group:5"}"#)]
+        let review = ImportReview(token: "t", api: api())
+        await review.refresh()
+        review.start()
+        await eventually("it is said") { review.failure != nil && !review.busy }
+        XCTAssertEqual(review.failure, "Ein Album braucht einen Namen.")
+        XCTAssertEqual(review.failedGroup, "5")
+        XCTAssertEqual(review.run?.state, "review")
+    }
+
+    /// The connection breaks while MatPhoto imports: a word on the page, and no dialog every two seconds.
+    @MainActor
+    func testAnImportIsFollowedThroughABrokenConnection() async throws {
+        let answers = [answer("importing"), .lost(), .lost(.notConnectedToInternet), StubServer.Answer(status: 502), answer("done")]
+        var read = 0
+        StubServer.handler = { _ in
+            read += 1
+            return answers[min(read, answers.count) - 1]
+        }
+        let review = ImportReview(token: "t", api: api(), targets: [.init(id: "1", name: "Familie")])
+        review.pause = .milliseconds(30)
+        review.appeared()
+        await eventually("it is cut off") { review.isCutOff }
+        XCTAssertNil(review.failure)
+        await eventually("it is imported") { review.run?.state == "done" }
+        XCTAssertFalse(review.isCutOff)
+        XCTAssertNil(review.failure)
+        XCTAssertNil(review.loadFailure)
+        XCTAssertEqual(read, 5)
+    }
+
+    /// MatPhoto does not know the import any more: said once, and not asked again.
+    @MainActor
+    func testAnImportThatIsGoneIsSaidOnce() async throws {
+        let importing = answer("importing")
+        var read = 0
+        StubServer.handler = { _ in
+            read += 1
+            return read == 1 ? importing : .refused(404, "Diesen Import gibt es nicht mehr.")
+        }
+        let review = ImportReview(token: "t", api: api(), targets: [.init(id: "1", name: "Familie")])
+        review.pause = .milliseconds(10)
+        review.appeared()
+        await eventually("it is said") { review.failure == "Diesen Import gibt es nicht mehr." }
+        review.failure = nil
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertNil(review.failure)
+        XCTAssertEqual(read, 2)
+    }
+
+    /// The import could not be cancelled: it is still there, and so is what was changed in it.
+    @MainActor
+    func testACancelThatFailedKeepsWhatWasChanged() async throws {
+        StubServer.answers = ["GET import/t": Self.review]
+        StubServer.refusals = ["POST import/t/cancel": (503, "")]
+        let review = ImportReview(token: "t", api: api())
+        await review.refresh()
+        review.setName("Gardasee 2026", of: "5")
+        review.cancelImport()
+        await eventually("it is said, and the review read again") { review.failure != nil && StubServer.asked("GET import/t").count == 2 }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertTrue(review.edited)
+        XCTAssertEqual(review.group("5")?.name, "Gardasee 2026")
+
+        // it went through: nothing of it is left to save
+        StubServer.refusals = [:]
+        StubServer.answers["POST import/t/cancel"] = "{}"
+        StubServer.answers["GET import/t"] = Self.review.replacingOccurrences(of: #""state":"review""#, with: #""state":"cancelled""#)
+        review.cancelImport()
+        await eventually("it is cancelled") { review.run?.state == "cancelled" }
+        XCTAssertFalse(review.edited)
+    }
+
+    /// A page that is left while it loads says nothing: not that it failed, nor that there is nothing.
+    @MainActor
+    func testALoadGivenUpIsNoError() async throws {
+        StubServer.answers = ["GET import/t": Self.review]
+        StubServer.hold("GET import/t")
+        let review = ImportReview(token: "t", api: api(), targets: [.init(id: "1", name: "Familie")])
+        review.appeared()
+        await eventually("it is asked for") { StubServer.requests.count == 1 }
+        review.disappeared()
+        await eventually("it is given up") { StubServer.cancelled == 1 }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertNil(review.loadFailure)
+        XCTAssertNil(review.failure)
+        XCTAssertNil(review.run)
+    }
+
     /// "Waiting for you" asks for this device (`backup/device`, which makes it in MatPhoto) only where it backs up to; elsewhere a device folder is
     /// someone else's.
     @MainActor
@@ -379,62 +586,20 @@ final class ImportSortingTests: XCTestCase {
         XCTAssertEqual(StubServer.requests.map(\.route), ["GET import/waiting", "GET backup/device"])
         XCTAssertEqual(here.map(\.own), [true])
     }
-}
 
-/// A server for the tests: answers per "METHOD path" (below the base of the API), keeps every request with its JSON body.
-final class StubServer: URLProtocol {
-    struct Request {
-        let route: String
-        let json: [String: Any]?
-    }
-
-    nonisolated(unsafe) static var answers: [String: String] = [:]
-    nonisolated(unsafe) static var refusals: [String: (Int, String)] = [:]
-    nonisolated(unsafe) static var requests: [Request] = []
-    private static let lock = NSLock()
-
-    static func reset() {
-        lock.withLock {
-            answers = [:]
-            refusals = [:]
-            requests = []
-        }
-    }
-
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-
-    override func startLoading() {
-        let path = request.url?.path.replacingOccurrences(of: "/api/apps/v1/", with: "") ?? ""
-        let route = "\(request.httpMethod ?? "GET") \(path)"
-        let body = request.httpBody ?? request.httpBodyStream.map(Self.read)
-        let json = body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-        let (status, text): (Int, String) = Self.lock.withLock {
-            Self.requests.append(Request(route: route, json: json))
-            if let refusal = Self.refusals[route] {
-                return refusal
-            }
-            return Self.answers[route].map { (200, $0) } ?? (404, "")
-        }
-
-        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(text.utf8))
-        client?.urlProtocolDidFinishLoading(self)
-    }
-
-    override func stopLoading() {}
-
-    private static func read(_ stream: InputStream) -> Data {
-        stream.open()
-        defer { stream.close() }
-        var data = Data()
-        var buffer = [UInt8](repeating: 0, count: 4096)
-        while stream.hasBytesAvailable {
-            let count = stream.read(&buffer, maxLength: buffer.count)
-            guard count > 0 else { break }
-            data.append(buffer, count: count)
-        }
-        return data
+    /// The review could not be read at all: the button under the reason reads it once more, and it goes on as if nothing had been.
+    @MainActor
+    func testAReviewThatCouldNotBeReadIsReadAgain() async throws {
+        StubServer.refusals = ["GET import/t": (503, "")]
+        let review = ImportReview(token: "t", api: api(), targets: [.init(id: "1", name: "Familie")])
+        review.appeared()
+        await eventually("it is said") { review.loadFailure != nil }
+        StubServer.refusals = [:]
+        StubServer.answers = ["GET import/t": Self.review]
+        try await Task.sleep(for: .milliseconds(50))
+        review.readAgain()
+        XCTAssertNil(review.loadFailure, "it loads")
+        await eventually("it is there") { review.run?.state == "review" }
+        XCTAssertNil(review.loadFailure)
     }
 }

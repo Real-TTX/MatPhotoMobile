@@ -8,7 +8,8 @@ import Foundation
 ///   backup runs already; several background tasks share one time window, which closes (the uploads of the app handed to iOS) with the last of them;
 /// - the run shown is the strongest: a continued run stays when the app comes to the front (it is adopted, not ended) and is never replaced by the run of
 ///   the app, a wake of the upload session or a background task;
-/// - the Live Activity of the app shows only while no continued task runs (iOS shows the progress of that one itself).
+/// - the Live Activity of the app shows only while no continued task runs (iOS shows the progress of that one itself);
+/// - iOS ended the last of the time it gave: nothing new begins (`stopping`) until it gives time again – also with a wake of the upload session.
 struct BackupWindows: Equatable {
     /// The app is in front.
     var foreground = false
@@ -18,6 +19,8 @@ struct BackupWindows: Equatable {
     private(set) var continuedRequested: Date?
     /// The background tasks running and until when each may work (`leaving` = the half minute after the app was left).
     private(set) var tasks: [String: Date] = [:]
+    /// iOS ended the time before the backup was done, and has given none since.
+    private(set) var stopping = false
 
     static let leaving = "leaving"
     static let requestTimeout: TimeInterval = 60
@@ -58,14 +61,17 @@ struct BackupWindows: Equatable {
         }
 
         continued = id
+        stopping = false
         return true
     }
 
-    /// The continued task ended (done or expired). True when no other time is left: the uploads of the app go to iOS.
-    mutating func continuedEnded(_ id: String, now: Date = Date()) -> Bool {
+    /// The continued task ended (done, or `expired`: iOS ended it). True when no other time is left: the uploads of the app go to iOS.
+    mutating func continuedEnded(_ id: String, expired: Bool = false, now: Date = Date()) -> Bool {
         guard continued == id else { return false }
         continued = nil
-        return !foreground && deadline(now: now) == nil
+        let last = !foreground && deadline(now: now) == nil
+        stopping = last && expired
+        return last
     }
 
     /// A background task started (or the app was left: `leaving`). False = the backup runs already (the app is open, a continued task runs): finish the
@@ -76,18 +82,28 @@ struct BackupWindows: Equatable {
         }
 
         tasks[id] = max(end, tasks[id] ?? end)
+        stopping = false
         return true
     }
 
-    /// A background task ended (settled or expired). True when it was the last time the app had: the uploads of the app go to iOS, the NAS stops.
-    mutating func taskEnded(_ id: String, now: Date = Date()) -> Bool {
+    /// A background task ended (settled, or `expired`: iOS ended it). True when it was the last time the app had: the uploads of the app go to iOS, the NAS
+    /// stops.
+    mutating func taskEnded(_ id: String, expired: Bool = false, now: Date = Date()) -> Bool {
         guard tasks.removeValue(forKey: id) != nil else { return false }
-        return tasks.isEmpty && continued == nil && !foreground
+        let last = tasks.isEmpty && continued == nil && !foreground
+        stopping = last && expired
+        return last
+    }
+
+    /// iOS woke the app for its uploads: that gives time too. (With a window open the backup works anyway, and nothing changes.)
+    mutating func sessionWoke() {
+        stopping = false
     }
 
     /// The app came to the front: the windows of background tasks close (their work goes on in the run of the app; their tasks are finished).
     mutating func becameActive() -> [String] {
         foreground = true
+        stopping = false
         let open = Array(tasks.keys).sorted()
         tasks = [:]
         return open
@@ -112,12 +128,18 @@ struct BackupWindows: Equatable {
 
     /// Whether there is time to work now.
     func mayWork(now: Date = Date()) -> Bool {
-        foreground || continued != nil || (deadline(now: now).map { $0.timeIntervalSince(now) > 5 } ?? false)
+        !stopping && (foreground || continued != nil || (deadline(now: now).map { $0.timeIntervalSince(now) > 5 } ?? false))
     }
 
     /// The app sends the uploads itself: time in the background (not in front: there the session of the system takes them, not discretionary).
     func sendsDirectly(now: Date = Date()) -> Bool {
         !foreground && mayWork(now: now)
+    }
+
+    /// Whether the backup onto a NAS starts once more when it ended: something changed after its last look, or iOS had ended its time (`cancelled`: it still
+    /// finished the file under way) and has given new time meanwhile, in which nothing else would start it.
+    static func restarts(cancelled: Bool, recount: Bool, mayWork: Bool) -> Bool {
+        recount || (cancelled && mayWork)
     }
 
     /// The Live Activity of the app: not while iOS shows the progress of a continued task.

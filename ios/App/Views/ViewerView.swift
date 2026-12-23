@@ -1,4 +1,3 @@
-import AVKit
 import MatKit
 import MapKit
 import SwiftUI
@@ -21,9 +20,18 @@ struct ViewerView: View {
     @State private var chrome = true
     @State private var showInfo = false
     @State private var sharing: ShareFile?
-    @State private var preparingShare = false
+    /// The original is being loaded to be shared.
+    @State private var preparing: Task<Void, Never>?
+    /// A video that was edited in MatPhoto: which one, that or what the camera made?
+    @State private var askingWhich: PhotoItem?
+    /// The edited one is being made and loaded, and what MatPhoto said of it last.
+    @State private var isMaking = false
+    @State private var made: VideoAnswer?
     @State private var moving: MoveRequest?
-    @State private var confirmTrash = false
+    /// The photo asked about: another one may be shown by the time the person answers.
+    @State private var trashing: PhotoItem?
+    /// It is on its way into the trash.
+    @State private var isTrashing = false
     @State private var naming: PhotoItem?
     @State private var listName = ""
     @State private var failure: String?
@@ -31,6 +39,8 @@ struct ViewerView: View {
     /// the player are never under them.
     @State private var topBar: CGFloat = 0
     @State private var bottomBar: CGFloat = .infinity
+    /// The photo VoiceOver is on (its id).
+    @AccessibilityFocusState private var focused: String?
 
     init(library: PhotoLibrary, items: [PhotoItem], start: PhotoItem, api: PhotoAPI, list: ListEntry? = nil) {
         self.library = library
@@ -59,7 +69,7 @@ struct ViewerView: View {
                     LazyHStack(spacing: 0) {
                         ForEach(items) { item in
                             ViewerPage(item: item, api: api, isCurrent: item.id == current, zoomed: $zoomed,
-                                       bars: chrome ? topBar...max(topBar, bottomBar) : nil) {
+                                       bars: chrome ? topBar...max(topBar, bottomBar) : nil, focused: $focused, step: stepSpoken) {
                                 withAnimation(.easeInOut(duration: 0.2)) { chrome.toggle() }
                             }
                             .containerRelativeFrame([.horizontal, .vertical])
@@ -72,13 +82,20 @@ struct ViewerView: View {
                 .scrollPosition(id: $current)
                 .scrollDisabled(zoomed)
                 .scrollIndicators(.hidden)
-                .ignoresSafeArea()
+                // (a scroll view draws on below the safe area: the photo beside shone through the glass of the info, and its values could not be read)
+                .clipped()
+                // (beside its info a photo ends where the column begins: iOS 26 lays that over whatever ignores the safe area)
+                .ignoresSafeArea(edges: showInfo && wide ? [.vertical, .leading] : .all)
                 .onAppear { proxy.scrollTo(startID) }
             }
 
             if chrome {
                 bars
                     .transition(.opacity)
+            }
+
+            if isMaking {
+                makingNote
             }
 
             // a keyboard on the iPad: the arrows go to the photo before and after
@@ -99,6 +116,8 @@ struct ViewerView: View {
             if let item = currentItem {
                 InfoSheet(library: library, item: item)
                     .presentationDetents([.medium, .large])
+                    // (half open iOS 26 makes it glass: the text on it is hard to read over a photo)
+                    .presentationBackground(Color(.systemGroupedBackground))
             }
         }
         .inspector(isPresented: Binding(get: { showInfo && wide }, set: { showInfo = $0 })) {
@@ -110,22 +129,19 @@ struct ViewerView: View {
         }
         .sheet(item: $sharing) { file in
             ShareSheet(url: file.url)
+                .onDisappear { OriginalFiles.remove(file.url) }
         }
+        .onDisappear { preparing?.cancel() }
         .sheet(item: $moving) { request in
-            AlbumPicker(albums: library.index.albums.filter { $0.library == request.library }) { path in
+            AlbumPicker(albums: library.albums(of: request.library)) { path in
                 run { try await library.move(request.items, toAlbum: path, in: request.library) }
             }
         }
-        .confirmationDialog("Move this photo to the trash?", isPresented: $confirmTrash, titleVisibility: .visible) {
-            Button("Move to trash", role: .destructive) {
-                guard let item = currentItem else { return }
-                run {
-                    try await library.trash([item])
-                    drop(item)
-                }
-            }
-        } message: {
-            Text("They go into the trash folder of their storage. You get them back under Settings › Trash.")
+        .confirmationDialog("Move this photo to the trash?", isPresented: Binding(get: { trashing != nil }, set: { if !$0 { trashing = nil } }),
+                            titleVisibility: .visible, presenting: trashing) { item in
+            Button("Move to trash", role: .destructive) { trash(item) }
+        } message: { _ in
+            Text("Restore from Settings › Trash.")
         }
         .alert("New list", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
             TextField("Name", text: $listName)
@@ -134,10 +150,7 @@ struct ViewerView: View {
                 naming = nil
                 let name = listName.trimmingCharacters(in: .whitespaces)
                 guard !name.isEmpty else { return }
-                run {
-                    try await library.saveList(PhotoList(id: UUID().uuidString.lowercased(), name: name, description: nil, mediaIds: [item.media.id], smartFilter: nil, updateDate: nil),
-                                               in: item.library)
-                }
+                run { try await library.createList(name, with: [item], in: item.library) }
             }
             Button("Cancel", role: .cancel) { naming = nil }
         }
@@ -168,11 +181,11 @@ struct ViewerView: View {
                             .font(.subheadline.weight(.semibold))
                         Text(Self.subtitle(item))
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.white.opacity(0.8))
                         if item.media.isRejected {
                             Label("Rejected", systemImage: "hand.thumbsdown.fill")
                                 .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.white.opacity(0.8))
                                 .accessibilityIdentifier("rejectedMark")
                         }
                     }
@@ -181,23 +194,37 @@ struct ViewerView: View {
                 Color.clear.frame(width: 44, height: 44)
             }
             .padding(.horizontal, 8)
-            .background(.ultraThinMaterial.opacity(0.6))
+            .viewerBar()
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { topBar = $0 }
 
             Spacer()
 
-            HStack(spacing: 36) {
+            HStack(spacing: 16) {
                 Button {
-                    share()
-                } label: {
-                    if preparingShare {
-                        ProgressView()
+                    guard let item = currentItem else { return }
+                    if VideoPlan.isEdited(item.media) {
+                        askingWhich = item
                     } else {
-                        Image(systemName: "square.and.arrow.up")
+                        share(item)
                     }
+                } label: {
+                    Group {
+                        if preparing != nil {
+                            ProgressView()
+                        } else {
+                            Image(systemName: "square.and.arrow.up")
+                        }
+                    }
+                    .viewerButton()
                 }
                 .accessibilityLabel("Share")
-                .disabled(preparingShare)
+                .accessibilityIdentifier("share")
+                .disabled(preparing != nil)
+                .confirmationDialog("Share", isPresented: Binding(get: { askingWhich != nil }, set: { if !$0 { askingWhich = nil } }),
+                                    titleVisibility: .visible, presenting: askingWhich) { item in
+                    Button("Edited") { shareEdited(item) }
+                    Button("Original") { share(item) }
+                }
 
                 // the heart: only from a MatPhoto that has favorites in its API
                 if let item = currentItem, let favorite = item.media.favorite {
@@ -205,6 +232,7 @@ struct ViewerView: View {
                         run { try await library.setFavorite(item, !favorite) }
                     } label: {
                         Image(systemName: favorite ? "heart.fill" : "heart")
+                            .viewerButton()
                     }
                     .accessibilityLabel(favorite ? "Favorite" : "Not a favorite")
                     .accessibilityIdentifier("favorite")
@@ -214,6 +242,7 @@ struct ViewerView: View {
                     showInfo.toggle()
                 } label: {
                     Image(systemName: "info.circle")
+                        .viewerButton()
                 }
                 .accessibilityLabel("Info")
                 .accessibilityIdentifier("info")
@@ -225,17 +254,23 @@ struct ViewerView: View {
                         run { try await library.setRejected(item, !item.media.isRejected) }
                     } label: {
                         Image(systemName: item.media.isRejected ? "hand.thumbsdown.fill" : "hand.thumbsdown")
+                            .viewerButton()
                     }
                     .accessibilityLabel(Text(item.media.isRejected ? String(localized: "Undo rejection") : String(localized: "Reject")))
                     .accessibilityIdentifier("rejectButton")
 
-                    more(item)
+                    if isTrashing {
+                        ProgressView()
+                            .viewerButton()
+                    } else {
+                        more(item)
+                    }
                 }
             }
             .font(.title3)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-            .background(.ultraThinMaterial.opacity(0.6))
+            .padding(.vertical, 2)
+            .viewerBar()
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { bottomBar = $0 }
         }
         .foregroundStyle(.white)
@@ -248,7 +283,7 @@ struct ViewerView: View {
             }
 
             Menu("Add to a list", systemImage: "text.badge.plus") {
-                ForEach(library.index.lists.filter { $0.library == item.library && !$0.list.isSmart }) { entry in
+                ForEach(library.lists(of: item.library).filter { !$0.list.isSmart }) { entry in
                     Button(entry.list.name) {
                         run { try await library.add([item], to: entry) }
                     }
@@ -274,10 +309,12 @@ struct ViewerView: View {
             }
 
             Button("Move to trash", systemImage: "trash", role: .destructive) {
-                confirmTrash = true
+                trashing = item
             }
+            .tint(.red)
         } label: {
             Image(systemName: "ellipsis.circle")
+                .viewerButton()
         }
         .accessibilityLabel("More")
         .accessibilityIdentifier("more")
@@ -289,16 +326,48 @@ struct ViewerView: View {
         withAnimation(.easeInOut(duration: 0.25)) { current = items[index + offset].id }
     }
 
-    /// A photo that left what the viewer shows (into the trash, off the list): the next one comes, the viewer closes after the last.
+    /// The same with VoiceOver, a swipe up or down on the photo: it goes on with the photo shown then, once that is on the screen.
+    private func stepSpoken(_ offset: Int) {
+        let before = current
+        step(offset)
+        guard current != before, let shown = current else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            if current == shown { focused = shown }
+        }
+    }
+
+    /// A photo that left what the viewer shows (into the trash, off the list); after the last one the viewer closes.
     private func drop(_ item: PhotoItem) {
-        guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
-        items.remove(at: index)
-        guard !items.isEmpty else {
+        let left = Self.remove(item.id, from: items, current: current)
+        guard !left.items.isEmpty else {
             dismiss()
             return
         }
 
-        current = items[min(index, items.count - 1)].id
+        items = left.items
+        if left.current != current {
+            current = left.current
+        }
+    }
+
+    /// The photos without one of them and the photo shown then: the next one when it was that one (the one before it when it was the last). Any other photo
+    /// shown stays: it may take MatPhoto a while to move a file, and the person has gone on.
+    static func remove(_ id: String, from items: [PhotoItem], current: String?) -> (items: [PhotoItem], current: String?) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return (items, current) }
+        var left = items
+        left.remove(at: index)
+        guard current == nil || current == id else { return (left, current) }
+        return (left, left.isEmpty ? nil : left[min(index, left.count - 1)].id)
+    }
+
+    private func trash(_ item: PhotoItem) {
+        isTrashing = true
+        run {
+            defer { isTrashing = false }
+            try await library.trash([item])
+            drop(item)
+        }
     }
 
     private func run(_ work: @escaping @MainActor () async throws -> Void) {
@@ -306,46 +375,81 @@ struct ViewerView: View {
             do {
                 try await work()
             } catch {
-                failure = error.localizedDescription
+                failure = ErrorText.of(error)
             }
         }
     }
 
     /// Shares the original (what the camera made, the development of MatPhoto is not in it), loaded into a temporary file first.
-    private func share() {
-        guard let item = currentItem else {
-            return
-        }
+    private func share(_ item: PhotoItem) {
+        prepare { try await OriginalFiles.load(item, api: api) }
+    }
 
-        preparingShare = true
-        Task {
-            defer { preparingShare = false }
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Share", isDirectory: true)
-            try? FileManager.default.removeItem(at: folder)
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let file = folder.appendingPathComponent(item.media.fileName)
-            guard let (temp, response) = try? await URLSession.shared.download(for: api.original(item.library, item.media.id)),
-                  (response as? HTTPURLResponse)?.statusCode == 200 else {
-                return
-            }
-
-            try? FileManager.default.moveItem(at: temp, to: file)
-            sharing = ShareFile(url: file)
+    /// Shares a video as it was edited in MatPhoto. MatPhoto may have to make it first, for minutes: `makingNote` says how far it is.
+    private func shareEdited(_ item: PhotoItem) {
+        made = nil
+        isMaking = true
+        prepare {
+            defer { isMaking = false }
+            return try await OriginalFiles.loadEdited(item, api: api) { made = $0 }
         }
     }
 
+    private func prepare(_ load: @escaping @MainActor () async throws -> URL) {
+        preparing = Task { @MainActor in
+            defer { preparing = nil }
+            do {
+                sharing = ShareFile(url: try await load())
+            } catch {
+                failure = ErrorText.of(error)
+            }
+        }
+    }
+
+    private var makingNote: some View {
+        VStack(spacing: 12) {
+            ProgressView()
+            if case .preparing(let percent?, _) = made {
+                Text("Preparing the video … \((Double(percent) / 100).formatted(.percent))")
+            } else {
+                Text("Preparing the video …")
+            }
+            Button("Cancel") { preparing?.cancel() }
+                .buttonStyle(.bordered)
+        }
+        .tint(.white)
+        .padding(24)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("makingVideo")
+    }
+
     static func title(_ item: PhotoItem) -> String {
-        guard let date = LibraryIndex.dayFormatter.date(from: item.media.day) else {
+        guard let date = CameraTime.day(item.media.day) else {
             return item.media.day
         }
 
-        return date.formatted(.dateTime.day().month(.wide).year())
+        return date.formatted(CameraTime.style().day().month(.wide).year())
     }
 
     static func subtitle(_ item: PhotoItem) -> String {
         let time = item.media.takenDate.count >= 16 ? String(item.media.takenDate.dropFirst(11).prefix(5)) : ""
         let album = item.media.albumPath.split(separator: "/").last.map(String.init) ?? ""
         return [time, album].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+extension View {
+    /// The ground of a bar of the viewer: dark enough for its white writing over snow, too.
+    fileprivate func viewerBar() -> some View {
+        background(.ultraThinMaterial)
+            .background(Color.black.opacity(0.45))
+    }
+
+    /// What a finger hits of a symbol in the bars.
+    fileprivate func viewerButton() -> some View {
+        frame(width: 44, height: 44)
+            .contentShape(Rectangle())
     }
 }
 
@@ -372,29 +476,51 @@ struct ViewerPage: View {
     @Binding var zoomed: Bool
     /// The band of the screen (global) between the bars of the viewer, nil when they are hidden: a video plays inside it.
     var bars: ClosedRange<CGFloat>?
+    let focused: AccessibilityFocusState<String?>.Binding
+    /// To the photo before (-1) or after (1), as VoiceOver asks for it.
+    let step: (Int) -> Void
     let tap: () -> Void
 
-    @State private var image: UIImage?
+    @State private var picture = ShownPicture()
+    /// The preview did not come (it is asked for again by itself).
+    @State private var failed = false
+    /// Counts "Try again".
+    @State private var tries = 0
     @State private var playing = false
     /// The page from top to bottom on the screen (global; not its x: that changes with every swipe).
     @State private var frame: ClosedRange<CGFloat> = 0...0
 
-    /// What the bars cover of this page.
-    private var videoInsets: EdgeInsets {
-        guard let bars, frame.upperBound > frame.lowerBound else { return EdgeInsets() }
+    /// What the bars cover of this page. A video lies between them, also its still picture before it plays: it would jump otherwise.
+    private var videoInsets: EdgeInsets { Self.insets(video: item.media.isVideo, bars: bars, frame: frame) }
+
+    static func insets(video: Bool, bars: ClosedRange<CGFloat>?, frame: ClosedRange<CGFloat>) -> EdgeInsets {
+        guard video, let bars, frame.upperBound > frame.lowerBound else { return EdgeInsets() }
         return EdgeInsets(top: max(0, min(bars.lowerBound, frame.upperBound) - frame.lowerBound), leading: 0,
                           bottom: max(0, frame.upperBound - max(min(bars.upperBound, frame.upperBound), frame.lowerBound)), trailing: 0)
     }
 
     var body: some View {
         ZStack {
-            if item.media.isVideo && playing {
-                VideoPage(url: api.play(item.library, item.media.id), headers: api.authorizationHeaders, isCurrent: isCurrent)
-                    .padding(videoInsets)
-                    .animation(.easeInOut(duration: 0.2), value: bars)
-            } else {
-                ZoomableImage(image: image, zoomed: $zoomed, onTap: tap)
-                if item.media.isVideo {
+            // (the still picture stays until the player over it has one)
+            ZoomableImage(image: picture.image, zoomed: $zoomed, onTap: tap)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(ThumbnailTile.spoken(item))
+                .accessibilityAddTraits(.isImage)
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: step(1)
+                    case .decrement: step(-1)
+                    @unknown default: break
+                    }
+                }
+                .accessibilityAction(named: bars == nil ? Text("Show the buttons") : Text("Hide the buttons"), tap)
+                .accessibilityFocused(focused, equals: item.id)
+                .accessibilityIdentifier("viewerPhoto")
+                .accessibilityHidden(!isCurrent || playing)
+            if item.media.isVideo {
+                if playing {
+                    VideoPage(item: item, api: api, tap: tap)
+                } else if !zoomed {
                     Button {
                         playing = true
                     } label: {
@@ -404,64 +530,85 @@ struct ViewerPage: View {
                             .shadow(radius: 6)
                     }
                     .accessibilityLabel("Play")
+                    .accessibilityHidden(!isCurrent)
                 }
             }
+
+            if !playing { pictureState }
         }
+        .padding(videoInsets)
+        .animation(.easeInOut(duration: 0.2), value: bars)
         .onGeometryChange(for: ClosedRange<CGFloat>.self) { proxy in
             let global = proxy.frame(in: .global)
             return global.minY...max(global.minY, global.maxY)
         } action: { frame = $0 }
-        .task(id: item.id) {
-            let thumbKey = ImagePipeline.key(item, .thumb)
-            if image == nil {
-                image = ImagePipeline.shared.cached(thumbKey)
-            }
-
-            if image == nil {
-                image = await ImagePipeline.shared.image(api.picture(item.library, item.media.id, .thumb), key: thumbKey, maxPixel: 360)
-            }
-
-            if let preview = await ImagePipeline.shared.image(api.picture(item.library, item.media.id, .preview), key: ImagePipeline.key(item, .preview), maxPixel: 2400) {
-                image = preview
-            }
-        }
+        .onAppear(perform: showKept)
+        .task(id: ImagePipeline.key(item, .preview) + "#\(tries)") { await load() }
+        .onDisappear { picture.image = nil }
         .onChange(of: isCurrent) { _, current in
             if !current {
                 playing = false
             }
         }
     }
-}
 
-/// A video of MatPhoto, played from the server (with the token in the header of the player). Played with sound also when the iPhone is on silent (it was
-/// started by a tap on Play, as in Photos); music of another app pauses and goes on afterwards.
-struct VideoPage: View {
-    let url: URL
-    let headers: [String: String]
-    let isCurrent: Bool
-    @State private var player: AVPlayer?
-
-    var body: some View {
-        VideoPlayer(player: player)
-            .onAppear {
-                let session = AVAudioSession.sharedInstance()
-                try? session.setCategory(.playback, mode: .moviePlayback)
-                try? session.setActive(true)
-                let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
-                let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
-                self.player = player
-                player.play()
-            }
-            .onDisappear {
-                player?.pause()
-                player = nil
-                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-            }
-            .onChange(of: isCurrent) { _, current in
-                if !current {
-                    player?.pause()
+    /// A black page says nothing: that the photo is on its way, or that it did not come. With the thumbnail there already only a small button.
+    @ViewBuilder
+    private var pictureState: some View {
+        if picture.image == nil {
+            if failed {
+                VStack(spacing: 14) {
+                    Label("Not reachable", systemImage: "wifi.exclamationmark")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                    retryButton
                 }
+            } else {
+                ProgressView()
+                    .controlSize(.large)
+                    .tint(.white)
             }
+        } else if failed && !zoomed && bars != nil {
+            VStack {
+                Spacer()
+                retryButton
+            }
+            // (a video lies between the bars already)
+            .padding(.bottom, (item.media.isVideo ? 0 : Self.insets(video: true, bars: bars, frame: frame).bottom) + 12)
+        }
+    }
+
+    private var retryButton: some View {
+        Button("Try again") { tries += 1 }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .background(.white.opacity(0.18), in: Capsule())
+            .accessibilityHidden(!isCurrent)
+            .accessibilityIdentifier("photoTryAgain")
+    }
+
+    private func showKept() {
+        guard picture.image == nil else { return }
+        picture.image = ImagePipeline.shared.cached(ImagePipeline.key(item, .preview)) ?? ImagePipeline.shared.cached(ImagePipeline.key(item, .thumb))
+    }
+
+    /// The thumbnail at once, the preview as soon as it is there. (Held only while the page is on the screen: a preview takes 15 MB – `ShownPicture`.)
+    private func load() async {
+        failed = false
+        let preview = await PictureRetry.untilThere(failed: { failed = true }) {
+            if picture.image == nil {
+                let thumb = await ImagePipeline.shared.image(api.picture(item.library, item.media.id, .thumb), key: ImagePipeline.key(item, .thumb), maxPixel: 360)
+                guard !Task.isCancelled else { return nil }
+                picture.image = thumb
+            }
+
+            return await ImagePipeline.shared.image(api.picture(item.library, item.media.id, .preview), key: ImagePipeline.key(item, .preview), maxPixel: 2400)
+        }
+        guard !Task.isCancelled, let preview else { return }
+        failed = false
+        picture.image = preview
     }
 }
 
@@ -485,28 +632,16 @@ struct InfoSheet: View {
         library.current(opened) ?? opened
     }
 
-    private var marks: Marks {
-        item.media.marks ?? Marks()
-    }
-
-    /// The date of the API is the local time of the camera without a zone: read as it is, shown in the words of the language.
-    private static let takenFormat: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm"
-        return formatter
-    }()
-
     var body: some View {
         NavigationStack {
             List {
-                MarksSection(marks: marks, editable: library.canWrite(item.library)) { changed in
+                MarksSection(marks: library.marks(of: item), editable: library.canWrite(item.library)) { change in
                     let item = item
                     Task { @MainActor in
                         do {
-                            try await library.setMarks(item, changed)
+                            try await library.changeMarks(item, change)
                         } catch {
-                            failure = error.localizedDescription
+                            failure = ErrorText.of(error)
                         }
                     }
                 }
@@ -514,9 +649,9 @@ struct InfoSheet: View {
                 FacesSection(item: item, library: library)
 
                 Section {
-                    LabeledContent("Taken", value: takenText)
+                    LabeledContent("Taken", value: Self.takenText(item.media.takenDate))
                     LabeledContent("File", value: item.media.fileName)
-                    LabeledContent("Album", value: item.media.albumPath.isEmpty ? "–" : item.media.albumPath)
+                    LabeledContent("Album", value: library.albumText(of: item))
                     if let width = item.media.width, let height = item.media.height, width > 0 {
                         LabeledContent("Size", value: "\(width) × \(height)" + (item.media.size.map { " · " + ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? ""))
                     }
@@ -528,7 +663,7 @@ struct InfoSheet: View {
                         if let lens = item.media.lensModel, !lens.isEmpty {
                             Text(lens).foregroundStyle(.secondary)
                         }
-                        if let exposure = exposureText {
+                        if let exposure = Self.exposureText(of: item.media) {
                             Text(exposure).foregroundStyle(.secondary)
                         }
                     }
@@ -540,9 +675,8 @@ struct InfoSheet: View {
                     }
                 }
 
-                if let latitude = item.media.latitude, let longitude = item.media.longitude {
+                if let place = Self.place(of: item.media) {
                     Section("Place") {
-                        let place = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
                         Map(initialPosition: .region(MKCoordinateRegion(center: place, latitudinalMeters: 3000, longitudinalMeters: 3000))) {
                             Marker(item.media.fileName, coordinate: place)
                         }
@@ -572,12 +706,8 @@ struct InfoSheet: View {
         }
     }
 
-    private var takenText: String {
-        if let date = Self.takenFormat.date(from: String(item.media.takenDate.prefix(16))) {
-            return date.formatted(date: .long, time: .shortened)
-        }
-
-        return String(item.media.takenDate.replacingOccurrences(of: "T", with: " ").prefix(16))
+    static func takenText(_ taken: String) -> String {
+        CameraTime.moment(taken)?.formatted(CameraTime.style(date: .long, time: .shortened)) ?? String(taken.replacingOccurrences(of: "T", with: " ").prefix(16))
     }
 
     private var cameraText: String? {
@@ -594,21 +724,31 @@ struct InfoSheet: View {
         return parts.joined(separator: " ")
     }
 
-    private var exposureText: String? {
+    /// The exposure as a camera says it. A fact no camera has (a damaged file) is left out: a number larger than an `Int` ended the app.
+    static func exposureText(of media: Media) -> String? {
         var parts: [String] = []
-        if let f = item.media.fNumber, f > 0 {
+        if let f = media.fNumber, f > 0 {
             parts.append(String(format: "ƒ/%.1f", f))
         }
-        if let t = item.media.exposureTime, t > 0 {
-            parts.append(t >= 1 ? String(format: "%.1f s", t) : "1/\(Int((1 / t).rounded())) s")
+        if let t = media.exposureTime, t >= 1 {
+            parts.append(String(format: "%.1f s", t))
+        } else if let t = media.exposureTime, t > 0, let part = Int(exactly: (1 / t).rounded()) {
+            parts.append("1/\(part) s")
         }
-        if let iso = item.media.iso, iso > 0 {
+        if let iso = media.iso, iso > 0 {
             parts.append("ISO \(iso)")
         }
-        if let focal = item.media.focalLength, focal > 0 {
-            parts.append("\(Int(focal.rounded())) mm")
+        if let focal = media.focalLength, focal > 0, let length = Int(exactly: focal.rounded()) {
+            parts.append("\(length) mm")
         }
         return parts.isEmpty ? nil : parts.joined(separator: "  ")
+    }
+
+    /// Where it was taken. A place outside of the world (a damaged file) is none; the map is not asked to show it.
+    static func place(of media: Media) -> CLLocationCoordinate2D? {
+        guard let latitude = media.latitude, let longitude = media.longitude else { return nil }
+        let place = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+        return CLLocationCoordinate2DIsValid(place) ? place : nil
     }
 }
 

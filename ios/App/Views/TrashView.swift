@@ -8,22 +8,30 @@ struct TrashView: View {
 
     @State private var items: [TrashItem] = []
     @State private var loaded = false
+    /// Why the trash could not be read, while nothing of it is known.
+    @State private var unread: String?
     @State private var selection: Set<String> = []
     @State private var editMode: EditMode = .inactive
     @State private var confirmEmpty = false
     @State private var working = false
+    @State private var progress: WorkProgress?
     @State private var failure: String?
 
     var body: some View {
         Group {
-            if loaded && items.isEmpty {
+            if !loaded, let unread {
+                FailedPage(text: unread) {
+                    self.unread = nil
+                    await load()
+                }
+            } else if loaded && items.isEmpty {
                 ContentUnavailableView("The trash is empty", systemImage: "trash", description: Text("Photos you move to the trash wait here until it is emptied."))
             } else {
                 List(selection: $selection) {
                     ForEach(items) { item in
-                        TrashRow(item: item)
+                        TrashRow(item: item, library: lib.name)
                             .swipeActions(edge: .leading) {
-                                if lib.canWrite {
+                                if lib.canWrite && !working {
                                     Button("Restore", systemImage: "arrow.uturn.backward") { restore([item.id]) }
                                         .tint(.green)
                                 }
@@ -31,11 +39,14 @@ struct TrashView: View {
                     }
                 }
                 .matReadableWidth()
+                .matGroupedBackground()
                 .environment(\.editMode, $editMode)
             }
         }
         .overlay {
-            if !loaded || working {
+            if working {
+                WorkingOverlay(progress: progress)
+            } else if !loaded && unread == nil {
                 ProgressView()
             }
         }
@@ -48,14 +59,16 @@ struct TrashView: View {
                         editMode = editMode.isEditing ? .inactive : .active
                         selection = []
                     }
+                    .disabled(working)
                 }
                 ToolbarItemGroup(placement: .bottomBar) {
                     if editMode.isEditing {
                         Button("Restore") { restore(Array(selection)) }
-                            .disabled(selection.isEmpty)
+                            .disabled(selection.isEmpty || working)
                     }
                     Spacer()
-                    Button("Empty trash", role: .destructive) { confirmEmpty = true }
+                    Button("Empty trash", role: .destructive, action: askToEmpty)
+                        .disabled(working)
                 }
             }
         }
@@ -63,7 +76,7 @@ struct TrashView: View {
         .refreshable { await load() }
         .confirmationDialog("Empty the trash?", isPresented: $confirmEmpty, titleVisibility: .visible) {
             Button("Delete \(items.count) photos for good", role: .destructive) {
-                run { try await library.emptyTrash(of: lib.id) }
+                run { try await library.emptyTrash(of: lib.id, items) }
             }
         } message: {
             Text("They are deleted from the storage. This cannot be undone.")
@@ -75,23 +88,47 @@ struct TrashView: View {
         }
     }
 
-    private func load() async {
+    /// Answers whether the page shows the trash as it is now.
+    @discardableResult
+    private func load() async -> Bool {
         do {
             items = try await library.trashItems(of: lib.id).sorted { $0.deletedDate > $1.deletedDate }
         } catch {
-            failure = error.localizedDescription
+            // the page went before the answer came: it loads again when it is back
+            guard let text = ErrorText.of(error) else { return false }
+            if loaded {
+                failure = text
+            } else {
+                unread = text
+            }
+
+            return false
         }
 
+        unread = nil
         loaded = true
+        return true
+    }
+
+    /// Everything goes that is in the trash by then, also what others have put there since the page was loaded: it is read again, and the question names the number
+    /// of now.
+    private func askToEmpty() {
+        working = true
+        progress = nil
+        Task { @MainActor in
+            defer { working = false }
+            confirmEmpty = await load() && !items.isEmpty
+        }
     }
 
     private func restore(_ ids: [String]) {
         guard !ids.isEmpty else { return }
-        run { try await library.restore(ids, in: lib.id) }
+        run { try await library.restore(ids, in: lib.id) { progress = $0 } }
     }
 
     private func run(_ work: @escaping @MainActor () async throws -> Void) {
         working = true
+        progress = nil
         Task { @MainActor in
             defer { working = false }
             do {
@@ -99,16 +136,20 @@ struct TrashView: View {
                 editMode = .inactive
                 selection = []
             } catch {
-                failure = error.localizedDescription
+                failure = ErrorText.of(error)
             }
 
             await load()
+            // what came back is no longer chosen: the same again brings the rest
+            selection.formIntersection(items.map(\.id))
         }
     }
 }
 
 struct TrashRow: View {
     let item: TrashItem
+    /// The name of the library.
+    let library: String
 
     var body: some View {
         HStack(spacing: 12) {
@@ -129,9 +170,9 @@ struct TrashRow: View {
         }
     }
 
-    /// The album it came from (its path without the file).
+    /// The album it came from (its path without the file); at the top of the library that is the one called like it.
     private var folder: String {
-        guard let slash = item.originalPath.lastIndex(of: "/") else { return "–" }
+        guard let slash = item.originalPath.lastIndex(of: "/") else { return library }
         return String(item.originalPath[..<slash])
     }
 

@@ -15,7 +15,7 @@ struct BackupProvider: TimelineProvider {
         completion(summary == nil && context.isPreview ? placeholder(in: context) : BackupEntry(date: Date(), summary: summary))
     }
 
-    /// The same state every quarter of an hour for four hours: "last backup 2 hours ago" stays true.
+    /// The same state every quarter of an hour for four hours: how old it is stays true, and whether it still holds (`BackupState`).
     func getTimeline(in context: Context, completion: @escaping (Timeline<BackupEntry>) -> Void) {
         let summary = WidgetStore.backup()
         let now = Date()

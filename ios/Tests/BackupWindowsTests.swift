@@ -38,6 +38,14 @@ final class BackupWindowsTests: XCTestCase {
         XCTAssertEqual(windows.backUpNow(now: now), .submit)
     }
 
+    /// iOS ended the night in the middle of a video for the NAS; in the next time it gave, the backup only finished that one file.
+    func testABackupOntoANASThatIOSEndedGoesOnInTheNextTime() {
+        XCTAssertTrue(BackupWindows.restarts(cancelled: true, recount: false, mayWork: true), "there is time again")
+        XCTAssertFalse(BackupWindows.restarts(cancelled: true, recount: false, mayWork: false))
+        XCTAssertFalse(BackupWindows.restarts(cancelled: false, recount: false, mayWork: true), "it was done")
+        XCTAssertTrue(BackupWindows.restarts(cancelled: false, recount: true, mayWork: true), "new photos came while the last file went")
+    }
+
     func testTwoTapsBeforeTheTaskStartsAskOnceAndARefusedRequestMayBeAskedAgain() {
         var windows = BackupWindows()
         _ = windows.becameActive()
@@ -88,6 +96,60 @@ final class BackupWindowsTests: XCTestCase {
         XCTAssertFalse(windows.taskEnded("processing", now: now), "already closed: no hand-over while open")
         XCTAssertFalse(windows.sendsDirectly(now: now))
         XCTAssertTrue(windows.mayWork(now: now))
+    }
+
+    // MARK: - iOS ends the time
+
+    func testAfterIOSEndedTheTimeNothingNewBeginsUntilItGivesTimeAgain() {
+        var windows = BackupWindows()
+        XCTAssertTrue(windows.taskStarted("processing", until: now.addingTimeInterval(3600)))
+        XCTAssertFalse(windows.stopping)
+        XCTAssertTrue(windows.taskEnded("processing", expired: true, now: now))
+        XCTAssertTrue(windows.stopping)
+        XCTAssertFalse(windows.mayWork(now: now))
+
+        // the night of the report: the uploads handed over finish later, iOS wakes the app for them – the next photos may be prepared
+        windows.sessionWoke()
+        XCTAssertFalse(windows.stopping)
+
+        XCTAssertTrue(windows.taskStarted("refresh", until: now.addingTimeInterval(30)))
+        XCTAssertTrue(windows.taskEnded("refresh", expired: true, now: now))
+        XCTAssertTrue(windows.taskStarted("processing", until: now.addingTimeInterval(3600)), "the next background task")
+        XCTAssertTrue(windows.mayWork(now: now))
+        XCTAssertTrue(windows.taskEnded("processing", expired: true, now: now))
+        _ = windows.becameActive()
+        XCTAssertFalse(windows.stopping)
+        XCTAssertTrue(windows.mayWork(now: now))
+    }
+
+    func testAWindowThatEndsWhileAnotherIsOpenStopsNothing() {
+        var windows = BackupWindows()
+        XCTAssertTrue(windows.taskStarted("refresh", until: now.addingTimeInterval(30)))
+        XCTAssertTrue(windows.taskStarted("processing", until: now.addingTimeInterval(3600)))
+        XCTAssertFalse(windows.taskEnded("refresh", expired: true, now: now))
+        XCTAssertFalse(windows.stopping)
+        XCTAssertTrue(windows.mayWork(now: now))
+
+        // a wake of the session meanwhile changes nothing either
+        windows.sessionWoke()
+        XCTAssertTrue(windows.mayWork(now: now))
+        XCTAssertEqual(windows.deadline(now: now), now.addingTimeInterval(3600))
+        XCTAssertTrue(windows.taskEnded("processing", now: now), "done in time")
+        XCTAssertFalse(windows.stopping)
+    }
+
+    func testAContinuedTaskIOSEndsStopsTheBackupOnlyWhenTheAppWasLeft() {
+        var windows = BackupWindows()
+        _ = windows.becameActive()
+        XCTAssertTrue(windows.continuedStarted("a"))
+        XCTAssertFalse(windows.continuedEnded("a", expired: true, now: now))
+        XCTAssertFalse(windows.stopping, "the app is open: the backup goes on in it")
+        XCTAssertTrue(windows.mayWork(now: now))
+
+        XCTAssertTrue(windows.continuedStarted("b"))
+        XCTAssertFalse(windows.enteredBackground(now: now))
+        XCTAssertTrue(windows.continuedEnded("b", expired: true, now: now))
+        XCTAssertTrue(windows.stopping)
     }
 
     func testTheRunShownIsOneAndTheContinuedRunIsNeverReplaced() {

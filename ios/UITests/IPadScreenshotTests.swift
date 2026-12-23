@@ -64,15 +64,25 @@ final class IPadScreenshotTests: IPadScreenshotCase {
         sleep(3)
         shot(app, "ipad-06-viewer-info-across-\(look)")
 
+        // the photo lies beside its info, and swiping goes on there photo by photo
+        let closeInfo = app.buttons["closeInfo"], photo = shownPhoto(app)
+        let first = photo.label
+        XCTAssertLessThanOrEqual(photo.frame.maxX, closeInfo.frame.minX, "held across, the info lies over the photo")
+        photo.swipeLeft()
+        sleep(2)
+        let next = shownPhoto(app).label
+        XCTAssertNotEqual(next, first, "a swipe beside the info goes to the next photo")
+        shot(app, "ipad-06b-viewer-info-next-across-\(look)")
+
         // upright: the photo and its info narrower, then the timeline
         XCUIDevice.shared.orientation = .portrait
         sleep(3)
         shot(app, "ipad-07-viewer-info-upright-\(look)")
-        let closeInfo = app.buttons["closeInfo"]
-        if closeInfo.exists {
-            closeInfo.tap()
-            sleep(1)
-        }
+        XCTAssertEqual(shownPhoto(app).label, next, "turned, the photo stays")
+        XCTAssertLessThanOrEqual(shownPhoto(app).frame.maxX, closeInfo.frame.minX, "upright, the info lies over the photo")
+        closeInfo.tap()
+        sleep(1)
+        XCTAssertEqual(shownPhoto(app).label, next, "without its info the photo stays")
         app.buttons["closeViewer"].tap()
         XCTAssertTrue(app.buttons["closeViewer"].waitForNonExistence(timeout: 5), "the viewer did not close")
         sleep(2)
@@ -94,5 +104,11 @@ final class IPadScreenshotTests: IPadScreenshotCase {
 
     private func tile(_ app: XCUIApplication) -> XCUIElement {
         item(app, "tile")
+    }
+
+    /// The photo on the screen. The pages beside it are found as well: XCUITest lists what the app hides from VoiceOver, too.
+    private func shownPhoto(_ app: XCUIApplication) -> XCUIElement {
+        let pages = app.descendants(matching: .any).matching(identifier: "viewerPhoto").allElementsBoundByIndex
+        return pages.first(where: \.isHittable) ?? item(app, "viewerPhoto")
     }
 }

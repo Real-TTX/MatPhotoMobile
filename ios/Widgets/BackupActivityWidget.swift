@@ -7,11 +7,11 @@ import WidgetKit
 struct BackupActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: BackupActivityAttributes.self) { context in
-            BackupActivityLockView(name: context.attributes.name, state: context.state)
+            BackupActivityLockView(name: context.attributes.name, state: context.state.shown(isStale: context.isStale))
                 .activityBackgroundTint(nil)
                 .widgetURL(URL(string: "matphoto://backup"))
         } dynamicIsland: { context in
-            let state = context.state
+            let state = context.state.shown(isStale: context.isStale)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     HStack(spacing: 8) {

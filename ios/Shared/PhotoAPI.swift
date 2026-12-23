@@ -2,7 +2,7 @@ import Foundation
 import MatKit
 import UniformTypeIdentifiers
 
-// The API for apps of MatPhoto (`/api/apps/v1`, ThixPhoto's docs/MATPHOTO-API.md) as far as this app uses it. Every field the app does not need is left out;
+// The API for apps of MatPhoto (`/api/apps/v1`, MatPhotoDesktop's docs/MATPHOTO-API.md) as far as this app uses it. Every field the app does not need is left out;
 // what the server may leave empty is optional.
 
 struct Library: Codable, Identifiable, Hashable, Sendable {
@@ -63,9 +63,32 @@ struct Marks: Codable, Hashable, Sendable {
     }
 }
 
+/// A video and what was done to it in MatPhoto (nil from an older one). The file stays as the camera made it: whoever plays it has to go by this.
 struct VideoFacts: Codable, Hashable, Sendable {
+    /// How long the file is.
     let durationMs: Int?
     let play: String?
+    /// The part that is left of it, in milliseconds.
+    var trimStartMs: Int? = nil
+    var trimEndMs: Int? = nil
+    /// Its sound was taken away.
+    var mute: Bool? = nil
+    /// Quarter turns to the right (0 to 3); mirrored after that.
+    var rotation: Int? = nil
+    var flipHorizontal: Bool? = nil
+
+    /// The part that is shown of a file of this length, as every page of MatPhoto reads it (`videoRange`): an end behind that of the file is none, and a part of
+    /// less than a tenth of a second is all of it. No end: up to the end of a file nobody has measured.
+    func part(of length: Int?) -> (start: Int, end: Int?) {
+        let length = length.flatMap { $0 > 0 ? $0 : nil }
+        let start = max(0, trimStartMs ?? 0)
+        let end = trimEndMs.flatMap { $0 < length ?? .max ? $0 : nil } ?? length
+        if let end, end - start < 100 { return (0, length) }
+        return (start, end)
+    }
+
+    /// Turned or mirrored: the player of the iPhone can do neither, MatPhoto makes a file of its own for it.
+    var isTurned: Bool { (rotation ?? 0) % 4 != 0 || flipHorizontal == true }
 }
 
 struct Media: Codable, Identifiable, Hashable, Sendable {
@@ -102,7 +125,12 @@ struct Media: Codable, Identifiable, Hashable, Sendable {
     /// The day it was taken (`2024-07-14`), as MatPhoto has it: the local time of the camera, no zone.
     var day: String { String(takenDate.prefix(10)) }
 
-    var duration: Int? { durationMs ?? video?.durationMs }
+    /// How long it plays, in milliseconds: without what was cut off a video.
+    var duration: Int? {
+        let length = durationMs ?? video?.durationMs
+        guard let part = video?.part(of: length), let end = part.end else { return length }
+        return end - part.start
+    }
 }
 
 struct MediaPage: Decodable, Sendable {
@@ -111,13 +139,12 @@ struct MediaPage: Decodable, Sendable {
     let revision: Int64
 }
 
+/// What changed in a library since a revision. (`collectionsChanged` is left out: it does not name every change of a list – `PhotoLibrary.update`.)
 struct Changes: Decodable, Sendable {
     let items: [Media]
     let deleted: [String]
     let albums: [String]
     let revision: Int64
-    /// A list of the library was made, changed or deleted (by anyone).
-    var collectionsChanged: Bool? = nil
 }
 
 struct Album: Codable, Hashable, Sendable {
@@ -138,12 +165,14 @@ struct PhotoList: Codable, Identifiable, Hashable, Sendable {
     var isSmart: Bool { smartFilter != nil }
 }
 
-/// The filter of a smart list (ThixPhoto's and MatPhoto's `MarkFilter`). Every field is kept as it came – also those the app does not know.
+/// The filter of a smart list (MatPhoto's and MatPhoto Desktop's `MarkFilter`). Every field is kept as it came – also those the app does not know.
 struct SmartFilter: Codable, Hashable, Sendable {
     let fields: [String: JSONValue]
+    private let asks: Asks
 
     init(from decoder: Decoder) throws {
         fields = try decoder.singleValueContainer().decode([String: JSONValue].self)
+        asks = Asks(fields)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -151,57 +180,91 @@ struct SmartFilter: Codable, Hashable, Sendable {
         try container.encode(fields)
     }
 
-    private func text(_ key: String) -> String? {
-        if case .string(let value) = fields[key], !value.isEmpty { return value }
-        return nil
-    }
-
     /// A filter by flag *Abgelehnt* shows the rejected photos as they are (never dimmed, never hidden).
-    var asksForRejected: Bool { text("flag") == "reject" }
+    var asksForRejected: Bool { asks.flag == "reject" }
 
-    private func number(_ key: String) -> Double? {
-        if case .number(let value) = fields[key] { return value }
-        return nil
-    }
-
-    /// Whether a photo belongs to the list – as MatPhoto evaluates it: the search in file name, album, keywords, title, caption and camera.
+    /// Whether a photo belongs to the list, as MatPhoto evaluates it (`LibraryService.Filter`): each word of the search anywhere in the album, the file name, the
+    /// title, the caption, the creator, the camera, the lens or a keyword; a keyword that begins like that ("Family" finds "Family|Julius"); a camera with the
+    /// last word asked for.
     func matches(_ media: Media) -> Bool {
         let marks = media.marks
-        if let search = text("search")?.lowercased() {
-            let haystack = [media.fileName, media.albumPath, marks?.title ?? "", marks?.caption ?? "", media.cameraMake ?? "", media.cameraModel ?? ""]
-                + (marks?.keywords ?? [])
-            guard haystack.contains(where: { $0.lowercased().contains(search) }) else { return false }
+        var camera: String { "\(media.cameraMake ?? "") \(media.cameraModel ?? "")" }
+        if !asks.words.isEmpty {
+            // (one text to look through: a word has no line break in it)
+            let texts = [media.albumPath.isEmpty ? media.fileName : "\(media.albumPath)/\(media.fileName)", marks?.title ?? "", marks?.caption ?? "",
+                         marks?.creator ?? "", camera, media.lensModel ?? ""] + (marks?.keywords ?? [])
+            let text = texts.joined(separator: "\n").lowercased()
+            guard asks.words.allSatisfy({ text.contains($0) }) else { return false }
         }
 
-        if let minimum = number("minRating"), minimum > 0, Double(marks?.rating ?? 0) < minimum {
+        if Double(marks?.rating ?? 0) < asks.minRating {
             return false
         }
 
-        if let flag = text("flag"), (marks?.flag ?? "none") != flag {
+        if let flag = asks.flag, (marks?.flag ?? "none") != flag {
             return false
         }
 
-        if let label = text("label"), (marks?.label ?? "none") != label {
+        if let label = asks.label, (marks?.label ?? "none") != label {
             return false
         }
 
-        if let keyword = text("keyword")?.lowercased(), !(marks?.keywords ?? []).contains(where: { $0.lowercased() == keyword || $0.lowercased().hasPrefix(keyword + "|") }) {
+        if let keyword = asks.keyword, !(marks?.keywords ?? []).contains(where: { $0.lowercased().hasPrefix(keyword) }) {
             return false
         }
 
-        if let camera = text("camera")?.lowercased(), !"\(media.cameraMake ?? "") \(media.cameraModel ?? "")".lowercased().contains(camera) {
+        if let word = asks.camera, !camera.lowercased().contains(word) {
             return false
         }
 
-        if let from = text("takenFrom"), media.day < String(from.prefix(10)) {
+        if let from = asks.from, media.day < from {
             return false
         }
 
-        if let to = text("takenTo"), media.day > String(to.prefix(10)) {
+        if let to = asks.to, media.day > to {
             return false
         }
 
         return true
+    }
+
+    /// What the fields ask for, read once: a filter is held against every photo of its library. Nil and 0 ask for nothing.
+    private struct Asks: Hashable, Sendable {
+        let words: [String]
+        let minRating: Double
+        let flag: String?
+        let label: String?
+        let keyword: String?
+        let camera: String?
+        let from: String?
+        let to: String?
+
+        init(_ fields: [String: JSONValue]) {
+            func text(_ key: String) -> String? {
+                guard case .string(let value) = fields[key] else { return nil }
+                let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                return text.isEmpty ? nil : text
+            }
+
+            func words(_ key: String) -> [String] {
+                (text(key) ?? "").lowercased().split(separator: " ").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            }
+
+            // (MatPhoto looks at no more than eight)
+            self.words = Array(words("search").prefix(8))
+            if case .number(let value) = fields["minRating"] {
+                minRating = min(max(value, 0), 5)
+            } else {
+                minRating = 0
+            }
+
+            flag = text("flag")
+            label = text("label")
+            keyword = text("keyword")?.lowercased()
+            camera = words("camera").last
+            from = text("takenFrom").map { String($0.prefix(10)) }
+            to = text("takenTo").map { String($0.prefix(10)) }
+        }
     }
 }
 
@@ -259,6 +322,14 @@ enum PictureKind: String, Sendable {
     case preview
 }
 
+/// The two ways MatPhoto gives a video.
+enum VideoSource: String, Sendable {
+    /// All of it as the camera made it – or what MatPhoto made of a file no browser plays.
+    case play
+    /// As it was edited in MatPhoto: cut, turned, without its sound. (A file of its own, made when somebody asks for it.)
+    case render
+}
+
 struct PhotoAPI: Sendable {
     let client: MatClient
 
@@ -275,6 +346,11 @@ struct PhotoAPI: Sendable {
         return try await client.get("libraries/\(library)/media", query: query)
     }
 
+    /// One photo as it is now (404: it is gone, or an older MatPhoto does not give a single one).
+    func photo(_ library: String, _ media: String) async throws -> Media {
+        try await client.get("libraries/\(library)/media/\(media)")
+    }
+
     func changes(_ library: String, since revision: Int64) async throws -> Changes {
         try await client.get("libraries/\(library)/changes", query: [URLQueryItem(name: "since", value: String(revision))])
     }
@@ -289,9 +365,9 @@ struct PhotoAPI: Sendable {
         return request
     }
 
-    /// The video as the server plays it (the original or its rendition).
-    func play(_ library: String, _ media: String) -> URL {
-        client.url("libraries/\(library)/media/\(media)/play")
+    /// A video as MatPhoto plays it.
+    func video(_ library: String, _ media: String, _ source: VideoSource) -> URL {
+        client.url("libraries/\(library)/media/\(media)/\(source.rawValue)")
     }
 
     func original(_ library: String, _ media: String) -> URLRequest {
@@ -323,26 +399,30 @@ struct PhotoAPI: Sendable {
         try await client.put("libraries/\(library)/media/\(media)/favorite", body: ["favorite": favorite])
     }
 
+    // What moves files is answered when the last of them is moved – a hundred onto a slow NAS take longer than the minute the other requests have.
+
     /// Moves photos into an album (made when it is not there); a name taken there gets " (2)".
     func move(_ library: String, ids: [String], to albumPath: String) async throws -> [Media] {
         struct Body: Encodable { let ids: [String]; let albumPath: String }
-        return try await client.post("libraries/\(library)/media/move", body: Body(ids: ids, albumPath: albumPath))
+        return try MatClient.decoder.decode([Media].self, from: await work("libraries/\(library)/media/move", Body(ids: ids, albumPath: albumPath)))
     }
 
+    /// Into the trash of their storage: all of them, or none when the library has one of them no more (404); a file that fails leaves the others moved (500).
     func trash(_ library: String, ids: [String]) async throws {
-        try await client.call("libraries/\(library)/media/trash", method: "POST", body: ["ids": ids])
+        try await work("libraries/\(library)/media/trash", ["ids": ids])
     }
 
     func trashItems(_ library: String) async throws -> [TrashItem] {
         try await client.get("libraries/\(library)/trash")
     }
 
+    /// Puts photos back where they were and answers those that came back (a file that fails is left out, as long as another one came back).
     func restore(_ library: String, ids: [String]) async throws -> [Media] {
-        try await client.post("libraries/\(library)/trash/restore", body: ["ids": ids])
+        try MatClient.decoder.decode([Media].self, from: await work("libraries/\(library)/trash/restore", ["ids": ids]))
     }
 
     func emptyTrash(_ library: String) async throws {
-        try await client.call("libraries/\(library)/trash/empty", method: "POST", body: [String: String]())
+        try await work("libraries/\(library)/trash/empty", [String: String]())
     }
 
     /// A new album (409 when there is one).
@@ -352,12 +432,12 @@ struct PhotoAPI: Sendable {
 
     /// A new name or place of an album: the folder moves with everything in it.
     func renameAlbum(_ library: String, path: String, to newPath: String) async throws {
-        try await client.call("libraries/\(library)/albums/rename", method: "POST", body: ["path": path, "newPath": newPath])
+        try await work("libraries/\(library)/albums/rename", ["path": path, "newPath": newPath])
     }
 
     /// The album and its photos into the trash.
     func trashAlbum(_ library: String, path: String) async throws {
-        try await client.call("libraries/\(library)/albums/trash", method: "POST", body: ["path": path])
+        try await work("libraries/\(library)/albums/trash", ["path": path])
     }
 
     func lists(_ library: String) async throws -> [PhotoList] {
@@ -381,14 +461,34 @@ struct PhotoAPI: Sendable {
     func deleteList(_ library: String, id: String) async throws {
         try await client.delete("libraries/\(library)/collections/\(id)")
     }
+
+    // ---- requests that take their time ----
+
+    private static let patience: TimeInterval = 10 * 60
+    /// A session of its own: the stricter of the two limits counts, that of the request and that of its session.
+    private static let patientSession: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForRequest = patience
+        return URLSession(configuration: configuration)
+    }()
+
+    @discardableResult
+    private func work(_ path: String, _ body: some Encodable) async throws -> Data {
+        // (the tests bring their own session)
+        let client = client.session === URLSession.shared ? MatClient(baseURL: client.baseURL, token: client.token, session: Self.patientSession) : client
+        var request = client.request(path, method: "POST", json: try MatClient.encoder.encode(body))
+        request.timeoutInterval = Self.patience
+        return try await client.send(request).0
+    }
 }
 
 /// The body of an upload into an album of MatPhoto.
 enum UploadBody {
     static let duplicateHeader = "X-MatPhoto-Duplicate"
 
-    /// Writes the multipart body for `file` (named `fileName` in the album) into `folder`; answers the body and its content type.
-    static func make(file: URL, fileName: String, albumPath: String, modified: Date?, in folder: URL) throws -> (body: URL, contentType: String) {
+    /// Writes the multipart body for `file` (named `fileName` in the album) into `folder`; answers the body, its content type and the size of the file.
+    static func make(file: URL, fileName: String, albumPath: String, modified: Date?, in folder: URL) throws
+        -> (body: URL, contentType: String, bytes: Int64) {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var fields: [(name: String, value: String)] = [("albumPath", albumPath)]
         if let modified {
@@ -397,8 +497,34 @@ enum UploadBody {
 
         let multipart = MultipartBody()
         let body = folder.appendingPathComponent(UUID().uuidString + ".upload")
-        try multipart.write(fields: fields, fileField: "file", fileName: fileName, mimeType: mimeType(of: fileName), file: file, to: body)
-        return (body, multipart.contentType)
+        let writer = try MultipartBody.Writer(multipart, output: body, fields: fields, fileField: "file", fileName: fileName, mimeType: mimeType(of: fileName))
+        do {
+            // (each piece is released at once: iOS ends an extension that takes more than about 120 MB, and a video is larger)
+            let bytes = try writer.append(contentsOf: file)
+            try writer.finish()
+            return (body, multipart.contentType, bytes)
+        } catch {
+            writer.cancel()
+            throw error
+        }
+    }
+
+    /// The longest a request may stand still. A session with a stricter limit of its own would overrule its requests, so it gets this one.
+    static let longestTimeout: TimeInterval = 3 * 60 * 60
+
+    /// How long an upload may stand still before it is given up. MatPhoto checks and copies the whole file before it answers with the first byte, onto a slow
+    /// storage for longer than the minute iOS grants: a video of gigabytes was given up there and sent anew from the start, for days.
+    static func timeout(bytes: Int64) -> TimeInterval {
+        min(max(Double(bytes) / 5_000_000, 5 * 60), longestTimeout)
+    }
+
+    /// When a shared file was made, for MatPhoto to go by when the file itself does not say when it was taken: the earlier of its two times. Nil for one not a
+    /// minute old – the system has just made it to hand it over, and its times say nothing about the photo.
+    static func date(of file: URL, now: Date = Date()) -> Date? {
+        guard let times = try? FileManager.default.attributesOfItem(atPath: file.path) else { return nil }
+        // (some file systems and services have no time and say 1970 or 1980)
+        let dates = [times[.creationDate], times[.modificationDate]].compactMap { $0 as? Date }.filter { $0 > Date(timeIntervalSince1970: 631_152_000) }
+        return dates.min().flatMap { now.timeIntervalSince($0) >= 60 ? $0 : nil }
     }
 
     static func mimeType(of fileName: String) -> String {
@@ -406,13 +532,27 @@ enum UploadBody {
         return UTType(filenameExtension: ext)?.preferredMIMEType ?? "application/octet-stream"
     }
 
-    /// Whether the answer of an upload was a photo the library had already.
-    static func isDuplicate(_ response: HTTPURLResponse) -> Bool {
-        (response.value(forHTTPHeaderField: duplicateHeader) ?? "").lowercased() == "true"
+    enum Outcome: Equatable {
+        case saved
+        /// The library had the photo already.
+        case duplicate
+    }
+
+    /// What MatPhoto answered to an upload into an album. Nil = it did not say that it has the photo: an error, or – with a status of success – the page of
+    /// a proxy, of a hotspot or about maintenance.
+    static func outcome(_ response: HTTPURLResponse, _ data: Data) -> Outcome? {
+        guard (200..<300).contains(response.statusCode) else { return nil }
+        if response.value(forHTTPHeaderField: duplicateHeader)?.lowercased() == "true" {
+            return .duplicate
+        }
+
+        // the photo as the library has it now
+        let id = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["id"]
+        return id is String || id is NSNumber ? .saved : nil
     }
 
     /// A folder below the album the person chose, e.g. `Kamerarolle/2026.12`.
-    static func albumPath(base: String, monthly: Bool, date: Date?, calendar: Calendar = .current) -> String {
+    static func albumPath(base: String, monthly: Bool, date: Date?, calendar: Calendar = .folders) -> String {
         let root = base.split(separator: "/").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: "/")
         guard monthly, let date else {
             return root

@@ -28,7 +28,7 @@ final class WaitingList {
             do {
                 rows += try await Self.rows(of: connection, api: account.api, backup: targets.first { $0.connectionID == connection.id })
             } catch {
-                if ImportReview.isCancellation(error) { return }
+                if error.isMatCancelled { return }
                 // offline or refused for a moment: what this MatPhoto listed before stays; an older MatPhoto (404) or no right to import (403) lists nothing
                 if let status = (error as? MatAPIError)?.status, status == 403 || status == 404 { continue }
                 rows += self.rows.filter { $0.connection.id == connection.id }
@@ -91,7 +91,16 @@ struct WaitingRowView: View {
     let open: () -> Void
 
     private var subtitle: String {
+        Self.subtitle(row, namesConnection: namesConnection)
+    }
+
+    /// The number first: the line is cut at its end when the names are long.
+    static func subtitle(_ row: WaitingList.Row, namesConnection: Bool) -> String {
         var parts: [String] = []
+        if row.folder.count > 0 {
+            parts.append(String(localized: "\(row.folder.count) waiting"))
+        }
+
         if let library = row.folder.libraryName, !library.isEmpty {
             parts.append(library)
         }
@@ -100,16 +109,12 @@ struct WaitingRowView: View {
             parts.append(row.connection.name)
         }
 
-        if row.folder.count > 0 {
-            parts.append(String(localized: "\(row.folder.count) waiting"))
-        }
-
         return parts.joined(separator: " · ")
     }
 
     private var icon: String {
         switch row.folder.kind {
-        case "device": "iphone"
+        case "device": row.own ? DeviceIdentity.symbol : "iphone"
         case "web": "square.and.arrow.up"
         default: "folder"
         }
@@ -158,7 +163,10 @@ struct ImportOpenView: View {
             if let token, let account = Connections.account(row.connection) {
                 ImportRunView(token: token, api: account.api, onImported: imported)
             } else if let failure {
-                ContentUnavailableView("That did not work", systemImage: "exclamationmark.triangle", description: Text(failure))
+                FailedPage(title: String(localized: "That did not work"), text: failure) {
+                    self.failure = nil
+                    await open()
+                }
             } else {
                 ProgressView()
             }
@@ -171,7 +179,7 @@ struct ImportOpenView: View {
     private func open() async {
         guard token == nil, failure == nil else { return }
         guard let account = Connections.account(row.connection) else {
-            failure = String(localized: "MatPhoto no longer accepts this device. Please connect it again.")
+            failure = BackupStop.signedOut.reason
             return
         }
 
@@ -187,15 +195,14 @@ struct ImportOpenView: View {
                 token = try await account.api.startImport(storage: row.folder.library, path: row.folder.folder, move: true)
             }
         } catch {
-            guard !ImportReview.isCancellation(error) else { return }
-            failure = error.localizedDescription
+            failure = ErrorText.of(error)
         }
     }
 
     /// Done: the photos of that MatPhoto are read again when it is the one shown; the numbers of the backup too.
     private func imported() {
         if model.current?.id == row.connection.id, let library = model.library {
-            Task { await library.sync() }
+            Task { await library.syncAnew() }
         }
 
         BackupService.shared.refreshDevices()

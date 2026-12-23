@@ -56,13 +56,22 @@ struct AlbumSelectionView: View {
     }
 
     @State private var albums: [PhotoAlbum]?
+    /// The app may only see some photos: the person's own albums are hidden from it, not gone.
+    private let limited = PHPhotoLibrary.authorizationStatus(for: .readWrite) == .limited
+
+    /// The albums chosen that Photos does not have any more.
+    private var missing: [String] {
+        guard let albums else { return [] }
+        let there = Set(albums.map(\.id))
+        return chosen.filter { !there.contains($0) }
+    }
 
     var body: some View {
         List {
             if excluding {
                 Section {
                 } footer: {
-                    Text("The photos of the albums you choose here are never backed up, for every target – make an album “Never back up” in Photos and put such photos into it.")
+                    Text("The photos of these albums are never backed up, for any target. Tip: make an album “Never back up” in the Photos app.")
                 }
             } else {
             Section {
@@ -81,6 +90,10 @@ struct AlbumSelectionView: View {
             } footer: {
                 Text("Or back up only the chosen albums.")
             }
+            }
+
+            if !missing.isEmpty {
+                missingSection
             }
 
             if let albums {
@@ -122,34 +135,58 @@ struct AlbumSelectionView: View {
         .navigationTitle(excluding ? String(localized: "Never back up") : String(localized: "Albums of this iPhone"))
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            albums = await Task.detached(priority: .userInitiated) { Self.load() }.value
+            let chosen = chosen
+            albums = await Task.detached(priority: .userInitiated) { Self.load(chosen: chosen) }.value
+        }
+    }
+
+    /// An album that is gone still counts as chosen: it is named here to be taken out, or replaced.
+    private var missingSection: some View {
+        Section {
+            let titles = AlbumTitles.all()
+            ForEach(missing, id: \.self) { id in
+                let state = limited ? String(localized: "MatPhoto may not see this album") : String(localized: "Album no longer there")
+                Button {
+                    toggle(id)
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            if let title = titles[id], !title.isEmpty {
+                                Text(verbatim: title)
+                                Text(state)
+                                    .font(.caption)
+                                    .foregroundStyle(MatTheme.warningText)
+                            } else {
+                                Text(state)
+                                    .foregroundStyle(MatTheme.warningText)
+                            }
+                        }
+                        Spacer()
+                        Image(systemName: "checkmark").foregroundStyle(MatTheme.orchidText)
+                    }
+                }
+                .foregroundStyle(.primary)
+                .accessibilityIdentifier("missingAlbum")
+            }
+        } footer: {
+            Text(excluding
+                 ? String(localized: "If you take it out, the photos that were in it are backed up.")
+                 : String(localized: "Choose another album or all photos."))
         }
     }
 
     private func toggle(_ id: String) {
-        if let index = chosen.firstIndex(of: id) {
-            chosen.remove(at: index)
-        } else {
-            chosen.append(id)
-        }
+        chosen = AlbumChoice.tapped(id, chosen: chosen, missing: Set(missing), excluding: excluding, limited: limited)
     }
 
-    /// The albums of the person and the useful smart albums of Photos (favourites, selfies, Live Photos …), with their numbers.
-    private static func load() -> [PhotoAlbum] {
+    /// The albums of the person and the useful smart albums of Photos (favourites, selfies, Live Photos …), with their numbers; of the empty smart albums only
+    /// those chosen.
+    private nonisolated static func load(chosen: [String]) -> [PhotoAlbum] {
         var list: [PhotoAlbum] = []
-        let count: (PHAssetCollection) -> Int = { PHAsset.fetchAssets(in: $0, options: nil).count }
-        PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: nil).enumerateObjects { collection, _, _ in
-            list.append(PhotoAlbum(id: collection.localIdentifier, title: collection.localizedTitle ?? "", count: count(collection), smart: false))
-        }
-
-        let smart: [PHAssetCollectionSubtype] = [.smartAlbumFavorites, .smartAlbumSelfPortraits, .smartAlbumLivePhotos, .smartAlbumPanoramas, .smartAlbumVideos,
-                                                  .smartAlbumScreenshots, .smartAlbumBursts, .smartAlbumDepthEffect, .smartAlbumRAW]
-        for subtype in smart {
-            PHAssetCollection.fetchAssetCollections(with: .smartAlbum, subtype: subtype, options: nil).enumerateObjects { collection, _, _ in
-                let number = count(collection)
-                if number > 0 {
-                    list.append(PhotoAlbum(id: collection.localIdentifier, title: collection.localizedTitle ?? "", count: number, smart: true))
-                }
+        for (album, smart) in AlbumChoice.all() {
+            let number = PHAsset.fetchAssets(in: album, options: nil).count
+            if !smart || number > 0 || chosen.contains(album.localIdentifier) {
+                list.append(PhotoAlbum(id: album.localIdentifier, title: album.localizedTitle ?? "", count: number, smart: smart))
             }
         }
 

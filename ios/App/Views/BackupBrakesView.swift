@@ -1,4 +1,5 @@
 import Combine
+import MatKit
 import SwiftUI
 import UIKit
 
@@ -29,13 +30,13 @@ struct BackupBrakesSection: View {
                 Section {
                     if brakes.isEmpty {
                         Label("Nothing slows the backup down.", systemImage: "checkmark.circle")
-                            .foregroundStyle(.green)
+                            .foregroundStyle(MatTheme.okText)
                     }
 
                     ForEach(brakes) { brake in
                         Label(brake.text, systemImage: brake.symbol)
                             .font(.callout)
-                            .foregroundStyle(brake.warning ? AnyShapeStyle(.orange) : AnyShapeStyle(.primary))
+                            .foregroundStyle(brake.warning ? AnyShapeStyle(MatTheme.warningText) : AnyShapeStyle(.primary))
                             .accessibilityIdentifier("brake-" + brake.id)
                     }
 

@@ -1,6 +1,6 @@
 # Releasing MatPhoto for iOS
 
-The steps are the same for every app of the family (MatPhotoMobile, MatPaperMobile, MatDoMobile); the commands run in `ios/`. Where the text names MatPhoto, read MatPhoto.
+The steps are the same for every app of the family (MatPhotoMobile, MatPaperMobile, MatDoMobile); the commands run in `ios/`.
 
 TestFlight first: the app on the person's iPhone and on up to 100 testers of the team, without App Review. The App Store later (the list at the end).
 
@@ -24,7 +24,7 @@ TestFlight first: the app on the person's iPhone and on up to 100 testers of the
 3. **The app in App Store Connect**: Apps → "+" → New App: iOS, the name (unique in the whole store – when "MatPhoto" is taken, e.g.
    "MatPhoto – Fotos"; the home screen still says MatPhoto), primary language German, bundle ID `info.schmoldt.matphoto`, SKU e.g. `matphoto-ios`,
    full access. The maker is **Matthias Schmoldt** (the app's Settings and `NSHumanReadableCopyright` say so, the version's Copyright is
-   `2026 Matthias Schmoldt`); matthix.de comes later – the App Store needs a Support URL and a privacy policy before a release. TestFlight → Test
+   `2026 Matthias Schmoldt`); the pages the App Store needs are on matthix.de (below). TestFlight → Test
    Information keeps feedback `hi@matthix.de` and marketing URL `https://matthix.de` (once set it cannot be empty; only the testers see it). The
    seller of an individual's account is the person's legal name.
 4. **A team key of the App Store Connect API**: Users and Access → Integrations → App Store Connect API (the first time: request access, agreeing to
@@ -75,7 +75,8 @@ else App Store Connect warns or refuses.
 
 ## Later: the App Store
 
-- A privacy policy URL and a support URL (e.g. pages of this public repository).
+- Privacy policy `https://matthix.de/datenschutz#matphoto-app`, support `https://matthix.de/app-support` – the same pages as in the app under
+  *Settings › About* (`AboutView`).
 - App Privacy in App Store Connect: "Data Not Collected" (as the manifests say); the age rating; the trader status of the EU (DSA).
 - Texts and screenshots in German and English (6.9" iPhone: the iPhone 18 Pro Max of `scripts/mac.sh screenshots`). The app is for iPhone and iPad
   (`TARGETED_DEVICE_FAMILY` 1,2): the iPad needs screenshots of its own and is reviewed too – or the first release is for the iPhone alone.

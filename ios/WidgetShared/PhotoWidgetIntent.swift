@@ -108,9 +108,13 @@ struct AlbumQuery: EntityStringQuery {
     func entities(for identifiers: [AlbumEntity.ID]) async throws -> [AlbumEntity] {
         let albums = albums
         // an album gone (renamed, deleted, another MatPhoto shown) keeps its name in the configuration: the widget says it is not there
-        return identifiers.map { id in
-            albums.first { $0.id == id } ?? AlbumEntity(id: id, name: id.split(separator: "/").last.map(String.init) ?? id, detail: "")
-        }
+        return identifiers.map { id in albums.first { $0.id == id } ?? AlbumEntity(id: id, name: Self.name(of: id), detail: "") }
+    }
+
+    /// The name of an album by its id, `<library>/<path>`. (Without a path, the photos at the top of a library, only the feed knows what it is called.)
+    static func name(of id: String) -> String {
+        let parts = id.split(separator: "/")
+        return parts.count > 1 ? parts.last.map(String.init) ?? id : String(localized: "Album")
     }
 
     func entities(matching string: String) async throws -> [AlbumEntity] {
@@ -241,7 +245,7 @@ struct PhotoListQuery: EntityStringQuery {
 
 struct PhotoWidgetIntent: WidgetConfigurationIntent {
     static let title: LocalizedStringResource = "Photo"
-    static let description = IntentDescription("A photo of your MatPhoto: by chance, your favorites, or of the people, albums, keywords and lists you choose.")
+    static let description = IntentDescription("A photo from your library: by chance, your favorites, or of the people, albums, keywords and lists you choose.")
 
     @Parameter(title: "Show", default: .random)
     var source: PhotoSource

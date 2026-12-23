@@ -1,28 +1,39 @@
 import SwiftUI
 
-/// The stars, the flag and the colour label of a photo – as Lightroom, ThixPhoto and MatPhoto have them (in its XMP sidecar). Read only for a Viewer of the library.
+extension View {
+    /// 44 points to hit in a row that stays as high as it was: what is above and below its content belongs to the button too.
+    func touchArea() -> some View {
+        // (a little narrower on the narrowest iPhone, before the word beside them breaks)
+        frame(minWidth: 34, maxWidth: 44, minHeight: 44, maxHeight: 44)
+            .contentShape(Rectangle())
+            .padding(.vertical, -10)
+    }
+}
+
+/// The stars, the flag and the colour label of a photo – as Lightroom, MatPhoto and MatPhoto Desktop have them (in its XMP sidecar). Read only for a Viewer of the library.
 /// A tap on the star or colour set already takes it away again.
 struct MarksSection: View {
     let marks: Marks
     let editable: Bool
-    let change: (Marks) -> Void
+    /// Gets the change, not the marks after it: MatPhoto may have others by now, and what is not changed here stays as it is there.
+    let change: (@escaping (inout Marks) -> Void) -> Void
 
     private var rating: Int { marks.rating ?? 0 }
     private var label: String { marks.label ?? "none" }
 
     var body: some View {
         Section("Rating") {
-            HStack(spacing: 10) {
+            HStack(spacing: 0) {
                 Text("Stars")
-                Spacer()
+                Spacer(minLength: 8)
                 ForEach(1...5, id: \.self) { star in
                     Button {
-                        var changed = marks
-                        changed.rating = rating == star ? 0 : star
-                        change(changed)
+                        let chosen = rating == star ? 0 : star
+                        change { $0.rating = chosen }
                     } label: {
                         Image(systemName: star <= rating ? "star.fill" : "star")
                             .foregroundStyle(star <= rating ? Color.yellow : Color.secondary)
+                            .touchArea()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(String(localized: "\(star) stars"))
@@ -32,11 +43,7 @@ struct MarksSection: View {
             }
             .disabled(!editable)
 
-            Picker("Flag", selection: Binding(get: { marks.flag ?? "none" }, set: { flag in
-                var changed = marks
-                changed.flag = flag
-                change(changed)
-            })) {
+            Picker("Flag", selection: Binding(get: { marks.flag ?? "none" }, set: { flag in change { $0.flag = flag } })) {
                 Text("None").tag("none")
                 Text("Picked").tag("pick")
                 Text("Rejected").tag("reject")
@@ -45,14 +52,13 @@ struct MarksSection: View {
             .disabled(!editable)
             .accessibilityIdentifier("flag")
 
-            HStack(spacing: 12) {
+            HStack(spacing: 0) {
                 Text("Colour")
-                Spacer()
+                Spacer(minLength: 8)
                 ForEach(Marks.labels, id: \.self) { name in
                     Button {
-                        var changed = marks
-                        changed.label = label == name ? "none" : name
-                        change(changed)
+                        let chosen = label == name ? "none" : name
+                        change { $0.label = chosen }
                     } label: {
                         Circle()
                             .fill(Self.color(name))
@@ -64,6 +70,7 @@ struct MarksSection: View {
                                         .foregroundStyle(.white)
                                 }
                             }
+                            .touchArea()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Self.name(name))
@@ -146,7 +153,7 @@ struct FacesSection: View {
                     do {
                         faces = try await library.api.nameFace(face.faceId, name: clean)
                     } catch {
-                        failure = error.localizedDescription
+                        failure = ErrorText.of(error)
                     }
                 }
             }
@@ -167,7 +174,7 @@ struct FacesSection: View {
                 try await library.api.ignoreFace(face.faceId)
                 faces.removeAll { $0.faceId == face.faceId }
             } catch {
-                failure = error.localizedDescription
+                failure = ErrorText.of(error)
             }
         }
     }

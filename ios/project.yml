@@ -19,7 +19,7 @@ packages:
   # MatKit by its tag (github.com/Real-TTX/MatKit); MATKIT_LOCAL=1 (scripts/build.sh) adds the checkout ../../MatKit as a local package, which overrides it
   MatKit:
     url: https://github.com/Real-TTX/MatKit
-    from: 0.1.0
+    from: 0.3.1
   # SMB2 in Swift (MIT): the backup onto a NAS without a server ("Light")
   SMBClient:
     url: https://github.com/kishikawakatsumi/SMBClient
@@ -57,8 +57,10 @@ targets:
         UIApplicationSupportsIndirectInputEvents: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
-        NSPhotoLibraryUsageDescription: MatPhoto backs up the photos and videos of this iPhone into your MatPhoto library or onto your NAS.
-        NSLocalNetworkUsageDescription: MatPhoto connects to your MatPhoto and your NAS in the local network.
+        NSPhotoLibraryUsageDescription: MatPhoto backs up your photos and videos to the library on your server or to your NAS.
+        # "Save Image" and "Save Video" of the share sheet: iOS ends an app that has no text for them
+        NSPhotoLibraryAddUsageDescription: MatPhoto saves the photos and videos you share into your photo library.
+        NSLocalNetworkUsageDescription: MatPhoto connects to your server and your NAS in the local network.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         UIBackgroundModes: [fetch, processing]

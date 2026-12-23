@@ -9,6 +9,8 @@ final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         let model = ShareModel(context: extensionContext)
+        // while photos go up a swipe downwards does not end that without a word ("Cancel" does)
+        model.onUploading = { [weak self] uploading in self?.isModalInPresentation = uploading }
         let host = UIHostingController(rootView: ShareView(model: model).tint(MatTheme.orchidText))
         addChild(host)
         host.view.frame = view.bounds
@@ -26,10 +28,10 @@ final class ShareModel {
         case ready
         case uploading
         case done
-        case failed(String)
+        /// `passes`: it may work when it is tried again.
+        case failed(String, passes: Bool)
     }
 
-    private static let albumKey = "share.album"
     private static let libraryKey = "share.library"
 
     @ObservationIgnored let context: NSExtensionContext?
@@ -42,31 +44,50 @@ final class ShareModel {
         return connection.flatMap(Connections.account)
     }
     @ObservationIgnored let providers: [NSItemProvider]
+    /// Told when the upload begins and when it ended.
+    @ObservationIgnored var onUploading: (Bool) -> Void = { _ in }
+    @ObservationIgnored private var upload: Task<Void, Never>?
+    /// The MatPhoto asked for its libraries last: another one that answers later is not the one chosen any more.
+    @ObservationIgnored private var asked = LatestRequest()
+
+    /// Each upload says itself how long it may stand still (`UploadBody.timeout`): the minute of the shared session is too short for a large video.
+    @ObservationIgnored private let session: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForRequest = UploadBody.longestTimeout
+        return URLSession(configuration: configuration)
+    }()
 
     var phase = Phase.loading
+    /// Why nothing could be sent yet: shown below what was chosen, which stays.
+    var problem: String?
+    /// The MatPhoto chosen is being asked for its libraries.
+    private(set) var isAsking = false
     var libraries: [Library] = []
     var library: String?
     var album: String
     var saved = 0
     var duplicates = 0
     var failures: [String] = []
+    /// How many of the items had their turn.
+    var finished = 0
     var current: String?
 
     init(context: NSExtensionContext?) {
         self.context = context
         providers = (context?.inputItems as? [NSExtensionItem])?.flatMap { $0.attachments ?? [] }.filter { Self.type(of: $0) != nil } ?? []
-        album = AppGroup.defaults.string(forKey: Self.albumKey) ?? String(localized: "Shared")
+        album = ShareAlbum.last() ?? String(localized: "Shared")
         library = AppGroup.defaults.string(forKey: Self.libraryKey)
     }
 
     func load() async {
+        let request = asked.ask()
         guard let account else {
-            phase = .failed(String(localized: "Open MatPhoto and connect it to your server first."))
+            phase = .failed(String(localized: "Open MatPhoto and connect it to your server first."), passes: false)
             return
         }
 
         guard !providers.isEmpty else {
-            phase = .failed(String(localized: "There is no photo or video to save."))
+            phase = .failed(String(localized: "There is no photo or video to save."), passes: false)
             return
         }
 
@@ -74,10 +95,15 @@ final class ShareModel {
             connectionID = connections.first?.id
         }
 
+        problem = nil
+        isAsking = true
         do {
-            libraries = try await account.api.libraries().filter(\.canWrite)
+            let writable = try await account.api.libraries().filter(\.canWrite)
+            guard asked.isLatest(request) else { return }
+            isAsking = false
+            libraries = writable
             if libraries.isEmpty {
-                phase = .failed(String(localized: "Your account may not add photos to any library."))
+                fail(String(localized: "Your account may not add photos to any library."))
                 return
             }
 
@@ -87,51 +113,109 @@ final class ShareModel {
 
             phase = .ready
         } catch {
-            phase = .failed(error.localizedDescription)
+            guard asked.isLatest(request), let message = ErrorText.of(error) else { return }
+            isAsking = false
+            fail(message)
         }
     }
 
-    func upload() async {
+    /// The MatPhoto chosen cannot be used now. With another one to choose the form stays, and says so below.
+    private func fail(_ message: String) {
+        guard connections.count > 1 else {
+            phase = .failed(message, passes: true)
+            return
+        }
+
+        problem = message
+        phase = .ready
+    }
+
+    /// Asks the MatPhoto chosen once more.
+    func tryAgain() {
+        if case .failed = phase { phase = .loading }
+        Task { await load() }
+    }
+
+    /// Another MatPhoto: its libraries are asked for, and until they are there nothing can be saved – those of the one before are not in it.
+    func choose(_ connection: String) {
+        connectionID = connection
+        libraries = []
+        library = nil
+        Task { await load() }
+    }
+
+    func start() {
+        upload = Task {
+            onUploading(true)
+            await uploadAll()
+            onUploading(false)
+        }
+    }
+
+    private func uploadAll() async {
         guard let account, let library else {
             return
         }
 
-        let albumPath = UploadBody.albumPath(base: album, monthly: false, date: nil)
-        AppGroup.defaults.set(album, forKey: Self.albumKey)
+        ShareAlbum.remember(album)
         AppGroup.defaults.set(library, forKey: Self.libraryKey)
+        problem = nil
         phase = .uploading
+        let albumPath: String
+        do {
+            // (the word the empty field shows)
+            albumPath = try await ShareAlbum.path(album, or: String(localized: "Shared"), in: library, of: account.api)
+        } catch {
+            // nothing was sent: what was chosen stays, to be tried again
+            guard let message = ErrorText.of(error) else { return }
+            problem = message
+            phase = .ready
+            return
+        }
+
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: folder) }
 
         for provider in providers {
+            guard !Task.isCancelled else { return }
+            defer { finished += 1 }
             guard let type = Self.type(of: provider) else {
                 continue
             }
 
+            var name: String?
             do {
                 let file = try await Self.copy(provider, type: type, into: folder)
-                current = file.lastPathComponent
-                let made = try UploadBody.make(file: file, fileName: file.lastPathComponent, albumPath: albumPath, modified: nil, in: folder)
-                let request = account.api.upload(library, contentType: made.contentType)
-                let (data, response) = try await URLSession.shared.upload(for: request, fromFile: made.body)
+                name = file.lastPathComponent
+                current = name
+                // (off the main thread: a video is copied for seconds)
+                let made = try await Task.detached(priority: .userInitiated) {
+                    try UploadBody.make(file: file, fileName: file.lastPathComponent, albumPath: albumPath, modified: UploadBody.date(of: file), in: folder)
+                }.value
+                var request = account.api.upload(library, contentType: made.contentType)
+                request.timeoutInterval = UploadBody.timeout(bytes: made.bytes)
+                let (data, response) = try await session.upload(for: request, fromFile: made.body)
                 try? FileManager.default.removeItem(at: made.body)
                 try? FileManager.default.removeItem(at: file)
                 guard let http = response as? HTTPURLResponse else {
-                    failures.append(file.lastPathComponent)
+                    failures.append("\(file.lastPathComponent): \(ErrorText.of(MatProblem.otherService) ?? "")")
                     continue
                 }
 
-                if (200..<300).contains(http.statusCode) {
-                    if UploadBody.isDuplicate(http) {
-                        duplicates += 1
-                    } else {
-                        saved += 1
-                    }
-                } else {
-                    failures.append("\(file.lastPathComponent): \(MatAPIError.from(status: http.statusCode, data: data).message)")
+                switch UploadBody.outcome(http, data) {
+                case .saved:
+                    saved += 1
+                case .duplicate:
+                    duplicates += 1
+                case nil:
+                    let error: Error = (200..<300).contains(http.statusCode) ? MatProblem.otherService : MatAPIError.from(status: http.statusCode, data: data)
+                    failures.append("\(file.lastPathComponent): \(ErrorText.of(error) ?? "")")
                 }
             } catch {
-                failures.append(error.localizedDescription)
+                // (nothing to say of what the person ended)
+                if let message = ErrorText.of(error) {
+                    failures.append([name, message].compactMap { $0 }.joined(separator: ": "))
+                }
             }
         }
 
@@ -144,6 +228,7 @@ final class ShareModel {
     }
 
     func cancel() {
+        upload?.cancel()
         context?.cancelRequest(withError: CocoaError(.userCancelled))
     }
 
@@ -231,7 +316,7 @@ struct ShareView: View {
                         ProgressView()
                         Text("Connecting …")
                     }
-                case .failed(let message):
+                case .failed(let message, _):
                     Label(message, systemImage: "exclamationmark.triangle")
                 case .ready:
                     Section {
@@ -240,11 +325,7 @@ struct ShareView: View {
                     }
                     Section("Where") {
                         if model.connections.count > 1 {
-                            Picker("MatPhoto", selection: Binding(get: { model.connectionID ?? "" }, set: { id in
-                                model.connectionID = id
-                                model.library = nil
-                                Task { await model.load() }
-                            })) {
+                            Picker("Server", selection: Binding(get: { model.connectionID ?? "" }, set: { model.choose($0) })) {
                                 ForEach(model.connections) { connection in
                                     Text(connection.name).tag(connection.id)
                                 }
@@ -263,9 +344,20 @@ struct ShareView: View {
                                 .autocorrectionDisabled()
                         }
                     }
+                    if model.isAsking {
+                        ProgressView()
+                    } else if let problem = model.problem {
+                        Section {
+                            Label(problem, systemImage: "exclamationmark.triangle")
+                                .foregroundStyle(MatTheme.errorText)
+                            if model.libraries.isEmpty {
+                                Button("Try again") { model.tryAgain() }
+                            }
+                        }
+                    }
                 case .uploading:
                     Section {
-                        ProgressView(value: Double(model.saved + model.duplicates + model.failures.count), total: Double(max(model.providers.count, 1)))
+                        ProgressView(value: Double(model.finished), total: Double(max(model.providers.count, 1)))
                         if let current = model.current {
                             Text(current)
                                 .font(.caption)
@@ -278,14 +370,15 @@ struct ShareView: View {
                     Section {
                         if model.saved > 0 {
                             Label("\(model.saved) saved", systemImage: "checkmark.circle.fill")
-                                .foregroundStyle(.green)
+                                .foregroundStyle(MatTheme.okText)
                         }
                         if model.duplicates > 0 {
                             Label("\(model.duplicates) were there already", systemImage: "checkmark.circle")
                         }
-                        ForEach(model.failures, id: \.self) { failure in
+                        // (two may read the same: files without a name of their own)
+                        ForEach(Array(model.failures.enumerated()), id: \.offset) { _, failure in
                             Label(failure, systemImage: "xmark.octagon")
-                                .foregroundStyle(.red)
+                                .foregroundStyle(MatTheme.errorText)
                         }
                     }
                 }
@@ -294,17 +387,19 @@ struct ShareView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    if model.phase != .done && model.phase != .uploading {
+                    if model.phase != .done {
                         Button("Cancel") { model.cancel() }
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     switch model.phase {
                     case .ready:
-                        Button("Save") { Task { await model.upload() } }
-                            .disabled(model.library == nil)
-                    case .done, .failed:
+                        Button("Save") { model.start() }
+                            .disabled(model.library == nil || model.libraries.isEmpty)
+                    case .done:
                         Button("Done") { model.close() }
+                    case .failed(_, passes: true):
+                        Button("Try again") { model.tryAgain() }
                     default:
                         EmptyView()
                     }

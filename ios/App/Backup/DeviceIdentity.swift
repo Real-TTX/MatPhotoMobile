@@ -20,24 +20,33 @@ enum DeviceIdentity {
         return id
     }
 
+    /// The longest name MatPhoto takes, in the units its server counts (UTF-16).
+    static let maxName = 120
+
     /// The name of the device in MatPhoto and in the folder of its backups (`Imports/Backup Matthias iPhone`).
     static var name: String {
-        get {
-            let name = AppGroup.defaults.string(forKey: nameKey)?.trimmingCharacters(in: .whitespaces) ?? ""
-            return name.isEmpty ? defaultName : name
-        }
-        set {
-            AppGroup.defaults.set(newValue.trimmingCharacters(in: .whitespaces), forKey: nameKey)
-        }
+        get { clean(AppGroup.defaults.string(forKey: nameKey) ?? "") }
+        set { AppGroup.defaults.set(newValue.trimmingCharacters(in: .whitespaces), forKey: nameKey) }
     }
 
-    /// A name as one folder of a NAS: no characters Windows or a NAS refuses (`/ \ : * ? " < > |`), no dots or spaces at the end, one space between words.
+    /// A name as MatPhoto takes it – with one it refuses nothing would be backed up there: no control characters, not too long (a character is never cut in
+    /// two), and with nothing left the name of the model.
+    static func clean(_ text: String) -> String {
+        let line = String(String.UnicodeScalarView(text.unicodeScalars.map { $0.properties.generalCategory == .control ? " " : $0 }))
+        var name = ""
+        for character in line.trimmingCharacters(in: .whitespacesAndNewlines) {
+            guard name.utf16.count + character.utf16.count <= maxName else { break }
+            name.append(character)
+        }
+
+        name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? defaultName : name
+    }
+
+    /// A name as one folder of a NAS (`NASName.folder`).
     static func folderName(_ text: String) -> String {
-        let refused = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters)
-        let replaced = text.unicodeScalars.map { refused.contains($0) ? " " : String($0) }.joined()
-        let words = replaced.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        let trimmed = words.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
-        return trimmed.isEmpty ? "Backup" : trimmed
+        let name = NASName.folder(text)
+        return name.isEmpty ? "Backup" : name
     }
 
     /// "iPhone" or "iPad" (iOS gives apps no other name of the device); read from the model identifier ("iPad16,3"), which needs no main actor.
@@ -52,4 +61,7 @@ enum DeviceIdentity {
         }
         return machine.hasPrefix("iPad") ? "iPad" : "iPhone"
     }
+
+    /// The symbol of this device.
+    static var symbol: String { defaultName == "iPad" ? "ipad" : "iphone" }
 }

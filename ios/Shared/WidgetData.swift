@@ -20,8 +20,8 @@ struct WidgetPhoto: Codable, Hashable, Sendable {
     var day: String { String(taken.prefix(10)) }
     var year: Int? { Int(taken.prefix(4)) }
 
-    /// The day it was taken as a date at midnight here (the camera's local day).
-    var date: Date? { WidgetDays.date(day) }
+    /// The day it was taken (written with `CameraTime.style`).
+    var date: Date? { CameraTime.day(taken) }
 }
 
 /// The photos of one day of the memories: taken on that day of the year in an earlier year (`exact`), or else in the week around it.
@@ -44,8 +44,11 @@ struct WidgetAlbum: Codable, Hashable, Identifiable, Sendable {
     let libraryName: String?
     let count: Int
     let photos: [WidgetPhoto]
+    /// The photos at the top of a library are in no folder, so the path has no name: they are in the album of the library, called like it (nil: every other
+    /// album, and one of an app of before 22.12.2026).
+    var title: String? = nil
 
-    var name: String { path.split(separator: "/").last.map(String.init) ?? path }
+    var name: String { title ?? path.split(separator: "/").last.map(String.init) ?? path }
 }
 
 /// A named person of MatPhoto, for the configuration of the photo widget (only the name: their photos come with a selection that names them).
@@ -155,8 +158,8 @@ struct BackupSummary: Codable, Equatable, Sendable {
         let id: String
         let name: String
         let nas: Bool
-        /// Photos of the iPhone not there yet; nil while they were never counted.
-        let pending: Int?
+        /// Photos of the iPhone not there yet; nil while they were not counted.
+        var pending: Int?
         let done: Int
         /// Files going now.
         let running: Int
@@ -165,12 +168,23 @@ struct BackupSummary: Codable, Equatable, Sendable {
         let blocked: String?
         let error: String?
         /// MatPhoto: backed up files waiting in its import folder to be sorted.
-        let waiting: Int?
+        var waiting: Int?
+        /// Photos given up on: they are not there (nil: written by an older version).
+        var skipped: Int?
+        /// The photos in the choice (nil: not counted, or written by an older version). `done` is what went there ever, also of photos deleted since.
+        var total: Int?
+        /// Files read and not there yet, also those iOS sends only later: the last copies of photos deleted from the iPhone (nil: written by an older version).
+        var sending: Int?
+        /// Older photos are missing there, and the person went on without them (nil: written by an older version).
+        var partial: Bool?
     }
 
+    /// When the photos were counted last (of several targets the one counted longest ago): what is new on the iPhone since is not in it.
     var updated: Date
     /// The app may read the photos of the iPhone.
     var allowed: Bool
+    /// It may read only those the person selected (nil: written by an older version).
+    var limited: Bool?
     var targets: [Target]
 
     var pending: Int? {
@@ -178,6 +192,12 @@ struct BackupSummary: Codable, Equatable, Sendable {
         return counted.isEmpty ? nil : counted.max()
     }
 
+    /// The photos given up on, of the target with the most.
+    var skipped: Int { targets.compactMap(\.skipped).max() ?? 0 }
+    var sending: Int { targets.compactMap(\.sending).reduce(0, +) }
+    var isPartial: Bool { targets.contains { $0.partial == true } }
+    /// Not one target has a photo in its choice.
+    var isEmpty: Bool { targets.allSatisfy { $0.total == 0 } }
     var running: Bool { targets.contains { $0.running > 0 } }
     var lastSuccess: Date? { targets.compactMap(\.lastSuccess).max() }
     var blocked: String? { targets.lazy.compactMap(\.blocked).first }
@@ -358,7 +378,7 @@ enum WidgetLink: Hashable, Sendable {
     }
 }
 
-/// The days of MatPhoto (`2024-07-14`, no zone) and the memories of a day.
+/// The days of the calendar here (`2024-07-14`, as MatPhoto writes those of its photos: `CameraTime`) and the memories of a day.
 enum WidgetDays {
     static func formatter() -> DateFormatter {
         let formatter = DateFormatter()

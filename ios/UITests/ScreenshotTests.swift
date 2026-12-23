@@ -27,8 +27,95 @@ final class ScreenshotTests: XCTestCase {
 
     func test1SignIn() throws {
         let app = launch(signedIn: false)
-        XCTAssertTrue(app.textFields["server"].waitForExistence(timeout: 10))
+        let server = app.textFields["server"]
+        XCTAssertTrue(server.waitForExistence(timeout: 10))
         shot(app, "01-sign-in")
+
+        // no address yet: said under the field while it is typed
+        server.tap()
+        server.typeText("photo example")
+        expect(app.descendants(matching: .any).matching(identifier: "addressProblem").firstMatch, in: app, "01b-sign-in-address")
+        XCTAssertFalse(app.buttons["connect"].isEnabled)
+        shot(app, "01b-sign-in-address")
+
+        app.swipeUp()
+        app.buttons["setUpNAS"].tap()
+        expect(app.textFields["nasHost"], in: app, "01c-nas-setup")
+        shot(app, "01c-nas-setup")
+        app.terminate()
+    }
+
+    /// The pages that need no MatPhoto: one that cannot be reached is connected, and a backup target of it with made-up numbers. "Not reachable" with the way to
+    /// try again, the backup with its switches, the history, the schedule, the settings, the connection, "About", a new NAS.
+    func test1bPagesOutOfReach() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(\(environment["SCREENSHOT_LANGUAGE"] ?? "de"))", "-AppleLocale", environment["SCREENSHOT_LOCALE"] ?? "de_DE"]
+        // (whichever connection a run of the unit tests left as the one shown)
+        app.launchArguments += ["-connections.current", "test-matphoto"]
+        // (nothing listens on this port of the simulator's own Mac: the answer is a refusal at once)
+        for (name, value) in ["MATPHOTO_SERVER": "http://127.0.0.1:9", "MATPHOTO_TOKEN": "none", "MATPHOTO_FORGET": "1", "MATPHOTO_BACKUP_LIBRARY": "1", "MATPHOTO_DEMO_STATS": "1",
+                              "MATPHOTO_APPEARANCE": environment["MATPHOTO_APPEARANCE"] ?? "light"] {
+            app.launchEnvironment[name] = value
+        }
+        app.launch()
+        let tabs = app.tabBars.buttons
+        // (iOS itself may just have started the app for the uploads of an earlier run, without these variables: once more)
+        for _ in 0..<2 where !tabs.element(boundBy: 4).waitForExistence(timeout: 10) {
+            app.terminate()
+            app.launch()
+        }
+        expect(app.buttons["tryAgain"], in: app, "23-out-of-reach", timeout: 30)
+        shot(app, "23-out-of-reach")
+
+        tabs.element(boundBy: 3).tap()
+        sleep(3)
+        shot(app, "23b-backup")
+        let turbo = app.switches["turbo"]
+        for _ in 0..<8 where !(turbo.exists && turbo.isHittable) {
+            app.swipeUp()
+        }
+        shot(app, "23c-backup-background")
+        let history = app.buttons["history"]
+        for _ in 0..<4 where !(history.exists && history.isHittable) {
+            app.swipeDown()
+        }
+        if history.exists {
+            history.tap()
+            let days = app.descendants(matching: .any).matching(identifier: "backupDays").firstMatch
+            for _ in 0..<6 where !(days.exists && days.isHittable && days.frame.maxY < app.frame.maxY - 120) {
+                app.swipeUp()
+            }
+            app.buttons["Datenmenge"].firstMatch.tap()
+            sleep(1)
+            shot(app, "23d-history-data")
+            app.swipeUp()
+            sleep(1)
+            shot(app, "23e-history-hours")
+            back(app)
+        }
+        let schedule = app.buttons["schedule"]
+        if schedule.waitForExistence(timeout: 5) && schedule.isHittable {
+            schedule.tap()
+            expect(app.buttons["Nachts"].firstMatch, in: app, "23f-schedule")
+            shot(app, "23f-schedule")
+            back(app)
+        }
+
+        tabs.element(boundBy: 4).tap()
+        sleep(1)
+        shot(app, "23g-settings")
+        app.buttons["connection"].firstMatch.tap()
+        sleep(1)
+        shot(app, "23h-connection")
+        back(app)
+        let about = app.buttons["about"]
+        for _ in 0..<4 where !(about.exists && about.isHittable) {
+            app.swipeUp()
+        }
+        about.tap()
+        expect(app.descendants(matching: .any).matching(identifier: "privacyPolicy").firstMatch, in: app, "23i-about")
+        shot(app, "23i-about")
+        app.terminate()
     }
 
     func test2Tour() throws {
@@ -137,7 +224,7 @@ final class ScreenshotTests: XCTestCase {
             shot(app, "10-import")
             // MatPhoto reads the folder and suggests albums (nothing is imported: the import waits in its review)
             let analyse = app.buttons["importStart"]
-            if analyse.waitForExistence(timeout: 3) && analyse.isEnabled {
+            if scroll(to: analyse, in: app) && analyse.isEnabled {
                 analyse.tap()
                 if app.buttons["importNow"].waitForExistence(timeout: 90) {
                     sleep(3)
@@ -197,17 +284,9 @@ final class ScreenshotTests: XCTestCase {
             sleep(2)
         }
 
-        let history = app.buttons["history"]
-        if history.waitForExistence(timeout: 3) {
-            history.tap()
-            sleep(2)
-            shot(app, "14-history")
-            tabs.element(boundBy: 3).tap()
-            sleep(1)
-        }
-
+        // further down, behind what waits
         let target = app.descendants(matching: .any).matching(identifier: "target").firstMatch
-        if target.waitForExistence(timeout: 3) {
+        if scroll(to: target, in: app) {
             target.tap()
             sleep(2)
             shot(app, "15-target")
@@ -227,10 +306,37 @@ final class ScreenshotTests: XCTestCase {
             sleep(1)
         }
 
+        let addTarget = app.buttons["addTarget"]
+        if scroll(to: addTarget, in: app) {
+            addTarget.tap()
+            sleep(3) // the libraries of the server
+            shot(app, "13c-add-target")
+            app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "Abbrechen", "Cancel")).firstMatch.tap()
+            sleep(1)
+        }
+
+        let history = app.buttons["history"]
+        if scroll(to: history, in: app) {
+            history.tap()
+            sleep(2)
+            shot(app, "14-history")
+            tabs.element(boundBy: 3).tap()
+            sleep(1)
+        }
+
         // the settings: connections, the setup of a NAS
         tabs.element(boundBy: 4).tap()
         sleep(2)
         shot(app, "16-settings")
+        let connection = app.buttons["connection"].firstMatch
+        if connection.waitForExistence(timeout: 3) {
+            connection.tap()
+            sleep(1)
+            shot(app, "16b-connection")
+            back(app)
+            sleep(1)
+        }
+
         let addNAS = app.buttons["addNAS"]
         if addNAS.waitForExistence(timeout: 3) {
             addNAS.tap()
@@ -287,8 +393,9 @@ final class ScreenshotTests: XCTestCase {
 
     /// Sorting an import and the import rules (MatPhoto docs/INBOX-RULES.md, step 3; CONTRACT §1 of 15.12.2026): the review of the first folder waiting
     /// (Albums › + › Import), an album with all its files, a photo in the viewer, files chosen with the bar, "Clean up" opened, the files of one reason
-    /// with the menu of a photo, the import rules of the library and one rule. The import stays in its review. Needs a test MatPhoto with the sorting API
-    /// (move, merge, preview: MatPhoto feature/import-sorting), the rules and a folder waiting whose files a rule names (e.g. screenshots).
+    /// with the menu of a photo, the import rules of the library and one rule – changed, and a new one, both left without saving. The import stays in its
+    /// review. Needs a test MatPhoto with the sorting API (move, merge, preview: MatPhoto feature/import-sorting), the rules and a folder waiting whose files a
+    /// rule names (e.g. screenshots).
     func test5Inbox() throws {
         try XCTSkipIf((environment["MATPHOTO_SERVER"] ?? "").isEmpty || (environment["MATPHOTO_TOKEN"] ?? "").isEmpty, "no MatPhoto to walk through")
         let app = launch(signedIn: true)
@@ -388,6 +495,40 @@ final class ScreenshotTests: XCTestCase {
         }
         sleep(1)
         shot(app, "15f-inbox-rule-model")
+
+        // what is changed in a rule stays until it is saved: a rule opened over the list had the list read again, which took the change back
+        let name = app.textFields["inboxRuleName"]
+        for _ in 0..<6 where !(name.exists && name.isHittable) {
+            app.swipeDown()
+        }
+        expect(name, in: app, "15j-inbox-rule-changed")
+        name.tap()
+        name.typeText("Tour ")
+        let changed = name.value as? String ?? ""
+        back(app)
+        expect(app.staticTexts[changed], in: app, "15j-inbox-rule-changed")
+        XCTAssertTrue(app.buttons["saveInboxRules"].isEnabled, "a changed rule can be saved")
+        shot(app, "15j-inbox-rule-changed")
+
+        // a new rule too
+        let count = rule.count
+        app.buttons["addInboxRule"].tap()
+        sleep(1)
+        XCTAssertGreaterThan(rule.count, count)
+        rule.element(boundBy: rule.count - 1).tap()
+        expect(name, in: app, "15k-inbox-rule-new")
+        back(app)
+        expect(app.buttons["saveInboxRules"], in: app, "15k-inbox-rule-new")
+        XCTAssertGreaterThan(rule.count, count, "the new rule is still there")
+
+        // left without saving: the page asks, and the test MatPhoto keeps its rules
+        app.buttons["leaveInboxRules"].tap()
+        // (iOS 27 lists the button of the question twice)
+        let discard = app.buttons["Verwerfen"].firstMatch
+        expect(discard, in: app, "15k-inbox-rule-new")
+        shot(app, "15k-inbox-rule-new")
+        discard.tap()
+        expect(app.buttons["importNow"], in: app, "15k-inbox-rule-new")
         app.terminate()
     }
 
@@ -636,7 +777,8 @@ final class ScreenshotTests: XCTestCase {
         expect(start, in: app, "22d-skipped-review", timeout: 120)
         sleep(2)
         let target = app.textFields["importTargetFolder"]
-        if target.waitForExistence(timeout: 5) {
+        // (a review an earlier run left open has it already)
+        if target.waitForExistence(timeout: 5), target.value as? String != "Import-Tests" {
             target.tap()
             target.typeText("Import-Tests\n")
         }
@@ -664,7 +806,11 @@ final class ScreenshotTests: XCTestCase {
                 if album.waitForExistence(timeout: 2) {
                     album.tap()
                     let fresh = app.buttons["Neues Album"].firstMatch
-                    expect(fresh, in: app, "22c-skipped-album", timeout: 5)
+                    // a tap while the menu before it still closes goes nowhere
+                    if !fresh.waitForExistence(timeout: 4) { album.tap() }
+                    expect(fresh, in: app, "22c-skipped-album", timeout: 8)
+                    sleep(1)
+                    shot(app, "22f-album-menu")
                     fresh.tap()
                     sleep(1)
                 }
@@ -699,8 +845,8 @@ final class ScreenshotTests: XCTestCase {
         app.buttons["importDone"].tap()
     }
 
-    /// A video in the viewer: opened through the link of the widgets (`SCREENSHOT_VIDEO` = its media id in library 1), played, the controls of the
-    /// player shown by a tap, the bars of the viewer back by another.
+    /// A video in the viewer: opened through the link of the widgets (`SCREENSHOT_VIDEO` = its media id in library 1) while a photo of the grid is open, which
+    /// closes; played, the controls of the player shown by a tap, the bars of the viewer back by another.
     func test9Video() throws {
         try XCTSkipIf((environment["MATPHOTO_SERVER"] ?? "").isEmpty || (environment["MATPHOTO_TOKEN"] ?? "").isEmpty, "no MatPhoto to walk through")
         let media = try XCTUnwrap(environment["SCREENSHOT_VIDEO"], "SCREENSHOT_VIDEO names the video")
@@ -708,9 +854,15 @@ final class ScreenshotTests: XCTestCase {
         let tabs = app.tabBars.buttons
         expect(tabs.element(boundBy: 0), in: app, "19-video", timeout: 30)
         sleep(5) // the library is loaded
+        let photo = app.descendants(matching: .any).matching(identifier: "tile").element(boundBy: 1)
+        expect(photo, in: app, "19-video", timeout: 30)
+        photo.tap()
+        expect(app.buttons["closeViewer"], in: app, "19-video")
+        sleep(1)
         app.open(URL(string: "matphoto://photo?connection=test-matphoto&library=1&media=\(media)")!)
 
-        let play = app.buttons["Abspielen"]
+        // (the simulator may speak English)
+        let play = app.buttons.matching(NSPredicate(format: "label IN %@", ["Abspielen", "Play"])).firstMatch
         expect(play, in: app, "19-video", timeout: 30)
         shot(app, "19-video")
         play.tap()
@@ -732,7 +884,16 @@ final class ScreenshotTests: XCTestCase {
         }
         sleep(1)
         shot(app, "19f-video-scrubbed")
-        XCTAssertFalse(app.buttons["Abspielen"].exists, "the viewer swiped away from the video")
+        XCTAssertFalse(play.exists, "the viewer swiped away from the video")
+
+        // the photo that was open first is not below it any more
+        let close = app.buttons["closeViewer"]
+        if !close.exists || !close.isHittable {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5), "another viewer is below it")
+        XCTAssertTrue(photo.isHittable, "the grid does not show")
     }
 
     private func scrub(_ app: XCUIApplication, _ name: String) {
@@ -759,6 +920,13 @@ final class ScreenshotTests: XCTestCase {
         } else {
             app.navigationBars.buttons.firstMatch.tap()
         }
+    }
+
+    /// Down to a row: a list makes its rows only once they come into sight. False when there is none.
+    private func scroll(to row: XCUIElement, in app: XCUIApplication) -> Bool {
+        _ = row.waitForExistence(timeout: 2)
+        for _ in 0..<8 where !(row.exists && row.isHittable) { app.swipeUp() }
+        return row.exists && row.isHittable
     }
 
     /// Waits for the element; when it does not come, keeps what the screen showed and its tree of elements (`<name>-failed.png/.txt`).

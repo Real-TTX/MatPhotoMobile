@@ -5,6 +5,7 @@
   left in the app group and fetch a picture of an album only from the person's own MatPhoto.
     UserDefaults  1C8F.1  the connections in the app group, shared with the app (Account.swift: the MatPhoto of a picture still missing)
                   CA92.1  the extension's own defaults when the app group cannot be opened
+    FileTimestamp C617.1  only in code shared with the share extension (UploadBody.date); the widgets do not call it
 -->
 <plist version="1.0">
 <dict>
@@ -23,6 +24,14 @@
 			<array>
 				<string>1C8F.1</string>
 				<string>CA92.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>C617.1</string>
 			</array>
 		</dict>
 	</array>

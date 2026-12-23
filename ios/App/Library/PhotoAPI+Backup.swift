@@ -31,9 +31,19 @@ struct BackupDevice: Decodable, Equatable, Sendable {
     let lastBackup: String?
     let autoSort: Bool
 
+    /// Files of this iPhone went there before, whatever became of them (the counts leave out what was discarded).
+    var hasFiles: Bool { lastBackup != nil || counts.backedUp > 0 }
+    /// When MatPhoto took the last new file of this iPhone, by its clock.
+    var lastBackupDate: Date? { lastBackup.flatMap(ISODate.parse) }
+
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decodeLoose(.id) ?? ""
+        guard let id = try container.decodeLoose(.id), !id.isEmpty else {
+            // something else answered: taken for another MatPhoto, everything would be backed up anew (`BackupLedger.isAnotherPlace`)
+            throw DecodingError.dataCorruptedError(forKey: .id, in: container, debugDescription: "a device without an id")
+        }
+
+        self.id = id
         name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
         library = try container.decodeLoose(.library)
         folder = try container.decodeIfPresent(String.self, forKey: .folder)
@@ -48,8 +58,8 @@ struct BackupDevice: Decodable, Equatable, Sendable {
 /// What the device backs up, as MatPhoto keeps it to show it (the albums by their names).
 struct BackupDeviceBody: Encodable, Equatable, Sendable {
     struct Selection: Encodable, Equatable, Sendable {
-        /// Empty = every photo (sent as `null`).
-        var albums: [String]
+        /// Nil = every photo (sent as `null`); albums that are chosen but gone are none, never every photo.
+        var albums: [String]?
         var videos: Bool
         var screenshots: Bool
         var since: String?
@@ -67,12 +77,7 @@ struct BackupDeviceBody: Encodable, Equatable, Sendable {
 
         func encode(to encoder: Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
-            if albums.isEmpty {
-                try container.encodeNil(forKey: .albums)
-            } else {
-                try container.encode(albums, forKey: .albums)
-            }
-
+            try container.encode(albums, forKey: .albums)
             try container.encode(videos, forKey: .videos)
             try container.encode(screenshots, forKey: .screenshots)
             try container.encode(since, forKey: .since)
@@ -94,6 +99,12 @@ struct BackupDeviceBody: Encodable, Equatable, Sendable {
     var app = "MatPhoto for iOS"
     var library: String
     var selection: Selection
+}
+
+/// The words MatPhoto has for a file it dealt with: it waits in the import folder, was imported, was there before, or the person discarded it while sorting.
+/// Any other word, or none, is no proof that the file is safe there.
+enum BackupFileState {
+    static let known: Set<String> = ["waiting", "imported", "there", "discarded"]
 }
 
 /// A file of the device by its own ids (the asset of Photos and which of its files); the answer says what MatPhoto knows of it.
@@ -122,13 +133,13 @@ struct BackupKnown: Codable, Equatable, Sendable {
         try container.encode(resource, forKey: .resource)
     }
 
-    /// MatPhoto has it (waiting in the import folder, imported, or there already): it is not uploaded.
-    var isKnown: Bool { (state ?? "unknown") != "unknown" }
+    /// MatPhoto has it, or had it: it is not uploaded.
+    var isKnown: Bool { state.map(BackupFileState.known.contains) ?? false }
 
     private enum CodingKeys: String, CodingKey { case asset, resource, state, mediaId }
 }
 
-/// The answer to an uploaded file: `waiting` in the import folder, or `there` already (nothing was written).
+/// The answer to an uploaded file: `waiting` in the import folder, or one MatPhoto knew already (nothing was written).
 struct BackupFileAnswer: Decodable, Sendable {
     let state: String
     let path: String?
@@ -136,14 +147,22 @@ struct BackupFileAnswer: Decodable, Sendable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        state = try container.decodeIfPresent(String.self, forKey: .state) ?? "waiting"
+        state = try container.decode(String.self, forKey: .state)
         path = try container.decodeIfPresent(String.self, forKey: .path)
         mediaId = try container.decodeLoose(.mediaId)
     }
 
     private enum CodingKeys: String, CodingKey { case state, path, mediaId }
 
-    var isThereAlready: Bool { state == "there" }
+    /// Reads the answer to an upload that a status of success came with. Nil = MatPhoto did not say that it has the file: a proxy that asks for a sign-in, a
+    /// hotspot and a page about maintenance answer with such a status too, and the photo would count as backed up without being anywhere.
+    static func accepted(_ data: Data) -> BackupFileAnswer? {
+        guard let answer = try? MatClient.decoder.decode(BackupFileAnswer.self, from: data), BackupFileState.known.contains(answer.state) else { return nil }
+        return answer
+    }
+
+    /// MatPhoto knew the file already and wrote nothing.
+    var isDuplicate: Bool { state != "waiting" }
 }
 
 /// What waits in an import folder of the person (`GET import/waiting`): the backup of a device (`device`), the uploads of a day in the web (`web`), or –
@@ -240,7 +259,12 @@ extension PhotoAPI {
 
     /// Registers this device (made at its first call) or changes it: the library and what it backs up.
     func registerDevice(_ body: BackupDeviceBody) async throws -> BackupDevice {
-        try await backupSend("backup/device", method: "PUT", body: MatClient.encoder.encode(body))
+        do {
+            return try await backupSend("backup/device", method: "PUT", body: MatClient.encoder.encode(body))
+        } catch let error as MatAPIError where error.status == 400 && (error.field ?? "").hasPrefix("selection") && body.selection.notBackedUp?.photos != nil {
+            // an older MatPhoto takes at most 16,000 characters of a selection: without the list of single photos (the count stays)
+            return try await registerDevice(body.withoutPhotoList)
+        }
     }
 
     func setAutoSort(_ on: Bool) async throws -> BackupDevice {

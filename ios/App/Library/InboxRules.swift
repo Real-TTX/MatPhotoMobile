@@ -18,7 +18,7 @@ struct ImageModelState: Decodable, Sendable, Equatable {
     let total: Int
 }
 
-/// One rule of the inbox (MatPhoto `docs/INBOX-RULES.md`, step 3 – the same JSON as ThixPhoto's `.thixphoto/inbox-rules.json`): when every condition it names
+/// One rule of the inbox (MatPhoto `docs/INBOX-RULES.md`, step 3 – the same JSON as MatPhoto Desktop's `.thixphoto/inbox-rules.json`): when every condition it names
 /// fits (a list when one of its entries fits), `then` (`suggest`, `reject`, `discard`). The first enabled rule that fits a file wins.
 struct InboxRule: Codable, Identifiable, Hashable, Sendable {
     struct When: Codable, Hashable, Sendable {

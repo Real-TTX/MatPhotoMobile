@@ -2,6 +2,38 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>%lld files there already</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld file there already</string>
+			<key>other</key>
+			<string>%lld files there already</string>
+		</dict>
+	</dict>
+	<key>%lld files failed</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld file failed</string>
+			<key>other</key>
+			<string>%lld files failed</string>
+		</dict>
+	</dict>
 	<key>%lld days</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -64,6 +96,22 @@
 			<string>Delete %lld photo for good</string>
 			<key>other</key>
 			<string>Delete %lld photos for good</string>
+		</dict>
+	</dict>
+	<key>MatPhoto could not delete %lld files.</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>MatPhoto could not delete %lld file.</string>
+			<key>other</key>
+			<string>MatPhoto could not delete %lld files.</string>
 		</dict>
 	</dict>
 	<key>%lld stars</key>
@@ -270,6 +318,38 @@
 			<string>%lld photos waiting</string>
 		</dict>
 	</dict>
+	<key>%lld photos not backed up</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld photo not backed up</string>
+			<key>other</key>
+			<string>%lld photos not backed up</string>
+		</dict>
+	</dict>
+	<key>%lld files on their way</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>1 file on its way</string>
+			<key>other</key>
+			<string>%lld files on their way</string>
+		</dict>
+	</dict>
 	<key>Backing up %lld photos</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -318,6 +398,150 @@
 			<string>On this day: %lld photos</string>
 		</dict>
 	</dict>
+	<key>%lld albums</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld album</string>
+			<key>other</key>
+			<string>%lld albums</string>
+		</dict>
+	</dict>
+	<key>Rejected photos go to the trash after %lld days.</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Rejected photos go to the trash after %#@count@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld day</string>
+			<key>other</key>
+			<string>%lld days</string>
+		</dict>
+	</dict>
+	<key>In %@, rejected photos go to the trash after %lld days.</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>In %1$@, rejected photos go to the trash after %2$#@count@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld day</string>
+			<key>other</key>
+			<string>%lld days</string>
+		</dict>
+	</dict>
+	<key>%lld photos left – you can leave the app, iOS shows the progress.</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@ left – you can leave the app, iOS shows the progress.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld photo</string>
+			<key>other</key>
+			<string>%lld photos</string>
+		</dict>
+	</dict>
+	<key>%lld of %lld photos</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$lld of %2$#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld photo</string>
+			<key>other</key>
+			<string>%lld photos</string>
+		</dict>
+	</dict>
+	<key>%lld photos left · about %@</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@count@ left · about %2$@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld photo</string>
+			<key>other</key>
+			<string>%lld photos</string>
+		</dict>
+	</dict>
+	<key>%lld photos left · %@</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@count@ left · %2$@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld photo</string>
+			<key>other</key>
+			<string>%lld photos</string>
+		</dict>
+	</dict>
+	<key>%@ · %lld photos</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$@ · %2$#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld photo</string>
+			<key>other</key>
+			<string>%lld photos</string>
+		</dict>
+	</dict>
+	<key>%lld photos · %@</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@count@ · %2$@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld photo</string>
+			<key>other</key>
+			<string>%lld photos</string>
+		</dict>
+	</dict>
 	<!-- device: begin -->
 	<key>Albums of this iPhone</key>
 	<dict>
@@ -339,16 +563,6 @@
 			<string>All photos of this iPad</string>
 		</dict>
 	</dict>
-	<key>Back up this iPhone</key>
-	<dict>
-		<key>NSStringDeviceSpecificRuleType</key>
-		<dict>
-			<key>iphone</key>
-			<string>Back up this iPhone</string>
-			<key>ipad</key>
-			<string>Back up this iPad</string>
-		</dict>
-	</dict>
 	<key>Back up this iPhone onto it</key>
 	<dict>
 		<key>NSStringDeviceSpecificRuleType</key>
@@ -357,26 +571,6 @@
 			<string>Back up this iPhone onto it</string>
 			<key>ipad</key>
 			<string>Back up this iPad onto it</string>
-		</dict>
-	</dict>
-	<key>Clear pictures on this iPhone</key>
-	<dict>
-		<key>NSStringDeviceSpecificRuleType</key>
-		<dict>
-			<key>iphone</key>
-			<string>Clear pictures on this iPhone</string>
-			<key>ipad</key>
-			<string>Clear pictures on this iPad</string>
-		</dict>
-	</dict>
-	<key>Disconnect this iPhone?</key>
-	<dict>
-		<key>NSStringDeviceSpecificRuleType</key>
-		<dict>
-			<key>iphone</key>
-			<string>Disconnect this iPhone?</string>
-			<key>ipad</key>
-			<string>Disconnect this iPad?</string>
 		</dict>
 	</dict>
 	<key>Its backup stops and what is kept on this iPhone for viewing is removed. Your photos in MatPhoto stay.</key>
@@ -389,24 +583,14 @@
 			<string>Its backup stops and what is kept on this iPad for viewing is removed. Your photos in MatPhoto stay.</string>
 		</dict>
 	</dict>
-	<key>MatPhoto backs up the photos and videos of this iPhone into your MatPhoto or onto your NAS – originals, Live Photos with their video.</key>
+	<key>MatPhoto backs up the photos and videos of this iPhone to your server or your NAS – originals, Live Photos with their video.</key>
 	<dict>
 		<key>NSStringDeviceSpecificRuleType</key>
 		<dict>
 			<key>iphone</key>
-			<string>MatPhoto backs up the photos and videos of this iPhone into your MatPhoto or onto your NAS – originals, Live Photos with their video.</string>
+			<string>MatPhoto backs up the photos and videos of this iPhone to your server or your NAS – originals, Live Photos with their video.</string>
 			<key>ipad</key>
-			<string>MatPhoto backs up the photos and videos of this iPad into your MatPhoto or onto your NAS – originals, Live Photos with their video.</string>
-		</dict>
-	</dict>
-	<key>MatPhoto backs up the photos and videos of this iPhone into your library – originals, Live Photos with their video.</key>
-	<dict>
-		<key>NSStringDeviceSpecificRuleType</key>
-		<dict>
-			<key>iphone</key>
-			<string>MatPhoto backs up the photos and videos of this iPhone into your library – originals, Live Photos with their video.</string>
-			<key>ipad</key>
-			<string>MatPhoto backs up the photos and videos of this iPad into your library – originals, Live Photos with their video.</string>
+			<string>MatPhoto backs up the photos and videos of this iPad to your server or your NAS – originals, Live Photos with their video.</string>
 		</dict>
 	</dict>
 	<key>MatPhoto may not read your photos. Allow it in the Settings of the iPhone.</key>
@@ -419,16 +603,6 @@
 			<string>MatPhoto may not read your photos. Allow it in the Settings of the iPad.</string>
 		</dict>
 	</dict>
-	<key>MatPhoto speaks German and English (for every other language of the iPhone). Change it in the settings of iOS.</key>
-	<dict>
-		<key>NSStringDeviceSpecificRuleType</key>
-		<dict>
-			<key>iphone</key>
-			<string>MatPhoto speaks German and English (for every other language of the iPhone). Change it in the settings of iOS.</string>
-			<key>ipad</key>
-			<string>MatPhoto speaks German and English (for every other language of the iPad). Change it in the settings of iOS.</string>
-		</dict>
-	</dict>
 	<key>Not on the charger: the long backup at night runs only while the iPhone charges.</key>
 	<dict>
 		<key>NSStringDeviceSpecificRuleType</key>
@@ -437,16 +611,6 @@
 			<string>Not on the charger: the long backup at night runs only while the iPhone charges.</string>
 			<key>ipad</key>
 			<string>Not on the charger: the long backup at night runs only while the iPad charges.</string>
-		</dict>
-	</dict>
-	<key>Open MatPhoto, check that it shows this code and allow the iPhone. The app goes on by itself.</key>
-	<dict>
-		<key>NSStringDeviceSpecificRuleType</key>
-		<dict>
-			<key>iphone</key>
-			<string>Open MatPhoto, check that it shows this code and allow the iPhone. The app goes on by itself.</string>
-			<key>ipad</key>
-			<string>Open MatPhoto, check that it shows this code and allow the iPad. The app goes on by itself.</string>
 		</dict>
 	</dict>
 	<key>Photos of this iPhone</key>
@@ -459,6 +623,16 @@
 			<string>Photos of this iPad</string>
 		</dict>
 	</dict>
+	<key>Sign in in the browser, check that it shows this code and allow the iPhone. The app goes on by itself.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>Sign in in the browser, check that it shows this code and allow the iPhone. The app goes on by itself.</string>
+			<key>ipad</key>
+			<string>Sign in in the browser, check that it shows this code and allow the iPad. The app goes on by itself.</string>
+		</dict>
+	</dict>
 	<key>The NAS cannot be reached. Is the iPhone in the same network?</key>
 	<dict>
 		<key>NSStringDeviceSpecificRuleType</key>
@@ -467,26 +641,6 @@
 			<string>The NAS cannot be reached. Is the iPhone in the same network?</string>
 			<key>ipad</key>
 			<string>The NAS cannot be reached. Is the iPad in the same network?</string>
-		</dict>
-	</dict>
-	<key>The backup stops and the photos kept on this iPhone for viewing are removed. Your photos in MatPhoto stay.</key>
-	<dict>
-		<key>NSStringDeviceSpecificRuleType</key>
-		<dict>
-			<key>iphone</key>
-			<string>The backup stops and the photos kept on this iPhone for viewing are removed. Your photos in MatPhoto stay.</string>
-			<key>ipad</key>
-			<string>The backup stops and the photos kept on this iPad for viewing are removed. Your photos in MatPhoto stay.</string>
-		</dict>
-	</dict>
-	<key>The last 30 days by the hour. Bars at night show that iOS backs up in the background while the iPhone charges.</key>
-	<dict>
-		<key>NSStringDeviceSpecificRuleType</key>
-		<dict>
-			<key>iphone</key>
-			<string>The last 30 days by the hour. Bars at night show that iOS backs up in the background while the iPhone charges.</string>
-			<key>ipad</key>
-			<string>The last 30 days by the hour. Bars at night show that iOS backs up in the background while the iPad charges.</string>
 		</dict>
 	</dict>
 	<key>The password stays in the keychain of this iPhone.</key>
@@ -509,6 +663,26 @@
 			<string>The photos of this iPad go into a folder on your NAS over SMB, one folder per month.</string>
 		</dict>
 	</dict>
+	<key>The server no longer accepts this iPhone. Connect it again.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>The server no longer accepts this iPhone. Connect it again.</string>
+			<key>ipad</key>
+			<string>The server no longer accepts this iPad. Connect it again.</string>
+		</dict>
+	</dict>
+	<key>There is not enough free space on this iPhone.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>There is not enough free space on this iPhone.</string>
+			<key>ipad</key>
+			<string>There is not enough free space on this iPad.</string>
+		</dict>
+	</dict>
 	<key>This iPhone</key>
 	<dict>
 		<key>NSStringDeviceSpecificRuleType</key>
@@ -529,14 +703,14 @@
 			<string>Whether the photos of this iPad are backed up, and when they were last.</string>
 		</dict>
 	</dict>
-	<key>You allow this iPhone in MatPhoto in the browser. The app never sees your password.</key>
+	<key>You sign in in the browser and allow this iPhone there. The app never sees your password.</key>
 	<dict>
 		<key>NSStringDeviceSpecificRuleType</key>
 		<dict>
 			<key>iphone</key>
-			<string>You allow this iPhone in MatPhoto in the browser. The app never sees your password.</string>
+			<string>You sign in in the browser and allow this iPhone there. The app never sees your password.</string>
 			<key>ipad</key>
-			<string>You allow this iPad in MatPhoto in the browser. The app never sees your password.</string>
+			<string>You sign in in the browser and allow this iPad there. The app never sees your password.</string>
 		</dict>
 	</dict>
 	<key>Your photos from your own server – and the photos of this iPhone backed up there.</key>

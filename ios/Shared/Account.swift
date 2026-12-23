@@ -1,7 +1,9 @@
 import Foundation
 import MatKit
+import os
 
-/// What the app and its share extension keep together: the app group (settings, the outbox) and the keychain group (tokens, passwords).
+/// What the app and its extensions keep together: the app group (settings, the history of the backup, what the widgets show) and the keychain (tokens,
+/// passwords).
 enum AppGroup {
     static let identifier = "group.info.schmoldt.matphoto"
     static let keychainService = "info.schmoldt.matphoto"
@@ -49,6 +51,13 @@ struct Connection: Codable, Identifiable, Hashable, Sendable {
     var user: String?
 
     var serverURL: URL? { server.flatMap(URL.init(string:)) }
+
+    /// Whether this is an account of the MatPhoto at an address. The address may be typed with other capitals now: compared letter by letter, signing in again
+    /// made a second connection, and the backup went on with the old one.
+    func isMatPhoto(at address: URL, of account: String) -> Bool {
+        guard kind == .matphoto, let serverURL else { return false }
+        return MatServer.same(serverURL, address) && (accountName ?? "") == account
+    }
 
     /// What the lists say below the name: the address of the MatPhoto, `smb://nas/Share/Folder` of a NAS.
     var detail: String {
@@ -142,6 +151,12 @@ enum Connections {
         return AppGroup.keychain.read(tokenKey(id))
     }
 
+    /// The key of a MatPhoto is gone while the connection is there: a backup of the iPhone that is not encrypted brings no keys. (Not while iOS lets nothing
+    /// be read yet.)
+    static func lostToken(_ connection: Connection) -> Bool {
+        connection.kind == .matphoto && token(for: connection.id) == nil && AppGroup.keychain.kept(tokenKey(connection.id)) == .nothing
+    }
+
     static func setPassword(_ password: String, for id: String) {
         AppGroup.keychain.write(password, account: passwordKey(id))
     }
@@ -186,8 +201,14 @@ enum Connections {
 
         let id = UUID().uuidString.lowercased()
         let connection = Connection(id: id, kind: .matphoto, name: suggestedName(for: server), server: text, accountName: defaults.string(forKey: "account.name"))
-        if let token = AppGroup.keychain.read("token") {
-            setToken(token, for: id)
+        switch AppGroup.keychain.kept("token") {
+        case let .value(token):
+            guard AppGroup.keychain.write(token, account: tokenKey(id)) else { return }
+        case .nothing:
+            break
+        case .unreadable:
+            // the iPhone was not unlocked since its start: everything stays as it is until then (the token would be gone)
+            return
         }
 
         save([connection])
@@ -204,7 +225,7 @@ enum Connections {
     static let testNASID = "test-nas"
 
     /// Secrets the tests hand over in the environment (never written into the keychain unless `MATPHOTO_KEEP=1`).
-    private nonisolated(unsafe) static var testSecrets: [String: String] = [:]
+    private static let testSecrets = TestSecrets()
 
     /// Tests and screenshots start connected: `MATPHOTO_SERVER` + `MATPHOTO_TOKEN` (a MatPhoto), `MATPHOTO_NAS_HOST` + `_SHARE` + `_USER` + `_PASSWORD`
     /// (+ `_FOLDER`) a NAS. With `MATPHOTO_KEEP=1` (`build.sh run`) they are saved, so the app stays connected when started from the home screen.
@@ -216,7 +237,9 @@ enum Connections {
         var list = stored
         if let text = environment["MATPHOTO_SERVER"], !text.isEmpty, let server = MatServer.normalize(text), let token = environment["MATPHOTO_TOKEN"], !token.isEmpty {
             let id = environment["MATPHOTO_CONNECTION_ID"].flatMap { $0.isEmpty ? nil : $0 } ?? testMatPhotoID
-            let connection = Connection(id: id, kind: .matphoto, name: suggestedName(for: server), server: server.absoluteString,
+            // (a name of its own for the pictures of the documentation: never the address of a server)
+            let name = environment["MATPHOTO_NAME"].flatMap { $0.isEmpty ? nil : $0 } ?? suggestedName(for: server)
+            let connection = Connection(id: id, kind: .matphoto, name: name, server: server.absoluteString,
                                         accountName: environment["MATPHOTO_ACCOUNT"] ?? "admin@example.com")
             list.removeAll { $0.id == id }
             list.insert(connection, at: 0)
@@ -244,6 +267,18 @@ enum Connections {
     }
     #endif
 }
+
+#if DEBUG
+/// The secrets the tests hand over. Every thread that asks for the connections writes them (the views and the backup at once): a bare dictionary ended the app.
+final class TestSecrets: Sendable {
+    private let secrets = OSAllocatedUnfairLock<[String: String]>(initialState: [:])
+
+    subscript(account: String) -> String? {
+        get { secrets.withLock { $0[account] } }
+        set { secrets.withLock { $0[account] = newValue } }
+    }
+}
+#endif
 
 /// The connection of this device to a MatPhoto: its address, the token of the device sign-in and the account that allowed it.
 struct Account: Equatable, Sendable {
@@ -277,21 +312,39 @@ struct NASAccount: Equatable, Sendable {
     }
 
     static func split(_ text: String) -> (host: String, port: Int) {
+        let (host, port) = parts(of: text)
+        return (host, port.flatMap(number) ?? 445)
+    }
+
+    /// Whether an address names a port there is, or none. SMBClient ends the app at any other number.
+    static func portIsValid(_ text: String) -> Bool {
+        guard let port = parts(of: text).port, !port.isEmpty else { return true }
+        return number(port) != nil
+    }
+
+    /// The host of an address as typed, and what stands behind its colon (nil: no colon).
+    private static func parts(of text: String) -> (host: String, port: String?) {
+        // (a pasted address goes on with the share: smb://nas.local:4450/Photos)
         let trimmed = text.trimmingCharacters(in: .whitespaces)
             .replacingOccurrences(of: "smb://", with: "")
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            .prefix { $0 != "/" }
         // [v6]:port, name:port, name
         if trimmed.hasPrefix("["), let close = trimmed.firstIndex(of: "]") {
             let host = String(trimmed[trimmed.index(after: trimmed.startIndex)..<close])
             let rest = trimmed[trimmed.index(after: close)...]
-            return (host, rest.hasPrefix(":") ? Int(rest.dropFirst()) ?? 445 : 445)
+            return (host, rest.hasPrefix(":") ? String(rest.dropFirst()) : nil)
         }
 
-        let parts = trimmed.split(separator: ":")
-        if parts.count == 2, let port = Int(parts[1]) {
-            return (String(parts[0]), port)
+        // more than one colon without brackets is an IPv6 address, which has no place for a port
+        guard let colon = trimmed.firstIndex(of: ":"), colon == trimmed.lastIndex(of: ":") else {
+            return (String(trimmed), nil)
         }
 
-        return (trimmed, 445)
+        return (String(trimmed[..<colon]), String(trimmed[trimmed.index(after: colon)...]))
+    }
+
+    private static func number(_ port: String) -> Int? {
+        Int(port).flatMap { (1...65_535).contains($0) ? $0 : nil }
     }
 }

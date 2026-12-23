@@ -1,11 +1,13 @@
 import MatKit
 import SwiftUI
 
-/// Setting up a NAS (a backup target without a server): its address and account, the share and the folder the photos go to. Saving checks that the app may write there;
-/// a new NAS becomes a target of the backup at once (switched off with the toggle).
+/// Setting up a NAS (a backup target without a server): its address and account, the share and the folder the photos go to. Saving checks that the app
+/// may write there; a new NAS becomes a target of the backup at once (switched off with the toggle). One that now leads to another place backs up everything
+/// again, unless the person switches that off: nothing of what was backed up before is there. One that was replaced or emptied does when they switch it on.
 struct NASSetupView: View {
     let connection: Connection?
-    let onDone: () -> Void
+    let onCancel: () -> Void
+    let onSaved: () -> Void
 
     @Environment(AppModel.self) private var model
     @State private var name = ""
@@ -13,15 +15,56 @@ struct NASSetupView: View {
     @State private var user = ""
     @State private var password = ""
     @State private var share = ""
-    @State private var folder = "iPhone"
+    @State private var folder = DeviceIdentity.defaultName
     @State private var backUp = true
     @State private var shares: [String] = []
     @State private var loadingShares = false
     @State private var saving = false
     @State private var failure: String?
     @State private var saveAnyway = false
+    @State private var picking = false
+    @State private var newID = UUID().uuidString.lowercased()
+    /// Photos went there before.
+    @State private var hasBackups = false
+    /// What the person chose; nil: as the place is another one or not.
+    @State private var startOver: Bool?
 
     private var isNew: Bool { connection == nil }
+
+    /// The NAS as typed, as it is kept.
+    private var edited: Connection {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        var edited = connection ?? Connection(id: newID, kind: .nas, name: "")
+        edited.name = name.isEmpty ? "NAS" : name
+        edited.host = host.trimmingCharacters(in: .whitespaces)
+        edited.share = share
+        edited.folder = AlbumPath.clean(folder)
+        edited.user = user.trimmingCharacters(in: .whitespaces)
+        return edited
+    }
+
+    /// Something the NAS can be asked under: a name or an address, and a port there is.
+    private var hasAddress: Bool {
+        !NASAccount.split(host).host.isEmpty && NASAccount.portIsValid(host)
+    }
+
+    /// It leads to another place than the one the photos went to so far.
+    private var isMoved: Bool {
+        guard hasBackups, let connection else { return false }
+        return BackupLedger.isAnotherPlace(connection, edited)
+    }
+
+    /// Everything goes there once more.
+    private var startsOver: Bool { hasBackups && (startOver ?? isMoved) }
+
+    private var startOverNote: String {
+        switch (isMoved, startsOver) {
+        case (true, true): String(localized: "The photos now go to another place. What is there already is not copied again.")
+        case (true, false): String(localized: "The photos backed up so far are then only at the old place.")
+        case (false, true): String(localized: "What is there already is not copied again.")
+        case (false, false): String(localized: "For a NAS that was replaced or emptied.")
+        }
+    }
 
     /// The NAS as typed, with the password typed – or, while changing one, the password kept when none was typed.
     private var account: NASAccount {
@@ -34,29 +77,47 @@ struct NASSetupView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("NAS", text: $name)
-                        .accessibilityIdentifier("nasName")
-                    TextField("nas.local or 192.168.1.5", text: $host)
-                        .textContentType(.URL)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .accessibilityIdentifier("nasHost")
+                    LabeledContent("Name") {
+                        TextField("NAS", text: $name)
+                            .multilineTextAlignment(.trailing)
+                            .accessibilityIdentifier("nasName")
+                    }
+                    LabeledContent("Address") {
+                        TextField("nas.local", text: $host)
+                            .textContentType(.URL)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .multilineTextAlignment(.trailing)
+                            .accessibilityIdentifier("nasHost")
+                    }
                 } header: {
                     Text("NAS")
                 } footer: {
-                    Text("Its name or address in your network; another port after a colon (nas.local:4450).")
+                    if NASAccount.portIsValid(host) {
+                        Text("Its name or address in your network; another port after a colon (nas.local:4450).")
+                    } else {
+                        Text("The port must be between 1 and 65535.")
+                            .foregroundStyle(MatTheme.errorText)
+                    }
                 }
 
                 Section {
-                    TextField("User", text: $user)
-                        .textContentType(.username)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .accessibilityIdentifier("nasUser")
-                    SecureField(isNew ? String(localized: "Password") : String(localized: "Password (unchanged when empty)"), text: $password)
-                        .textContentType(.password)
-                        .accessibilityIdentifier("nasPassword")
+                    LabeledContent("User") {
+                        TextField("Guest", text: $user)
+                            .textContentType(.username)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .multilineTextAlignment(.trailing)
+                            .accessibilityIdentifier("nasUser")
+                    }
+                    LabeledContent("Password") {
+                        SecureField(isNew ? "" : String(localized: "unchanged"), text: $password)
+                            .textContentType(.password)
+                            .multilineTextAlignment(.trailing)
+                            .accessibilityLabel("Password")
+                            .accessibilityIdentifier("nasPassword")
+                    }
                 } header: {
                     Text("Account on the NAS")
                 } footer: {
@@ -65,10 +126,13 @@ struct NASSetupView: View {
 
                 Section {
                     if shares.isEmpty {
-                        TextField("Shared folder", text: $share)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .accessibilityIdentifier("nasShare")
+                        LabeledContent("Shared folder") {
+                            TextField("Photos", text: $share)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .multilineTextAlignment(.trailing)
+                                .accessibilityIdentifier("nasShare")
+                        }
                     } else {
                         Picker("Shared folder", selection: $share) {
                             ForEach(shares, id: \.self) { Text($0).tag($0) }
@@ -87,21 +151,33 @@ struct NASSetupView: View {
                             }
                         }
                     }
-                    .disabled(host.trimmingCharacters(in: .whitespaces).isEmpty || loadingShares)
+                    .disabled(!hasAddress || loadingShares)
 
-                    TextField("Folder", text: $folder)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .accessibilityIdentifier("nasFolder")
+                    LabeledContent("Folder") {
+                        TextField("The top of the share", text: $folder)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .multilineTextAlignment(.trailing)
+                            .accessibilityIdentifier("nasFolder")
+                    }
                     if !share.isEmpty {
-                        NavigationLink("Choose a folder …") {
-                            NASFolderPicker(account: account, path: "") { folder = $0 }
-                        }
+                        Button("Choose a folder …") { picking = true }
+                            .disabled(!hasAddress)
+                            .accessibilityIdentifier("nasChooseFolder")
                     }
                 } header: {
                     Text("Where the photos go")
                 } footer: {
-                    Text("The photos go to \(example), one folder per month. MatPhoto Desktop sorts the folder into albums.")
+                    Text("The photos go to \(example), one folder per month. MatPhoto on your computer sorts them into albums.")
+                }
+
+                if hasBackups {
+                    Section {
+                        Toggle("Back up everything again", isOn: Binding(get: { startsOver }, set: { startOver = $0 }))
+                            .accessibilityIdentifier("nasStartOver")
+                    } footer: {
+                        Text(startOverNote)
+                    }
                 }
 
                 if isNew {
@@ -112,23 +188,32 @@ struct NASSetupView: View {
                 }
             }
             .matReadableWidth()
-            .navigationTitle(isNew ? String(localized: "Set up a NAS") : current.name)
+            .navigationTitle(isNew ? String(localized: "Connect NAS") : current.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: onDone)
+                    Button("Cancel", action: onCancel)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if saving {
                         ProgressView()
                     } else {
                         Button("Save") { save(checked: false) }
-                            .disabled(host.trimmingCharacters(in: .whitespaces).isEmpty || share.isEmpty)
+                            .disabled(!hasAddress || share.isEmpty)
                             .accessibilityIdentifier("nasSave")
                     }
                 }
             }
             .onAppear(perform: fill)
+            .sheet(isPresented: $picking) {
+                FolderSheet {
+                    NASFolderPicker(account: account, path: "") {
+                        folder = $0
+                        picking = false
+                    }
+                }
+            }
+            .closesForLinks { picking = false }
             .alert("That did not work", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
                 if saveAnyway {
                     Button("Save anyway") { save(checked: true) }
@@ -160,6 +245,7 @@ struct NASSetupView: View {
         user = connection.user ?? ""
         share = connection.share ?? ""
         folder = connection.folder ?? ""
+        hasBackups = BackupTargets.all().contains { $0.connectionID == connection.id && BackupLedger.exists(for: $0.id) }
     }
 
     private func loadShares() {
@@ -172,7 +258,7 @@ struct NASSetupView: View {
                     share = shares.first ?? ""
                 }
             } catch {
-                failure = error.localizedDescription
+                failure = ErrorText.of(error)
                 saveAnyway = false
             }
         }
@@ -181,6 +267,10 @@ struct NASSetupView: View {
     /// Checks that the app may write into the folder (unless the person saves anyway), then keeps the NAS and, when new, makes it a target of the backup.
     private func save(checked: Bool) {
         let account = account
+        let connection = edited
+        let startsOver = startsOver
+        // (the person goes on with another place as it is, though nothing of what was backed up is there)
+        let accepts = isMoved && !startsOver
         saving = true
         Task {
             defer { saving = false }
@@ -192,18 +282,12 @@ struct NASSetupView: View {
                     await session.close()
                 } catch {
                     await session.close()
-                    failure = error.localizedDescription
+                    failure = ErrorText.of(error)
                     saveAnyway = true
                     return
                 }
             }
 
-            var connection = connection ?? Connection(id: UUID().uuidString.lowercased(), kind: .nas, name: "")
-            connection.name = name.trimmingCharacters(in: .whitespaces).isEmpty ? "NAS" : name.trimmingCharacters(in: .whitespaces)
-            connection.host = account.host
-            connection.share = account.share
-            connection.folder = account.folder
-            connection.user = account.user
             if !password.isEmpty || isNew {
                 Connections.setPassword(password, for: connection.id)
             }
@@ -214,33 +298,66 @@ struct NASSetupView: View {
                 BackupTargets.put(target)
             }
 
+            if startsOver || accepts {
+                // (the new place first: in between nothing may go to the old one and count here)
+                Connections.put(connection)
+                if startsOver {
+                    BackupService.shared.startOver(connection: connection.id)
+                } else {
+                    BackupService.shared.acceptPlace(connection: connection.id)
+                }
+            }
+
             model.saved(connection)
-            onDone()
+            onSaved()
         }
     }
 }
 
-/// The folders of a share, to pick the one the photos go to (or to make a new one).
+/// A choice of a folder as a sheet of its own: however deep the person went, the folder taken closes it, and the form is there again.
+struct FolderSheet<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            content()
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { dismiss() }
+                    }
+                }
+        }
+    }
+}
+
+/// The folders of a share, to pick the one the photos go to (or to make a new one). `choose` closes the sheet they are in.
 struct NASFolderPicker: View {
     let account: NASAccount
     let path: String
     let choose: (String) -> Void
 
-    @Environment(\.dismiss) private var dismiss
     @State private var folders: [String] = []
     @State private var loading = true
     @State private var failure: String?
     @State private var naming = false
     @State private var newName = ""
+    /// Why the new folder could not be made.
+    @State private var notMade: String?
 
     var body: some View {
         List {
             Section {
                 Button {
                     choose(path)
-                    dismiss()
                 } label: {
                     Label(path.isEmpty ? String(localized: "The top of the share") : String(localized: "This folder"), systemImage: "checkmark.circle")
+                }
+            }
+
+            if let failure {
+                Section {
+                    FailedRows(text: failure) { await load() }
                 }
             }
 
@@ -251,9 +368,7 @@ struct NASFolderPicker: View {
                     }
                 }
             } footer: {
-                if let failure {
-                    Text(failure).foregroundStyle(.red)
-                } else if !loading && folders.isEmpty {
+                if failure == nil && !loading && folders.isEmpty {
                     Text("No folders here.")
                 }
             }
@@ -281,6 +396,11 @@ struct NASFolderPicker: View {
             Button("Create") { make() }
             Button("Cancel", role: .cancel) {}
         }
+        .alert("That did not work", isPresented: Binding(get: { notMade != nil }, set: { if !$0 { notMade = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(notMade ?? "")
+        }
         .task { await load() }
     }
 
@@ -292,14 +412,14 @@ struct NASFolderPicker: View {
 
     private func load() async {
         loading = true
+        failure = nil
         defer { loading = false }
         let session = session()
         do {
             try await session.open()
             folders = try await session.folders(in: path)
-            failure = nil
         } catch {
-            failure = error.localizedDescription
+            failure = ErrorText.of(error)
         }
 
         await session.close()
@@ -314,7 +434,9 @@ struct NASFolderPicker: View {
                 try await session.open()
                 try await session.ensureFolder(path.isEmpty ? clean : "\(path)/\(clean)")
             } catch {
-                failure = error.localizedDescription
+                await session.close()
+                notMade = ErrorText.of(error)
+                return
             }
 
             await session.close()

@@ -20,6 +20,7 @@ struct ImportStartView: View {
     @State private var openedRow: WaitingList.Row?
     @State private var failure: String?
     @State private var refused: String?
+    @State private var picking = false
 
     private var chosen: ImportSources.Source? {
         sources?.sources.first { $0.id == source }
@@ -52,9 +53,8 @@ struct ImportStartView: View {
                         }
 
                         if !source.isEmpty {
-                            NavigationLink("Choose a folder …") {
-                                ImportFolderPicker(api: api, storage: source, path: "") { path = $0 }
-                            }
+                            Button("Choose a folder …") { picking = true }
+                                .accessibilityIdentifier("importChooseFolder")
                         }
 
                         if chosen?.canMove == true {
@@ -62,6 +62,11 @@ struct ImportStartView: View {
                         }
                     } header: {
                         Text("From where")
+                    } footer: {
+                        // (whatever the switch says)
+                        if chosen?.canMove == true && sources.targets.contains(where: { $0.id == source }) {
+                            Text("Within the same library files are always moved.")
+                        }
                     }
 
                     Section {
@@ -86,7 +91,14 @@ struct ImportStartView: View {
                                 Button {
                                     opened = row.token
                                 } label: {
-                                    ImportHistoryLine(row: row)
+                                    HStack(spacing: 8) {
+                                        ImportHistoryLine(row: row)
+                                        Image(systemName: "chevron.right")
+                                            .font(.footnote.weight(.semibold))
+                                            .foregroundStyle(.tertiary)
+                                            .accessibilityHidden(true)
+                                    }
+                                    .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -94,8 +106,10 @@ struct ImportStartView: View {
                     }
                 } else if let failure {
                     Section {
-                        Label(failure, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.red)
+                        FailedRows(text: failure) {
+                            self.failure = nil
+                            await load()
+                        }
                     }
                 } else {
                     Section {
@@ -114,7 +128,7 @@ struct ImportStartView: View {
             }
             .navigationDestination(item: $opened) { token in
                 ImportRunView(token: token, api: api, targets: sources?.targets ?? []) {
-                    Task { await library.sync() }
+                    Task { await library.syncAnew() }
                 }
             }
             .navigationDestination(item: $openedRow) { row in
@@ -125,6 +139,15 @@ struct ImportStartView: View {
             } message: {
                 Text(failure ?? "")
             }
+            .sheet(isPresented: $picking) {
+                FolderSheet {
+                    ImportFolderPicker(api: api, storage: source, path: "") {
+                        path = $0
+                        picking = false
+                    }
+                }
+            }
+            .closesForLinks { picking = false }
             .task { await load() }
             .onChange(of: opened == nil && openedRow == nil) { _, back in
                 // back from a review: what waits and the history again
@@ -146,10 +169,9 @@ struct ImportStartView: View {
         } catch let error as MatAPIError where error.status == 403 {
             refused = error.message
         } catch let error as MatAPIError where error.status == 404 {
-            refused = String(localized: "The import needs a newer MatPhoto.")
+            refused = String(localized: "The import needs an update of the server.")
         } catch {
-            guard !ImportReview.isCancellation(error) else { return }
-            failure = error.localizedDescription
+            failure = ErrorText.of(error)
         }
     }
 
@@ -167,7 +189,7 @@ struct ImportStartView: View {
             do {
                 opened = try await api.startImport(storage: source, path: AlbumPath.clean(path), move: chosen?.canMove == true && move)
             } catch {
-                failure = error.localizedDescription
+                failure = ErrorText.of(error)
             }
         }
     }
@@ -204,14 +226,13 @@ struct ImportHistoryLine: View {
     }
 }
 
-/// The folders of a storage, to pick the one to import from.
+/// The folders of a storage, to pick the one to import from. `choose` closes the sheet they are in.
 struct ImportFolderPicker: View {
     let api: PhotoAPI
     let storage: String
     let path: String
     let choose: (String) -> Void
 
-    @Environment(\.dismiss) private var dismiss
     @State private var folders: [ImportFolder]?
     @State private var failure: String?
 
@@ -220,9 +241,14 @@ struct ImportFolderPicker: View {
             Section {
                 Button {
                     choose(path)
-                    dismiss()
                 } label: {
                     Label(path.isEmpty ? String(localized: "The top of the storage") : String(localized: "This folder"), systemImage: "checkmark.circle")
+                }
+            }
+
+            if let failure {
+                Section {
+                    FailedRows(text: failure) { await load() }
                 }
             }
 
@@ -233,9 +259,7 @@ struct ImportFolderPicker: View {
                     }
                 }
             } footer: {
-                if let failure {
-                    Text(failure).foregroundStyle(.red)
-                } else if folders?.isEmpty == true {
+                if folders?.isEmpty == true {
                     Text("No folders here.")
                 }
             }
@@ -247,12 +271,15 @@ struct ImportFolderPicker: View {
             }
         }
         .navigationTitle(path.isEmpty ? String(localized: "Folder") : (path.split(separator: "/").last.map(String.init) ?? path))
-        .task {
-            do {
-                folders = try await api.importFolders(storage, path: path)
-            } catch {
-                failure = error.localizedDescription
-            }
+        .task { await load() }
+    }
+
+    private func load() async {
+        failure = nil
+        do {
+            folders = try await api.importFolders(storage, path: path)
+        } catch {
+            failure = ErrorText.of(error)
         }
     }
 }

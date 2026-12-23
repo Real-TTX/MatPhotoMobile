@@ -9,17 +9,14 @@
 /* Verbinden */
 "Connect again" = "Neu verbinden";
 "Connect" = "Verbinden";
-"MatPhoto no longer accepts this device (it was disconnected under Connected apps). Please connect it again." = "MatPhoto nimmt dieses Gerät nicht mehr an (es wurde unter „Verbundene Apps“ getrennt). Bitte verbinde es neu.";
+"Your server no longer accepts this device. Please connect it again." = "Dein Server nimmt dieses Gerät nicht mehr an. Bitte verbinde es neu.";
 "Your photos from your own server – and the photos of this iPhone backed up there." = "Deine Fotos von deinem eigenen Server – und die Fotos dieses iPhones dort gesichert.";
-"Address of your MatPhoto" = "Adresse deines MatPhoto";
-"You allow this iPhone in MatPhoto in the browser. The app never sees your password." = "Du erlaubst dieses iPhone in MatPhoto im Browser. Die App sieht dein Passwort nie.";
+"Address of the server" = "Adresse des Servers";
 "Your code" = "Dein Code";
-"Open MatPhoto, check that it shows this code and allow the iPhone. The app goes on by itself." = "Öffne MatPhoto, prüfe, dass dort dieser Code steht, und erlaube das iPhone. Die App macht dann von selbst weiter.";
 "Open MatPhoto" = "MatPhoto öffnen";
 "Cancel" = "Abbrechen";
 "MatPhoto on %@" = "MatPhoto auf %@";
 "The code expired. Please connect again." = "Der Code ist abgelaufen. Bitte verbinde neu.";
-"There is no MatPhoto at this address (or it is too old for the app)." = "Unter dieser Adresse gibt es kein MatPhoto (oder es ist zu alt für die App).";
 
 /* Zeitleiste */
 "Size" = "Größe";
@@ -51,54 +48,50 @@
 "Camera" = "Kamera";
 "Keywords" = "Stichwörter";
 "Place" = "Ort";
+"Preparing the video …" = "Video wird vorbereitet …";
+"Preparing the video … %@" = "Video wird vorbereitet … %@";
+"The storage of this video does not answer right now. The app keeps trying." = "Der Speicher dieses Videos antwortet gerade nicht. Die App versucht es weiter.";
+"This video cannot be played." = "Dieses Video lässt sich nicht abspielen.";
+"Edited" = "Bearbeitet";
+"Original" = "Original";
+"%@ (edited)" = "%@ (bearbeitet)";
+"MatPhoto cannot make the edited video." = "MatPhoto kann das bearbeitete Video nicht erstellen.";
 
 /* Sichern */
 "Which photos?" = "Welche Fotos?";
 "All photos of this iPhone" = "Alle Fotos dieses iPhones";
-"Only new photos from now on" = "Nur neue Fotos ab jetzt";
-"MatPhoto backs up the photos and videos of this iPhone into your library – originals, Live Photos with their video." = "MatPhoto sichert die Fotos und Videos dieses iPhones in deine Bibliothek – Originale, Live Photos mit ihrem Video.";
+"Only photos taken from now on" = "Nur Fotos, die ab jetzt aufgenommen werden";
 "Allow access to photos" = "Zugriff auf Fotos erlauben";
 "MatPhoto may not read your photos. Allow it in the Settings of the iPhone." = "MatPhoto darf deine Fotos nicht lesen. Erlaube es in den Einstellungen des iPhones.";
 "Open Settings" = "Einstellungen öffnen";
-"Back up this iPhone" = "Dieses iPhone sichern";
-"Your account may not add photos to any library. An administrator makes you an Editor of one in MatPhoto." = "Dein Konto darf in keine Bibliothek Fotos hinzufügen. Eine Administratorin oder ein Administrator macht dich in MatPhoto zum Editor einer Bibliothek.";
-"You allowed only some photos: only those are backed up." = "Du hast nur einige Fotos erlaubt: Nur diese werden gesichert.";
 "Where" = "Wohin";
 "Library" = "Bibliothek";
 "Camera roll" = "Kamerarolle";
 "What" = "Was";
+"Of a burst, the key photo is backed up." = "Von Serienaufnahmen wird das Schlüsselfoto gesichert.";
 "Videos too" = "Auch Videos";
 "Only over Wi-Fi" = "Nur über WLAN";
 "Photos from" = "Fotos ab";
 "Everything is backed up" = "Alles ist gesichert";
 "%lld still to back up" = "Noch %lld zu sichern";
 "Uploaded" = "Hochgeladen";
-"Were there already" = "Waren schon da";
+"Files there already" = "Dateien schon da";
 "Last" = "Zuletzt";
 "Back up now" = "Jetzt sichern";
-"Status" = "Stand";
+"Status" = "Status";
 "Try them again" = "Erneut versuchen";
 "Not backed up (%lld)" = "Nicht gesichert (%lld)";
 "A photo without a file" = "Ein Foto ohne Datei";
-"MatPhoto no longer accepts this device. Please connect it again." = "MatPhoto nimmt dieses Gerät nicht mehr an. Bitte verbinde es neu.";
-"Your account may not add photos to this library." = "Dein Konto darf in diese Bibliothek keine Fotos hinzufügen.";
-"The library is gone or you may no longer see it." = "Die Bibliothek ist weg oder du darfst sie nicht mehr sehen.";
+"Your account may not add photos to this library." = "Dein Konto darf dieser Bibliothek keine Fotos hinzufügen.";
 
 /* Einstellungen */
-"Connected to" = "Verbunden mit";
 "Account" = "Konto";
 "Libraries" = "Bibliotheken";
 "may add" = "darf hinzufügen";
 "view only" = "nur ansehen";
-"%lld · %@" = "%lld · %@";
-"Update now" = "Jetzt aktualisieren";
-"Clear pictures on this iPhone" = "Bilder auf diesem iPhone löschen";
-"Thumbnails and previews take %@; they are loaded again when needed." = "Miniaturen und Vorschauen belegen %@; sie werden bei Bedarf neu geladen.";
 "Disconnect" = "Trennen";
-"The device stays listed under Connected apps in MatPhoto until you remove it there." = "Das Gerät bleibt in MatPhoto unter „Verbundene Apps“ stehen, bis du es dort entfernst.";
+"The device stays listed in MatPhoto under Settings › Devices until you remove it there." = "Das Gerät bleibt in MatPhoto unter „Einstellungen › Geräte“ stehen, bis du es dort entfernst.";
 "Version" = "Version";
-"Disconnect this iPhone?" = "Dieses iPhone trennen?";
-"The backup stops and the photos kept on this iPhone for viewing are removed. Your photos in MatPhoto stay." = "Die Sicherung stoppt und die zum Ansehen gespeicherten Bilder werden von diesem iPhone entfernt. Deine Fotos in MatPhoto bleiben.";
 
 /* Auswählen und Ändern */
 "Done" = "Fertig";
@@ -111,8 +104,7 @@
 "Move to trash" = "In den Papierkorb";
 "Move this photo to the trash?" = "Dieses Foto in den Papierkorb legen?";
 "Move %lld photos to the trash?" = "%lld Fotos in den Papierkorb legen?";
-"They go into the trash folder of their storage. You get them back under Settings › Trash." = "Sie kommen in den Papierkorb-Ordner ihres Speichers. Zurückholen kannst du sie unter Einstellungen › Papierkorb.";
-"Add to a list" = "Zu einer Liste";
+"Add to a list" = "Zu einer Liste hinzufügen";
 "Remove from this list" = "Von dieser Liste nehmen";
 "New list" = "Neue Liste";
 "New list …" = "Neue Liste …";
@@ -122,6 +114,7 @@
 "Delete" = "Löschen";
 "More" = "Mehr";
 "That did not work" = "Das hat nicht geklappt";
+"Still left: %lld of %lld photos." = "Noch übrig: %lld von %lld Fotos.";
 "OK" = "OK";
 
 /* Bibliotheken */
@@ -142,15 +135,17 @@
 /* Listen */
 "Lists" = "Listen";
 "No lists yet" = "Noch keine Listen";
-"A list collects photos from any album for a project, e.g. a birthday. Choose photos in any grid and tap Add to a list." = "Eine Liste sammelt Fotos aus beliebigen Alben für ein Projekt, z. B. einen Geburtstag. Wähle in einem beliebigen Raster Fotos aus und tippe auf „Zu einer Liste“.";
+"A list collects photos from any album for a project, e.g. a birthday. Choose photos in any grid and tap Add to a list." = "Eine Liste sammelt Fotos aus beliebigen Alben für ein Projekt, z. B. einen Geburtstag. Wähle in einem beliebigen Raster Fotos aus und tippe auf „Zu einer Liste hinzufügen“.";
 "Rename list" = "Liste umbenennen";
+"Only the person who made the list can rename it." = "Nur wer die Liste angelegt hat, kann sie umbenennen.";
 "Delete list" = "Liste löschen";
 "Delete the list “%@”?" = "Die Liste „%@“ löschen?";
 "Its photos stay in their albums." = "Ihre Fotos bleiben in ihren Alben.";
 "Smart list" = "Intelligente Liste";
 "This list is empty" = "Diese Liste ist leer";
+"This list no longer exists." = "Diese Liste gibt es nicht mehr.";
 "No photo matches its filter yet." = "Noch passt kein Foto zu ihrem Filter.";
-"Choose photos in any grid and tap Add to a list." = "Wähle in einem beliebigen Raster Fotos aus und tippe auf „Zu einer Liste“.";
+"Choose photos in any grid and tap Add to a list." = "Wähle in einem beliebigen Raster Fotos aus und tippe auf „Zu einer Liste hinzufügen“.";
 
 /* Papierkorb */
 "Trash" = "Papierkorb";
@@ -185,19 +180,16 @@
 "Undo rejection" = "Nicht mehr ablehnen";
 "Hide rejected" = "Abgelehnte ausblenden";
 "Filter" = "Filter";
-"Its photos are rejected and hidden." = "Seine Fotos sind abgelehnt und ausgeblendet.";
 "Nothing rejected" = "Nichts abgelehnt";
 "Reject a photo in the viewer or in its menu: it leaves the timeline, the favorites, Explore and the people, and waits here." = "Lehne ein Foto in der Ansicht oder in seinem Menü ab: Es verschwindet aus der Zeitleiste, den Favoriten, Entdecken und den Personen und wartet hier.";
 "Rejected photos stay in their albums, but leave the timeline, the favorites, Explore and the people." = "Abgelehnte Fotos bleiben in ihren Alben, erscheinen aber nicht mehr in der Zeitleiste, den Favoriten, Entdecken und bei den Personen.";
 "Move all to the trash" = "Alle in den Papierkorb";
-"Rejected photos go to the trash after %lld days." = "Abgelehnte gehen nach %lld Tagen in den Papierkorb.";
-"In %@, rejected photos go to the trash after %lld days." = "In %@ gehen Abgelehnte nach %lld Tagen in den Papierkorb.";
 "Every photo here is rejected. They wait under Settings › Rejected." = "Alle Fotos hier sind abgelehnt. Sie warten unter Einstellungen › Abgelehnt.";
 
 /* Verbindungen */
 "Connections" = "Verbindungen";
-"Connect a MatPhoto" = "MatPhoto verbinden";
-"Set up a NAS" = "NAS einrichten";
+"Connect server" = "Server verbinden";
+"Connect NAS" = "NAS verbinden";
 "Shown" = "Angezeigt";
 "Show its photos" = "Seine Fotos zeigen";
 "Server" = "Server";
@@ -206,27 +198,25 @@
 "User" = "Benutzer";
 "Guest" = "Gast";
 "Change …" = "Ändern …";
-"Check the connection" = "Verbindung prüfen";
+"Check" = "Prüfen";
 "Connected." = "Verbunden.";
-"Connected. %@ free on the NAS." = "Verbunden. %@ frei auf der NAS.";
-"Remove connection" = "Verbindung entfernen";
-"Remove “%@”?" = "„%@“ entfernen?";
+"Connected. %@ free on the NAS." = "Verbunden. %@ frei auf dem NAS.";
+"Disconnect …" = "Trennen …";
+"Disconnect “%@”?" = "„%@“ trennen?";
 "Its backup stops and what is kept on this iPhone for viewing is removed. Your photos in MatPhoto stay." = "Ihre Sicherung stoppt, und was zum Ansehen auf diesem iPhone liegt, wird entfernt. Deine Fotos in MatPhoto bleiben.";
-"Its backup stops. The photos on the NAS stay." = "Ihre Sicherung stoppt. Die Fotos auf der NAS bleiben.";
-"Later" = "Später";
+"Its backup stops. The photos on the NAS stay." = "Ihre Sicherung stoppt. Die Fotos auf dem NAS bleiben.";
 "MatPhoto" = "MatPhoto";
 "Save" = "Speichern";
 
 /* NAS */
-"Back up onto a NAS (without MatPhoto)" = "Auf eine NAS sichern (ohne MatPhoto)";
+"Back up to a NAS (without a server)" = "Auf ein NAS sichern (ohne Server)";
 "NAS" = "NAS";
-"nas.local or 192.168.1.5" = "nas.local oder 192.168.1.5";
-"Its name or address in your network; another port after a colon (nas.local:4450)." = "Ihr Name oder ihre Adresse in deinem Netz; ein anderer Port nach einem Doppelpunkt (nas.local:4450).";
-"Account on the NAS" = "Konto auf der NAS";
+"Its name or address in your network; another port after a colon (nas.local:4450)." = "Sein Name oder seine Adresse in deinem Netz; ein anderer Port nach einem Doppelpunkt (nas.local:4450).";
+"The port must be between 1 and 65535." = "Der Port muss zwischen 1 und 65535 liegen.";
+"Account on the NAS" = "Konto auf dem NAS";
 "Password" = "Passwort";
-"Password (unchanged when empty)" = "Passwort (leer = unverändert)";
 "The password stays in the keychain of this iPhone." = "Das Passwort bleibt im Schlüsselbund dieses iPhones.";
-"Load the shares of the NAS" = "Freigaben der NAS laden";
+"Load the shares of the NAS" = "Freigaben des NAS laden";
 "Choose a folder …" = "Ordner wählen …";
 "Where the photos go" = "Wohin die Fotos kommen";
 "Back up this iPhone onto it" = "Dieses iPhone darauf sichern";
@@ -235,38 +225,72 @@
 "This folder" = "Dieser Ordner";
 "No folders here." = "Hier gibt es keine Ordner.";
 "New folder" = "Neuer Ordner";
-"The NAS does not accept the name or the password." = "Die NAS nimmt den Namen oder das Passwort nicht an.";
-"The NAS cannot be reached. Is the iPhone in the same network?" = "Die NAS ist nicht erreichbar. Ist das iPhone im selben Netz?";
-"The share or the folder is not on the NAS." = "Die Freigabe oder der Ordner ist nicht auf der NAS.";
-"This account may not write into the folder on the NAS." = "Dieses Konto darf in den Ordner auf der NAS nicht schreiben.";
-"The NAS is full." = "Die NAS ist voll.";
+"The NAS does not accept the name or the password." = "Das NAS nimmt den Namen oder das Passwort nicht an.";
+"The NAS cannot be reached. Is the iPhone in the same network?" = "Das NAS ist nicht erreichbar. Ist das iPhone im selben Netz?";
+"The share or the folder is not on the NAS." = "Die Freigabe oder der Ordner ist nicht auf dem NAS.";
+"This account may not write into the folder on the NAS." = "Dieses Konto darf in den Ordner auf dem NAS nicht schreiben.";
+"The NAS is full." = "Das NAS ist voll.";
 "Too many files of this name in the folder." = "Zu viele Dateien dieses Namens im Ordner.";
-"The NAS is not set up completely." = "Die NAS ist nicht vollständig eingerichtet.";
+"The NAS is not set up completely." = "Das NAS ist nicht vollständig eingerichtet.";
 "Waiting for Wi-Fi." = "Wartet auf WLAN.";
+"The connection to the NAS broke off." = "Die Verbindung zum NAS ist abgebrochen.";
+"The NAS reported an error. Please try again later." = "Das NAS hat einen Fehler gemeldet. Bitte versuche es später noch einmal.";
+"MatPhoto may not use the local network. Allow it in Settings › Privacy & Security › Local Network." = "MatPhoto darf das lokale Netzwerk nicht benutzen. Erlaube es unter Einstellungen › Datenschutz & Sicherheit › Lokales Netzwerk.";
+"Back up everything again" = "Alles noch einmal sichern";
+"The photos backed up so far are then only at the old place." = "Die bisher gesicherten Fotos liegen dann nur am alten Ort.";
+"The photos now go to another place. What is there already is not copied again." = "Die Fotos gehen jetzt an einen anderen Ort. Was dort schon liegt, wird nicht noch einmal kopiert.";
+"What is there already is not copied again." = "Was dort schon liegt, wird nicht noch einmal kopiert.";
+"For a NAS that was replaced or emptied." = "Wenn das NAS neu ist oder geleert wurde.";
+"What was backed up so far is missing on the NAS." = "Auf dem NAS fehlt, was bisher gesichert wurde.";
+"Only new photos" = "Nur neue Fotos";
+"Only new photos backed up" = "Nur neue Fotos gesichert";
+"Older photos are missing on the NAS." = "Ältere Fotos fehlen auf dem NAS.";
+"What is missing there is not backed up again." = "Was dort fehlt, wird nicht noch einmal gesichert.";
+"MatPhoto · %@" = "MatPhoto · %@";
+"NAS · %@" = "NAS · %@";
 
 /* Sicherung: Ziele */
 "Targets" = "Ziele";
 "Add a target" = "Ziel hinzufügen";
-"MatPhoto backs up the photos and videos of this iPhone into your MatPhoto or onto your NAS – originals, Live Photos with their video." = "MatPhoto sichert die Fotos und Videos dieses iPhones in dein MatPhoto oder auf deine NAS – Originale, Live Photos mit ihrem Video.";
+"MatPhoto backs up the photos and videos of this iPhone to your server or your NAS – originals, Live Photos with their video." = "MatPhoto sichert die Fotos und Videos dieses iPhones auf deinen Server oder dein NAS – Originale, Live Photos mit ihrem Video.";
 "Off" = "Aus";
 "Everything is backed up · %@" = "Alles ist gesichert · %@";
 "%lld left · %@" = "Noch %lld · %@";
+"Checking …" = "Wird geprüft …";
+"MatPhoto tries them again by itself in a few days." = "MatPhoto versucht es in ein paar Tagen von selbst noch einmal.";
+"The server does not take these files. Back them up in another way." = "Diese Dateien nimmt der Server nicht an. Sichere sie auf einem anderen Weg.";
+"The server does not take some of these files. Back those up in another way." = "Einige dieser Dateien nimmt der Server nicht an. Sichere sie auf einem anderen Weg.";
+"The photo could not be read." = "Das Foto konnte nicht gelesen werden.";
+"No photos in the choice" = "Keine Fotos in der Auswahl";
+"The chosen album no longer exists. Please choose again." = "Das gewählte Album gibt es nicht mehr. Bitte wähle neu.";
+"MatPhoto may not see the chosen album. Allow access to all photos." = "MatPhoto darf das gewählte Album nicht sehen. Erlaube den Zugriff auf alle Fotos.";
+"An album under “Never back up” no longer exists. Please check the choice." = "Ein Album unter „Nie sichern“ gibt es nicht mehr. Bitte prüfe die Auswahl.";
+"MatPhoto may not see an album under “Never back up”. Allow access to all photos." = "MatPhoto darf ein Album unter „Nie sichern“ nicht sehen. Erlaube den Zugriff auf alle Fotos.";
+"A chosen album no longer exists. Please check the choice." = "Ein gewähltes Album gibt es nicht mehr. Bitte prüfe die Auswahl.";
+"MatPhoto may not see a chosen album. Allow access to all photos." = "MatPhoto darf ein gewähltes Album nicht sehen. Erlaube den Zugriff auf alle Fotos.";
+"Choose albums" = "Alben wählen";
+"Check “Never back up”" = "„Nie sichern“ prüfen";
+"Album no longer there" = "Album nicht mehr da";
+"MatPhoto may not see this album" = "MatPhoto darf dieses Album nicht sehen";
+"Choose another album or all photos." = "Wähle ein anderes Album oder alle Fotos.";
+"If you take it out, the photos that were in it are backed up." = "Nimmst du es heraus, werden die Fotos gesichert, die darin waren.";
+"Some originals could not be loaded from iCloud." = "Einige Originale konnten nicht aus iCloud geladen werden.";
+"There is not enough free space on this iPhone." = "Auf diesem iPhone ist nicht genug Speicher frei.";
+"The server does not take this file." = "Der Server nimmt diese Datei nicht an.";
 "Library %@" = "Bibliothek %@";
 "Back up" = "Sichern";
 "Photos backed up" = "Fotos gesichert";
 "Files uploaded" = "Dateien hochgeladen";
 "Sent" = "Übertragen";
-"Folder on the NAS" = "Ordner auf der NAS";
-"New photos go to %@ in the folder of the NAS, with the names the camera gave them." = "Neue Fotos landen in %@ im Ordner der NAS, mit den Namen, die die Kamera ihnen gab.";
+"Folder on the NAS" = "Ordner auf dem NAS";
 "Remove target" = "Ziel entfernen";
 "Remove this target?" = "Dieses Ziel entfernen?";
 "The photos backed up stay where they are." = "Die gesicherten Fotos bleiben, wo sie sind.";
 "What is there already is not backed up again." = "Was schon da ist, wird nicht noch einmal gesichert.";
-"No library you may add photos to." = "Keine Bibliothek, in die du Fotos hinzufügen darfst.";
+"No library you may add photos to." = "Keine Bibliothek, der du Fotos hinzufügen darfst.";
 "Is a target" = "Ist ein Ziel";
 "Sort into albums" = "Einsortieren";
-"The backup puts the photos into one folder per month. The import of MatPhoto suggests albums by time and place, which you check before it sorts." = "Die Sicherung legt die Fotos in einen Ordner pro Monat. Der Import von MatPhoto schlägt Alben nach Zeit und Ort vor, die du prüfst, bevor er einsortiert.";
-"It goes on after you leave the app; iOS shows how far it is." = "Sie läuft weiter, wenn du die App verlässt; iOS zeigt, wie weit sie ist.";
+"The backup goes on after you leave the app. iOS shows how far it is." = "Die Sicherung läuft weiter, wenn du die App verlässt. iOS zeigt, wie weit sie ist.";
 
 /* Sicherung: Hintergrund und Verlauf */
 "Background App Refresh is off for MatPhoto: iOS does not wake it for the backup." = "Die Hintergrundaktualisierung ist für MatPhoto aus: iOS weckt die App nicht für die Sicherung.";
@@ -276,7 +300,8 @@
 "iOS has not woken MatPhoto for a backup yet. It decides when – mostly when the iPhone is charging and in Wi-Fi." = "iOS hat MatPhoto noch nicht für eine Sicherung geweckt. Es entscheidet selbst, wann – meist, wenn das iPhone lädt und im WLAN ist.";
 "History" = "Verlauf";
 "Notify after a backup in the background" = "Nach einer Sicherung im Hintergrund benachrichtigen";
-"iOS ended the time it gave the backup." = "iOS hat die Zeit beendet, die es der Sicherung gab.";
+"Ended by iOS" = "Von iOS beendet";
+"MatPhoto was closed" = "MatPhoto wurde geschlossen";
 "Backing up photos" = "Fotos werden gesichert";
 "MatPhoto keeps going in the background." = "MatPhoto macht im Hintergrund weiter.";
 "%lld of %lld" = "%lld von %lld";
@@ -285,18 +310,13 @@
 "%lld photos backed up." = "%lld Fotos gesichert.";
 "App open" = "App offen";
 "Background refresh" = "Hintergrundaktualisierung";
-"Background processing" = "Hintergrundverarbeitung";
 "Going on in the background" = "Im Hintergrund fortgesetzt";
-"Upload of iOS" = "Upload von iOS";
-"%lld s" = "%lld s";
-"%lld min" = "%lld min";
 "Running …" = "Läuft …";
 "Nothing to do" = "Nichts zu tun";
+"Nothing backed up" = "Nichts gesichert";
 "%lld left" = "noch %lld";
 "1 backed up" = "1 gesichert";
 "%lld backed up" = "%lld gesichert";
-"%lld there already" = "%lld schon da";
-"%lld failed" = "%lld fehlgeschlagen";
 "Show" = "Zeigen";
 "All runs" = "Alle Läufe";
 "Keep runs for" = "Läufe aufbewahren";
@@ -304,7 +324,6 @@
 "No runs yet." = "Noch keine Läufe.";
 "Clear" = "Leeren";
 "Clear the history?" = "Verlauf leeren?";
-"What was backed up stays backed up; only the list of runs goes." = "Was gesichert ist, bleibt gesichert; nur die Liste der Läufe geht.";
 
 /* Entdecken, Favoriten, Personen */
 "Explore" = "Entdecken";
@@ -318,8 +337,8 @@
 "Shows all of them" = "Zeigt alle";
 "Search" = "Suchen";
 "No photos" = "Keine Fotos";
-"Explore needs a newer MatPhoto" = "Entdecken braucht ein neueres MatPhoto";
-"Update your MatPhoto: then the places, people and types of your photos show here too." = "Aktualisiere dein MatPhoto: Dann erscheinen hier auch die Orte, Personen und Arten deiner Fotos.";
+"Explore needs an update of the server" = "Entdecken braucht ein Update des Servers";
+"After the update the places, people and types of your photos show here." = "Nach dem Update siehst du hier Orte, Personen und Arten deiner Fotos.";
 "Tap the heart of a photo." = "Tippe auf das Herz eines Fotos.";
 "No favorites yet" = "Noch keine Favoriten";
 "Open a photo and tap the heart." = "Öffne ein Foto und tippe auf das Herz.";
@@ -331,6 +350,8 @@
 "Rename …" = "Umbenennen …";
 "Hide" = "Ausblenden";
 "Show among the people" = "Bei den Personen zeigen";
+"Hidden" = "Ausgeblendet";
+"Show hidden people" = "Ausgeblendete zeigen";
 "A name another person has already joins the two." = "Ein Name, den schon eine andere Person hat, führt beide zusammen.";
 "A name another person has already puts the face there." = "Ein Name, den schon eine Person hat, ordnet das Gesicht ihr zu.";
 "Nobody" = "Niemand";
@@ -343,14 +364,17 @@
 "From where" = "Woher";
 "Analyse" = "Analysieren";
 "Recent imports" = "Zuletzt importiert";
-"The import needs a newer MatPhoto." = "Der Import braucht ein neueres MatPhoto.";
+"The import needs an update of the server." = "Der Import braucht ein Update des Servers.";
 "The top of the storage" = "Oberste Ebene des Speichers";
 "New albums in" = "Neue Alben in";
 "Top of the library" = "Oberste Ebene";
 "%lld files" = "%lld Dateien";
 "Cancel import" = "Import abbrechen";
 "Cancel this import?" = "Diesen Import abbrechen?";
-"Nothing has been imported yet; the files stay where they are." = "Noch ist nichts importiert; die Dateien bleiben, wo sie sind.";
+"The uploaded files are deleted." = "Die hochgeladenen Dateien werden gelöscht.";
+"The files stay under “Waiting for you”." = "Die Dateien bleiben unter „Wartet auf dich“.";
+"The files stay where they are." = "Die Dateien bleiben, wo sie sind.";
+"Nothing has been imported yet." = "Noch ist nichts importiert.";
 "Imported" = "Importiert";
 "Cancelled" = "Abgebrochen";
 "The import failed" = "Der Import ist fehlgeschlagen";
@@ -362,9 +386,7 @@
 
 "Add" = "Hinzufügen";
 "Language" = "Sprache";
-"MatPhoto speaks German and English (for every other language of the iPhone). Change it in the settings of iOS." = "MatPhoto spricht Deutsch und Englisch (für jede andere Sprache des iPhones). Ändern kannst du sie in den Einstellungen von iOS.";
 
-"%lld albums" = "%lld Alben";
 "Screenshots too" = "Auch Bildschirmfotos";
 "This iPhone" = "Dieses iPhone";
 "All photos and videos" = "Alle Fotos und Videos";
@@ -384,7 +406,7 @@
 "Photo" = "Foto";
 "By chance" = "Zufällig";
 "An album" = "Ein Album";
-"A photo of your MatPhoto: by chance, your favorites, or of the people, albums, keywords and lists you choose." = "Ein Foto aus deinem MatPhoto: zufällig, deine Favoriten oder von den Personen, Alben, Stichwörtern und Listen, die du wählst.";
+"A photo from your library: by chance, your favorites, or of the people, albums, keywords and lists you choose." = "Ein Foto aus deiner Bibliothek: zufällig, deine Favoriten oder von den Personen, Alben, Stichwörtern und Listen, die du wählst.";
 
 /* Die Widgets (ihre Ansichten sind auch in der App: die Galerie der Screenshots) */
 "On this day" = "An diesem Tag";
@@ -394,7 +416,7 @@
 "Your photos of this day in earlier years. A new one every hour." = "Deine Fotos von diesem Tag aus früheren Jahren. Jede Stunde ein neues.";
 "By chance, your favorites, or the people, albums, keywords and lists you choose – as often as you like." = "Zufällig, deine Favoriten oder die Personen, Alben, Stichwörter und Listen, die du wählst – so oft du willst.";
 "Not connected" = "Nicht verbunden";
-"Connect a MatPhoto in the app." = "Verbinde in der App ein MatPhoto.";
+"Connect a server in the app." = "Verbinde in der App einen Server.";
 "Tap the heart on a photo in MatPhoto." = "Tippe in MatPhoto auf das Herz eines Fotos.";
 "Choose an album" = "Wähle ein Album";
 "Hold the widget and choose Edit Widget." = "Halte das Widget gedrückt und wähle „Widget bearbeiten“.";
@@ -413,6 +435,11 @@
 "No backup yet" = "Noch keine Sicherung";
 "Last backup %@" = "Letzte Sicherung %@";
 "Checked %@" = "Geprüft %@";
+"Last checked %@" = "Zuletzt geprüft %@";
+"Open MatPhoto to look again." = "Öffne MatPhoto, um neu zu prüfen.";
+"Only selected photos" = "Nur ausgewählte Fotos";
+"Only selected photos backed up" = "Nur ausgewählte Fotos gesichert";
+"MatPhoto sees only the selected photos." = "MatPhoto sieht nur die ausgewählten Fotos.";
 "Photo backup" = "Fotosicherung";
 /* the rules of the inbox and the fates of the review (MatPhoto docs/INBOX-RULES.md, step 3) */
 "No rules: the import suggests nothing." = "Keine Regeln: Der Import schlägt nichts vor.";
@@ -448,6 +475,8 @@
 "camera %@" = "Kamera %@";
 "No condition" = "Keine Bedingung";
 "Discard" = "Verwerfen";
+"Back" = "Zurück";
+"Save the changes?" = "Änderungen speichern?";
 "Of them rejected" = "Davon abgelehnt";
 "Discarded" = "Verworfen";
 "As the album" = "Wie das Album";
@@ -464,19 +493,17 @@
 /* never back up (MatPhoto docs/INBOX-RULES.md, step 2) */
 "Never back up" = "Nie sichern";
 "Single photos" = "Einzelne Fotos";
-"The photos of these albums and the photos you mark are never backed up, whatever a target chooses. Photos hidden in Photos (“Hidden”) are never backed up either. What was backed up before stays." = "Die Fotos dieser Alben und die Fotos, die du markierst, werden nie gesichert – egal, was ein Ziel auswählt. Fotos, die in Fotos ausgeblendet sind („Ausgeblendet“), werden auch nie gesichert. Was schon gesichert ist, bleibt.";
 "No photo marked" = "Kein Foto markiert";
 "Tap a photo to never back it up." = "Tippe auf ein Foto, damit es nie gesichert wird.";
 "All photos" = "Alle Fotos";
 "Never backed up" = "Nie gesichert";
 "Photos of this iPhone" = "Fotos dieses iPhones";
-"The photos of the albums you choose here are never backed up, for every target – make an album “Never back up” in Photos and put such photos into it." = "Die Fotos der Alben, die du hier auswählst, werden nie gesichert – für jedes Ziel. Lege in Fotos ein Album „Nie sichern“ an und lege solche Fotos hinein.";
 
 /* Kopf der Einstellungen */
 "Version %@" = "Version %@";
 
 /* the image model (MatPhoto docs/INBOX-RULES.md, step 4) */
-"The image model is not installed on this MatPhoto." = "Das Bildmodell ist auf diesem MatPhoto nicht installiert.";
+"The image model is not installed on this server." = "Das Bildmodell ist auf diesem Server nicht installiert.";
 "Like photos you rejected" = "Ähnlich wie abgelehnte Fotos";
 "No" = "Nein";
 "Content: what the picture shows" = "Inhalt: was das Bild zeigt";
@@ -488,13 +515,11 @@
 
 /* the numbers of the backup: per day, how long it still needs, turbo */
 "backed up" = "gesichert";
-"%@ of %@ photos" = "%@ von %@ Fotos";
 "now" = "jetzt";
 "usually" = "üblich";
 "Everything is backed up." = "Alles ist gesichert.";
-"%@ photos left · about %@" = "Noch %@ Fotos · etwa %@";
-"The time left shows once a few photos have gone." = "Die Restzeit zeigt sich, sobald ein paar Fotos hochgeladen sind.";
-"About %@ of uploading at the usual speed" = "Etwa %@ Hochladen beim üblichen Tempo";
+"A target has stopped." = "Ein Ziel ist angehalten.";
+"Not every target is checked yet." = "Noch nicht jedes Ziel ist geprüft.";
 "Still about %@ · done around %@" = "Noch etwa %@ · fertig gegen %@";
 "Data" = "Datenmenge";
 "Uploaded" = "Hochgeladen";
@@ -504,37 +529,29 @@
 "30 days" = "30 Tage";
 "Per day" = "Pro Tag";
 "When it backs up" = "Wann gesichert wird";
-"The last 30 days by the hour. Bars at night show that iOS backs up in the background while the iPhone charges." = "Die letzten 30 Tage nach Uhrzeit. Balken in der Nacht zeigen, dass iOS im Hintergrund sichert, während das iPhone lädt.";
 "Records" = "Rekorde";
 "Best day" = "Bester Tag";
-"%@ · %@ photos" = "%@ · %@ Fotos";
 "Days with a backup" = "Tage mit Sicherung";
 "Average on those days" = "Schnitt an diesen Tagen";
-"%@ photos" = "%@ Fotos";
 "All of it" = "Insgesamt";
 "Average %@ a day" = "Im Schnitt %@ pro Tag";
 "Day" = "Tag";
 "Kind" = "Art";
 "Hour" = "Stunde";
 "Average" = "Durchschnitt";
-"%@ in the background" = "%@ im Hintergrund";
-"%@ there already" = "%@ schon da";
-"%@ failed" = "%@ fehlgeschlagen";
+"%lld in the background" = "%lld im Hintergrund";
 "Runs" = "Läufe";
-"Turbo: hand everything to iOS at once" = "Turbo: alles auf einmal an iOS übergeben";
 "What was backed up stays backed up; only the list of runs and the numbers per day go." = "Was gesichert ist, bleibt gesichert; nur die Liste der Läufe und die Zahlen pro Tag gehen.";
 
 /* the backup in the Dynamic Island and on the lock screen */
 "Paused – goes on in the background" = "Pausiert – geht im Hintergrund weiter";
 "All photos backed up" = "Alle Fotos gesichert";
-"%@ photos left · %@" = "Noch %@ Fotos · %@";
-"Progress in the Dynamic Island and on the lock screen" = "Fortschritt in der Dynamic Island und auf dem Sperrbildschirm";
 "%lld targets" = "%lld Ziele";
 
 /* The photo widget: people, albums, keywords, lists and how often */
 "People, albums and more" = "Personen, Alben und mehr";
 "Which photos" = "Welche Fotos";
-"Any of them" = "Irgendwelche davon";
+"Any of them" = "Zufällig";
 "The newest" = "Die neuesten";
 "New photo" = "Neues Foto";
 "Every 15 minutes" = "Alle 15 Minuten";
@@ -562,8 +579,6 @@
 "What slows it down" = "Was bremst";
 "Goes on in the background – you can leave the app. iOS shows how far it is." = "Läuft im Hintergrund weiter – du kannst die App verlassen. iOS zeigt, wie weit es ist.";
 "Back up in the background" = "Im Hintergrund sichern";
-"%lld photos left – you can leave the app, iOS shows the progress." = "Noch %lld Fotos – du kannst die App verlassen, iOS zeigt den Fortschritt.";
-"Keep the app open meanwhile: this iOS lets the backup go on only in the time it chooses." = "Lass die App solange offen: Dieses iOS lässt die Sicherung nur in der Zeit weiterlaufen, die es selbst wählt.";
 
 /* the schedule of the backup in the background */
 "Whenever iOS lets it" = "Wann immer iOS es zulässt";
@@ -576,12 +591,9 @@
 "When the app is not open" = "Wenn die App nicht offen ist";
 "Only at the charger" = "Nur am Ladegerät";
 "Only in Wi-Fi" = "Nur im WLAN";
-"At the charger iOS gives the backup the most time – often an hour and more at night. Only in Wi-Fi applies to what the app sends in the background; a target set to Wi-Fi only stays so always." = "Am Ladegerät gibt iOS der Sicherung die meiste Zeit – nachts oft eine Stunde und mehr. „Nur im WLAN“ gilt für das, was die App im Hintergrund sendet; ein Ziel, das nur im WLAN sichert, bleibt immer dabei.";
 "iOS has not woken MatPhoto for a backup yet." = "iOS hat MatPhoto noch nicht für eine Sicherung geweckt.";
 "Nothing planned." = "Nichts geplant.";
-"Long backup planned" = "Lange Sicherung geplant";
-"Not yet" = "Noch nicht";
-"Short look planned" = "Kurzer Blick geplant";
+"Not planned yet" = "Noch nicht geplant";
 "Last and next" = "Zuletzt und als Nächstes";
 "Schedule" = "Zeitplan";
 "not before %@" = "nicht vor %@";
@@ -594,13 +606,19 @@
 /* Import: the review, sorting it, waiting for you (CONTRACT §5) */
 "Whole storage" = "Ganzer Speicher";
 "Move files (instead of copying)" = "Dateien verschieben (statt kopieren)";
+"Within the same library files are always moved." = "Innerhalb derselben Bibliothek wird immer verschoben.";
+"The files are moved." = "Die Dateien werden verschoben.";
+"The files are copied." = "Die Dateien werden kopiert.";
+"The files are moved within the library. Empty folders go into the trash." = "Die Dateien werden innerhalb der Bibliothek verschoben. Leere Ordner kommen in den Papierkorb.";
+"The files are moved. What the library already has goes into the trash." = "Die Dateien werden verschoben. Was die Bibliothek schon hat, kommt in den Papierkorb.";
 /* the title of the page Import; "Import" is the action (Importieren) */
 "Import (page)" = "Import";
 "Analysing" = "Wird analysiert";
 "Analysing …" = "Wird analysiert …";
 "Importing …" = "Wird importiert …";
 "Continues in MatPhoto when you leave this page." = "Läuft weiter, auch wenn du die Seite verlässt.";
-"Moving photos and merging albums need a newer MatPhoto." = "Fotos verschieben und Alben zusammenführen braucht ein neueres MatPhoto.";
+"No connection. The app keeps trying." = "Keine Verbindung. Die App versucht es weiter.";
+"Moving photos and merging albums need an update of the server." = "Fotos verschieben und Alben zusammenführen geht erst nach einem Update des Servers.";
 "Destination" = "Ziel";
 "Action" = "Aktion";
 "Album name" = "Albumname";
@@ -626,7 +644,7 @@
 "%@\n\nYour changes are kept until you continue the review." = "%@\n\nDeine Änderungen bleiben erhalten, bis du weiter prüfst.";
 
 /* Import rules */
-"Import rules need a newer MatPhoto." = "Importregeln brauchen ein neueres MatPhoto.";
+"Import rules need an update of the server." = "Importregeln brauchen ein Update des Servers.";
 "The first matching rule applies. Suggestions appear under “Clean up”; Reject and Discard apply at once, also when sorting automatically." = "Die erste passende Regel gilt. Vorschläge erscheinen unter „Aussortieren“; Ablehnen und Verwerfen wirken sofort, auch beim automatischen Einsortieren.";
 "Default: screenshots are suggested." = "Standard: Bildschirmfotos werden vorgeschlagen.";
 "Name (e.g. Receipts)" = "Name (z. B. Kassenzettel)";
@@ -639,22 +657,87 @@
 "Content comma-separated, e.g. “meter, receipt”. Only with the image model on." = "Inhalt mit Kommas getrennt, z. B. „Zähler, Kassenzettel“. Nur mit eingeschaltetem Bildmodell.";
 
 /* Backup, waiting files, NAS */
-"Device backup needs a newer MatPhoto." = "Die Gerätesicherung braucht ein neueres MatPhoto.";
+"Device backup needs an update of the server." = "Die Gerätesicherung braucht ein Update des Servers.";
 "Auto-sort" = "Automatisch einsortieren";
 "Photos wait in the import folder until you sort them. Auto-sort: 30 minutes after the last backup." = "Die Fotos warten im Importordner, bis du sie einsortierst. Automatisch: 30 Minuten nach der letzten Sicherung.";
-"One folder per month. MatPhoto Desktop sorts the folder into albums." = "Ein Ordner pro Monat. MatPhoto Desktop sortiert den Ordner ein.";
-"One library per MatPhoto. Change it in the existing target." = "Eine Bibliothek pro MatPhoto. Ändern im vorhandenen Ziel.";
+"One library per server. Change it in the existing target." = "Eine Bibliothek pro Server. Ändern kannst du sie im vorhandenen Ziel.";
 "Folder in MatPhoto: “%@”" = "Ordner in MatPhoto: „%@“";
 "Or back up only the chosen albums." = "Oder nur ausgewählte Alben sichern.";
-"A library in MatPhoto or a folder on a NAS." = "Eine Bibliothek in MatPhoto oder ein Ordner auf einer NAS.";
-"A NAS is a backup target only." = "Eine NAS ist nur Ziel der Sicherung.";
-"The photos of this iPhone go into a folder on your NAS over SMB, one folder per month." = "Die Fotos dieses iPhones kommen per SMB in einen Ordner deiner NAS, ein Ordner pro Monat.";
-"The photos go to %@, one folder per month. MatPhoto Desktop sorts the folder into albums." = "Die Fotos kommen nach %@, ein Ordner pro Monat. MatPhoto Desktop sortiert den Ordner ein.";
-"Prepares up to %lld photos (at most %@) for upload while the app is open. Uses more storage for a while." = "Bereitet bei offener App bis zu %lld Fotos (höchstens %@) zum Hochladen vor. Braucht vorübergehend mehr Speicher.";
+"A library in MatPhoto or a folder on a NAS." = "Eine Bibliothek in MatPhoto oder ein Ordner auf einem NAS.";
+"A NAS is a backup target only." = "Ein NAS ist nur Ziel der Sicherung.";
+"The photos of this iPhone go into a folder on your NAS over SMB, one folder per month." = "Die Fotos dieses iPhones kommen per SMB in einen Ordner deines NAS, ein Ordner pro Monat.";
 "iOS decides when the backup runs in the background. Fastest: Back up in the background." = "iOS bestimmt, wann im Hintergrund gesichert wird. Am schnellsten: „Im Hintergrund sichern“.";
-"Waiting with iOS for upload: %lld" = "Bei iOS zum Hochladen: %lld";
 "iOS decides the exact time." = "iOS bestimmt den genauen Zeitpunkt.";
 "From this time until morning." = "Ab dieser Uhrzeit, bis morgens.";
 "Backs up only while the app is open." = "Sichert nur bei offener App.";
 "Older runs are deleted automatically; the daily numbers stay." = "Ältere Läufe werden automatisch gelöscht; die Zahlen pro Tag bleiben.";
 "Strong colour: uploaded in the background." = "Kräftig: im Hintergrund hochgeladen.";
+"The server cannot be reached." = "Der Server ist nicht erreichbar.";
+"An encrypted connection to this server is not possible at this address. If it is in your own network, enter its IP address." = "Zu diesem Server ist unter dieser Adresse keine verschlüsselte Verbindung möglich. Steht er in deinem eigenen Netz, gib seine IP-Adresse ein.";
+"Without https the app connects only in your own network, and there best by the IP address of the server, for example 192.168.1.20. Otherwise the address must start with https://." = "Ohne https verbindet die App nur in deinem eigenen Netz und dort am besten über die IP-Adresse des Servers, zum Beispiel 192.168.1.20. Sonst muss die Adresse mit https:// beginnen.";
+"The certificate of this server is not valid. Ask whoever runs the server." = "Das Zertifikat dieses Servers ist nicht gültig. Frage die Person, die den Server betreibt.";
+"The server did not answer as MatPhoto does. Please try again later." = "Der Server hat nicht wie MatPhoto geantwortet. Bitte versuche es später noch einmal.";
+"The server has a problem right now. Please try again later." = "Der Server hat gerade ein Problem. Bitte versuche es später noch einmal.";
+"This is too large for the server or a proxy in front of it." = "Das ist zu groß für den Server oder einen Proxy davor.";
+"The server no longer accepts this iPhone. Connect it again." = "Der Server nimmt dieses iPhone nicht mehr an. Verbinde es neu.";
+"The sign-in was refused in the browser." = "Die Anmeldung wurde im Browser abgelehnt.";
+"The server cannot be reached. Check the address, the network and whether MatPhoto may use the local network: Settings › Privacy & Security › Local Network." = "Der Server ist nicht erreichbar. Prüfe die Adresse, das Netz und ob MatPhoto das lokale Netzwerk benutzen darf: Einstellungen › Datenschutz & Sicherheit › Lokales Netzwerk.";
+"The server cannot be reached. Check the address and the network." = "Der Server ist nicht erreichbar. Prüfe die Adresse und das Netz.";
+"An encrypted connection to this server is not possible at this address. In your own network you can connect without encryption. Others in this network could then read along." = "Zu diesem Server ist unter dieser Adresse keine verschlüsselte Verbindung möglich. In deinem eigenen Netz kannst du ohne Verschlüsselung verbinden. Andere in diesem Netz könnten dann mitlesen.";
+"There is no %@ at this address, or the server needs an update." = "Unter dieser Adresse gibt es kein %@, oder der Server braucht ein Update.";
+"Connect without encryption" = "Ohne Verschlüsselung verbinden";
+
+/* Verbindungen, Zustände der Seiten, Bedienungshilfen */
+"Address" = "Adresse";
+"Signed out." = "Abgemeldet.";
+"Video" = "Video";
+"Show the buttons" = "Knöpfe zeigen";
+"Hide the buttons" = "Knöpfe ausblenden";
+
+/* Anmelden, Über, Hinweise und kürzere Texte (23.12.2026) */
+"Waiting for upload: %lld" = "Warten auf den Upload: %lld";
+"iOS paused the backup." = "iOS hat die Sicherung angehalten.";
+"All photos here are rejected and hidden." = "Alle Fotos hier sind abgelehnt und ausgeblendet.";
+"Long backup" = "Lange Sicherung";
+"Upload in the background" = "Upload im Hintergrund";
+"At the charger iOS gives the backup the most time. Targets set to “Only over Wi-Fi” never use mobile data." = "Am Ladegerät gibt iOS der Sicherung die meiste Zeit. Ziele mit „Nur über WLAN“ nutzen nie mobile Daten.";
+"Next backup" = "Nächste Sicherung";
+"The time left appears after the first photos." = "Die Restzeit erscheint nach den ersten Fotos.";
+"About %@ at the usual speed" = "Etwa %@ beim üblichen Tempo";
+"The last 30 days by hour." = "Die letzten 30 Tage nach Uhrzeit.";
+"Keep the app open. In the background iOS backs up only now and then." = "Lass die App dabei offen. Im Hintergrund sichert iOS nur zeitweise.";
+"Notifications are off for MatPhoto." = "Mitteilungen sind für MatPhoto aus.";
+"Progress as a Live Activity" = "Fortschritt als Live-Aktivität";
+"Turbo" = "Turbo";
+"Uploads faster, needs more storage for a while." = "Lädt schneller hoch, braucht vorübergehend mehr Speicher.";
+"One folder per month. MatPhoto on your computer sorts the folder into albums." = "Ein Ordner pro Monat. MatPhoto auf deinem Computer sortiert ihn in Alben ein.";
+"The photos of these albums are never backed up, for any target. Tip: make an album “Never back up” in the Photos app." = "Die Fotos dieser Alben werden nie gesichert, egal für welches Ziel. Tipp: Lege in der App „Fotos“ ein Album „Nie sichern“ an.";
+"unchanged" = "unverändert";
+"The photos go to %@, one folder per month. MatPhoto on your computer sorts them into albums." = "Die Fotos kommen nach %@, ein Ordner pro Monat. MatPhoto auf deinem Computer sortiert sie in Alben ein.";
+"These albums and photos are never backed up. Photos hidden in the Photos app are left out too. What is backed up already stays." = "Diese Alben und Fotos werden nie gesichert. In der App „Fotos“ ausgeblendete Fotos bleiben auch außen vor. Was schon gesichert ist, bleibt.";
+"Offline." = "Offline.";
+"Offline – as of %@" = "Offline – Stand %@";
+"Restore from Settings › Trash." = "Zurückholen unter Einstellungen › Papierkorb.";
+"Photos of one library only" = "Nur Fotos aus einer Bibliothek";
+"Clear cache" = "Zwischenspeicher leeren";
+"Thumbnails and previews take %@; they are loaded again when needed. Your photos stay." = "Vorschauen belegen %@; sie werden bei Bedarf neu geladen. Deine Fotos bleiben.";
+"About" = "Über";
+"MatPhoto speaks German and English. The language is changed in the settings of iOS." = "MatPhoto spricht Deutsch und Englisch. Die Sprache änderst du in den Einstellungen von iOS.";
+"App" = "App";
+"for iPhone and iPad" = "für iPhone und iPad";
+"No advertising, no tracking, no analytics. Your photos go only to the server or the NAS you connect." = "Keine Werbung, kein Tracking, keine Analyse. Deine Fotos gehen nur an den Server oder das NAS, die du verbindest.";
+"Privacy policy" = "Datenschutzerklärung";
+"Privacy" = "Datenschutz";
+"Help and support" = "Hilfe und Support";
+"Imprint" = "Impressum";
+"Sync now" = "Jetzt synchronisieren";
+"That is not a valid address. Example: photo.example.com" = "Das ist keine gültige Adresse. Beispiel: photo.example.com";
+"You sign in in the browser and allow this iPhone there. The app never sees your password." = "Du meldest dich im Browser an und erlaubst dort dieses iPhone. Die App sieht dein Passwort nie.";
+"Sign in in the browser, check that it shows this code and allow the iPhone. The app goes on by itself." = "Melde dich im Browser an, prüfe, ob er diesen Code zeigt, und erlaube das iPhone. Die App macht dann von selbst weiter.";
+"Open the browser" = "Browser öffnen";
+"Change address" = "Adresse ändern";
+"This is another server. The connection belongs to %@." = "Das ist ein anderer Server. Die Verbindung gehört zu %@.";
+"You signed in as “%@”. This connection belongs to “%@”: sign in with that account in the browser and connect again." = "Du hast dich als „%@“ angemeldet. Diese Verbindung gehört zu „%@“: Melde dich im Browser mit diesem Konto an und verbinde neu.";
+"Connect anyway" = "Trotzdem verbinden";
+"Discard the changes?" = "Änderungen verwerfen?";
+"The server named no valid page for the sign-in. Its public address must start with https://." = "Der Server nennt keine gültige Anmeldeseite. Seine öffentliche Adresse muss mit https:// beginnen.";

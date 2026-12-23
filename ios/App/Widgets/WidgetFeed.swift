@@ -4,6 +4,9 @@ import WidgetKit
 
 /// Hands the widgets what they show: after every change of the photos shown (a sync, a heart, a move …) the feed of the MatPhoto shown – the memories of
 /// the next days, favorites, photos by chance, the albums – and the pictures of what they will show, then their timelines are made again.
+///
+/// One feed is made at a time, and what changes meanwhile makes one more in the end, however often it changed. That of a MatPhoto no longer shown is broken
+/// off; what the widgets have of one that was removed goes after that, so nothing of it is written once more.
 @MainActor
 final class WidgetFeed {
     static let shared = WidgetFeed()
@@ -16,14 +19,43 @@ final class WidgetFeed {
     /// The photos of a selection the widget turns through (every quarter of an hour: one each six hours).
     nonisolated static let perSelection = 24
 
+    /// Makes the feed and its pictures.
+    typealias Making = @Sendable (WidgetFeedBuilder.Input, PhotoAPI) async -> Void
+    /// Removes the feed and its pictures when the closure says so of its connection.
+    typealias Removing = @Sendable (@Sendable (String) -> Bool) async -> Void
+
+    private let make: Making
+    private let remove: Removing
+
+    /// The MatPhoto the widgets show.
+    private(set) var source: (connection: Connection, library: PhotoLibrary)?
+    /// A change waits for others.
     private var waiting: Task<Void, Never>?
-    private var running: Task<Void, Never>?
-    private var source: (connection: Connection, library: PhotoLibrary)?
-    private let people = WidgetPeople()
+    /// Works off what is to be done, one after the other.
+    private var worker: Task<Void, Never>?
+    private var making: Task<Void, Never>?
+    /// The photos are others than those of the last feed begun.
+    private var isStale = false
+    private var removals: [@Sendable (String) -> Bool] = []
+
+    init(make: Making? = nil, remove: Removing? = nil) {
+        self.make = make ?? { await Self.make($0, $1) }
+        self.remove = remove ?? { await Self.remove($0) }
+    }
+
+    /// The MatPhoto whose photos the widgets show from now on. Nil: the app shows none – the widgets keep what they have, for it may only be unreadable until
+    /// the iPhone is unlocked for the first time.
+    func show(_ library: PhotoLibrary?, of connection: Connection?) {
+        waiting?.cancel()
+        waiting = nil
+        isStale = false
+        making?.cancel()
+        source = library.flatMap { library in connection.map { (connection: $0, library: library) } }
+    }
 
     /// The photos shown changed: the feed is made again a few seconds later (a sync changes the index more than once).
-    func changed(_ library: PhotoLibrary, of connection: Connection, delay: Duration = .seconds(3)) {
-        source = (connection, library)
+    func changed(_ library: PhotoLibrary, delay: Duration = .seconds(3)) {
+        guard source?.library === library else { return }
         waiting?.cancel()
         waiting = Task { [weak self] in
             try? await Task.sleep(for: delay)
@@ -39,52 +71,95 @@ final class WidgetFeed {
         update()
     }
 
-    /// No MatPhoto is shown any more: the widgets say so.
-    func clear() {
-        waiting?.cancel()
-        waiting = nil
-        source = nil
-        WidgetStore.save(PhotoFeed?.none)
-        Task.detached(priority: .utility) {
-            try? FileManager.default.removeItem(at: WidgetStore.pictures)
+    /// The app came to the front: a widget may have been set to other photos meanwhile (the app hears nothing of it) – the feed is made again.
+    func activated() {
+        guard let source else { return }
+        changed(source.library, delay: .seconds(1))
+    }
+
+    /// Whether the widgets need the photos although nobody opens the app: what they have ends after a few days (`days`), and a photo taken since is not in it.
+    nonisolated static func needsPhotos() async -> Bool {
+        guard let feed = WidgetStore.feed() else { return false }
+        return await needsPhotos(updated: feed.updated, kinds: widgets().map(\.kind))
+    }
+
+    /// Once a day, for a feed made at `updated`, and only when one of them is on a screen. (A time ahead: the clock was set back.)
+    nonisolated static func needsPhotos(updated: Date, kinds: [String], now: Date = Date()) -> Bool {
+        kinds.contains { WidgetStore.photoKinds.contains($0) } && !(0..<24 * 60 * 60).contains(now.timeIntervalSince(updated))
+    }
+
+    /// Removes what the widgets have of any other MatPhoto than these: they say that none is connected until there is another feed.
+    func cleanUp(keeping connections: [String]) {
+        if let source, !connections.contains(source.connection.id) {
+            show(nil, of: nil)
         }
-        for kind in WidgetStore.photoKinds {
-            WidgetCenter.shared.reloadTimelines(ofKind: kind)
-        }
+
+        removals.append { !connections.contains($0) }
+        work()
     }
 
     private func update() {
         waiting = nil
-        guard let source, !source.library.index.items.isEmpty || !source.library.libraries.isEmpty else { return }
-        let (connection, library) = source
-        let input = WidgetFeedBuilder.Input(connection: connection.id, connectionName: connection.name, items: library.index.sections.flatMap(\.items),
-                                            all: library.index.items, albums: library.index.albums, hasFavorites: library.hasFavorites,
-                                            libraryNames: library.libraries.count > 1 ? Dictionary(uniqueKeysWithValues: library.libraries.map { ($0.id, $0.name) }) : [:])
-        let lists = library.index.lists
-        let api = library.api
-        let people = people
-        let previous = running
-        running = Task.detached(priority: .utility) {
-            await previous?.value
-            let configured = await Self.configured()
-            var input = input
-            input.lists = lists
-            input.selections = configured.selections
-            input.previous = WidgetStore.feed().flatMap { $0.connection == input.connection ? $0.selections : nil } ?? []
-            input.people = await people.named(api, connection: input.connection)
-            input.personMedia = await people.media(Set(configured.selections.flatMap(\.people)), api: api, connection: input.connection)
-            let feed = WidgetFeedBuilder.build(input, today: Date(), memoriesOf: Self.memoryDay, configured: configured.albums)
-            WidgetStore.save(feed)
-            await Self.reload()
-            await Self.prepare(feed, configured: configured.albums, api: api)
-            await Self.reload()
+        isStale = true
+        work()
+    }
+
+    private func work() {
+        guard worker == nil else { return }
+        worker = Task {
+            while !removals.isEmpty || isStale {
+                if !removals.isEmpty {
+                    await remove(removals.removeFirst())
+                    continue
+                }
+
+                isStale = false
+                guard let (input, api) = photosNow() else { continue }
+                let feed = Task.detached(priority: .utility) { [make] in await make(input, api) }
+                making = feed
+                await feed.value
+                making = nil
+            }
+            worker = nil
         }
     }
 
-    /// The app came to the front: a widget may have been set to other photos meanwhile (the app hears nothing of it) – the feed is made again.
-    func activated() {
-        guard let source else { return }
-        changed(source.library, of: source.connection, delay: .seconds(1))
+    /// The photos as they are at this moment; nil when the app does not know them yet. A server connected again, or set back to a backup of its own, has its photos
+    /// read anew: a feed made meanwhile had none, and the widgets lost their pictures until the next day. What they have stays until the photos are there.
+    private func photosNow() -> (WidgetFeedBuilder.Input, PhotoAPI)? {
+        guard let (connection, library) = source, !library.index.items.isEmpty || library.emptiness == .empty else { return nil }
+        let names = Dictionary(library.libraries.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        var input = WidgetFeedBuilder.Input(connection: connection.id, connectionName: connection.name, items: library.index.sections.flatMap(\.items),
+                                            all: library.index.items, albums: library.index.albums, hasFavorites: library.hasFavorites, libraryNames: names)
+        input.lists = library.index.lists
+        return (input, library.api)
+    }
+
+    nonisolated private static let people = WidgetPeople()
+
+    nonisolated private static func make(_ input: WidgetFeedBuilder.Input, _ api: PhotoAPI) async {
+        let configured = await Self.configured()
+        var input = input
+        input.selections = configured.selections
+        input.previous = WidgetStore.feed().flatMap { $0.connection == input.connection ? $0.selections : nil } ?? []
+        input.people = await people.named(api, connection: input.connection)
+        input.personMedia = await people.media(Set(configured.selections.flatMap(\.people)), api: api, connection: input.connection)
+        // broken off: another MatPhoto is shown, or this one was removed
+        guard !Task.isCancelled else { return }
+        let feed = WidgetFeedBuilder.build(input, today: Date(), memoriesOf: memoryDay, configured: configured.albums)
+        guard !Task.isCancelled else { return }
+        WidgetStore.save(feed)
+        await reload()
+        await prepare(feed, configured: configured.albums, api: api)
+        guard !Task.isCancelled else { return }
+        await reload()
+    }
+
+    nonisolated private static func remove(_ isGone: @Sendable (String) -> Bool) async {
+        guard let feed = WidgetStore.feed(), isGone(feed.connection) else { return }
+        WidgetStore.save(PhotoFeed?.none)
+        try? FileManager.default.removeItem(at: WidgetStore.pictures)
+        await reload()
     }
 
     /// Screenshots (DEBUG): `MATPHOTO_WIDGET_DAY=2026-12-24` gives the memories of that day as those of today (a test MatPhoto has no photo of every day).
@@ -104,15 +179,19 @@ final class WidgetFeed {
         }
     }
 
-    /// What the photo widgets on the home screen show: an album, or a selection of people, albums and more.
-    nonisolated private static func configured() async -> (albums: Set<String>, selections: [PhotoSelection]) {
-        // iOS 17 has only the variant with a completion
-        let widgets: [WidgetInfo] = await withCheckedContinuation { continuation in
+    /// The widgets of the app on the screens of this iPhone.
+    nonisolated private static func widgets() async -> [WidgetInfo] {
+        // (iOS 17 has only the variant with a completion)
+        await withCheckedContinuation { continuation in
             WidgetCenter.shared.getCurrentConfigurations { result in
                 continuation.resume(returning: (try? result.get()) ?? [])
             }
         }
-        let intents = widgets.compactMap { widget in
+    }
+
+    /// What the photo widgets on the home screen show: an album, or a selection of people, albums and more.
+    nonisolated private static func configured() async -> (albums: Set<String>, selections: [PhotoSelection]) {
+        let intents = await widgets().compactMap { widget in
             widget.kind == "MatPhotoPhoto" ? widget.widgetConfigurationIntent(of: PhotoWidgetIntent.self) : nil
         }
         let albums = Set(intents.compactMap { $0.source == .album ? $0.album?.id : nil })
@@ -142,15 +221,17 @@ final class WidgetFeed {
                     await group.next()
                 }
 
+                guard !Task.isCancelled else { break }
                 group.addTask {
                     let key = "\(namespace)/\(photo.library)/\(photo.media)/\(PictureKind.preview.rawValue)/\(photo.version)"
-                    if let data = await ImagePipeline.shared.data(api.picture(photo.library, photo.media, .preview), key: key) {
+                    if let data = await ImagePipeline.shared.data(api.picture(photo.library, photo.media, .preview), key: key), !Task.isCancelled {
                         WidgetPictures.store(data, at: feed.picture(photo))
                     }
                 }
             }
         }
 
+        guard !Task.isCancelled else { return }
         // the pictures of every photo of the feed stay (those of an album the widget fetched itself too), the rest goes
         let shown = feed.memories.flatMap(\.photos) + feed.favorites + feed.random + feed.albums.flatMap(\.photos) + (feed.selections ?? []).flatMap(\.photos)
         let kept = Set(shown.map { feed.picture($0).lastPathComponent })
@@ -214,7 +295,7 @@ enum WidgetFeedBuilder {
         let all: [PhotoItem]
         let albums: [AlbumEntry]
         let hasFavorites: Bool
-        /// The names of the libraries when there are two or more.
+        /// The names of all libraries.
         let libraryNames: [String: String]
         var lists: [ListEntry] = []
         /// The named people of MatPhoto (none from a MatPhoto without people).
@@ -225,6 +306,11 @@ enum WidgetFeedBuilder {
         var selections: [PhotoSelection] = []
         /// The selections of the feed before: kept when a person of theirs could not be read now (offline).
         var previous: [SelectionPhotos] = []
+
+        /// The name of a library where there is more than one.
+        func nameAmongOthers(_ library: String) -> String? {
+            libraryNames.count > 1 ? libraryNames[library] : nil
+        }
     }
 
     /// `memoriesOf`: the memories of the days from then, shown on the days from today (the screenshots).
@@ -245,7 +331,7 @@ enum WidgetFeedBuilder {
         feed.keywords = keywords(of: input.all)
         let byID = Dictionary(input.all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         feed.lists = input.lists.map { entry in
-            WidgetList(id: entry.id, name: entry.list.name, libraryName: input.libraryNames[entry.library],
+            WidgetList(id: entry.id, name: entry.list.name, libraryName: input.nameAmongOthers(entry.library),
                        count: listItems(entry, in: input.all, byID: byID).count, smart: entry.list.isSmart)
         }
         feed.selections = input.selections.compactMap { selection in
@@ -298,12 +384,8 @@ enum WidgetFeedBuilder {
 
         if !selection.albums.isEmpty {
             let albums = Set(selection.albums)
-            add(input.all.filter { item in
-                // the photo is in the album or in a folder below it
-                let parts = item.media.albumPath.split(separator: "/")
-                guard !parts.isEmpty else { return false }
-                return (1...parts.count).contains { albums.contains("\(item.library)/\(parts[0..<$0].joined(separator: "/"))") }
-            })
+            // the photo is in the album or in a folder below it
+            add(input.all.filter { item in Self.albums(of: item).contains(where: albums.contains) })
         }
 
         if !selection.keywords.isEmpty {
@@ -331,6 +413,13 @@ enum WidgetFeedBuilder {
         }
 
         return SelectionPhotos(selection: selection, count: items.count, photos: picked.map(photo))
+    }
+
+    /// The ids of the albums a photo counts in: its album and every folder above it. One at the top of the library is in the album of the library alone.
+    private static func albums(of item: PhotoItem) -> [String] {
+        let parts = item.media.albumPath.split(separator: "/")
+        guard !parts.isEmpty else { return ["\(item.library)/"] }
+        return (1...parts.count).map { "\(item.library)/\(parts[0..<$0].joined(separator: "/"))" }
     }
 
     static func photo(_ item: PhotoItem) -> WidgetPhoto {
@@ -394,19 +483,19 @@ enum WidgetFeedBuilder {
     /// Every album with photos and a few of them (those of the folders below counted in; the rejected ones left out).
     private static func albums(_ input: Input, seed: String, configured: Set<String>) -> [WidgetAlbum] {
         var byPath: [String: [PhotoItem]] = [:]
-        for item in input.all where !item.media.isRejected && !item.media.albumPath.isEmpty {
-            // the photo counts in its album and in every folder above it
-            let parts = item.media.albumPath.split(separator: "/")
-            for depth in 1...parts.count {
-                byPath["\(item.library)/\(parts[0..<depth].joined(separator: "/"))", default: []].append(item)
+        for item in input.all where !item.media.isRejected {
+            for album in Self.albums(of: item) {
+                byPath[album, default: []].append(item)
             }
         }
 
         return input.albums.compactMap { album in
             guard let items = byPath[album.id], !items.isEmpty else { return nil }
             let count = configured.contains(album.id) ? WidgetFeed.perSet : WidgetFeed.perAlbum
-            return WidgetAlbum(id: album.id, library: album.library, path: album.path, libraryName: input.libraryNames[album.library],
-                               count: items.count, photos: DailyPick.pick(items, count: count, seed: "album" + seed, id: \.id).map(photo))
+            // (that of the photos at the top has the name of its library already)
+            return WidgetAlbum(id: album.id, library: album.library, path: album.path, libraryName: album.isTop ? nil : input.nameAmongOthers(album.library),
+                               count: items.count, photos: DailyPick.pick(items, count: count, seed: "album" + seed, id: \.id).map(photo),
+                               title: album.isTop ? input.libraryNames[album.library] : nil)
         }
     }
 }

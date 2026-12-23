@@ -6,16 +6,15 @@ import SwiftUI
 /// target; the hidden photos of Photos are never backed up either. Changing it starts the backup service again (MatPhoto learns it with the device).
 struct NotBackedUpSection: View {
     @State private var never = NotBackedUp.load()
+    /// How many of its albums Photos still has.
+    @State private var albums = 0
 
     var body: some View {
         Section {
             NavigationLink {
-                AlbumSelectionView(chosen: Binding(get: { never.albums }, set: { value in
-                    never.albums = value
-                    save()
-                }), excluding: true)
+                NeverBackedUpAlbumsView(onChange: load)
             } label: {
-                LabeledContent("Albums", value: never.albums.isEmpty ? String(localized: "No albums") : String(localized: "\(never.albums.count) albums"))
+                LabeledContent("Albums", value: never.albums.isEmpty ? String(localized: "No albums") : String(localized: "\(albums) albums"))
             }
             .accessibilityIdentifier("notBackedUpAlbums")
             NavigationLink {
@@ -27,14 +26,29 @@ struct NotBackedUpSection: View {
         } header: {
             Text("Never back up")
         } footer: {
-            Text("The photos of these albums and the photos you mark are never backed up, whatever a target chooses. Photos hidden in Photos (“Hidden”) are never backed up either. What was backed up before stays.")
+            Text("These albums and photos are never backed up. Photos hidden in the Photos app are left out too. What is backed up already stays.")
         }
-        .onAppear { never = NotBackedUp.load() }
+        .onAppear(perform: load)
     }
 
-    private func save() {
-        NotBackedUp.save(never)
-        BackupService.shared.resume()
+    private func load() {
+        never = NotBackedUp.load()
+        albums = AlbumChoice.titles(of: never.albums).count
+    }
+}
+
+/// The albums never backed up; a change holds at once.
+struct NeverBackedUpAlbumsView: View {
+    var onChange: () -> Void = {}
+    @State private var never = NotBackedUp.load()
+
+    var body: some View {
+        AlbumSelectionView(chosen: Binding(get: { never.albums }, set: { value in
+            never.albums = value
+            NotBackedUp.save(never)
+            BackupService.shared.resume()
+            onChange()
+        }), excluding: true)
     }
 }
 
@@ -140,12 +154,12 @@ struct DevicePhotosView: View {
 /// A square thumbnail of a photo of Photos (fast, opportunistic: a better picture follows).
 struct DeviceThumbnail: View {
     let asset: PHAsset
-    @State private var image: UIImage?
+    @State private var picture = ShownPicture()
 
     var body: some View {
         Color(.secondarySystemFill)
             .overlay {
-                if let image {
+                if let image = picture.image {
                     Image(uiImage: image).resizable().scaledToFill()
                 }
             }
@@ -154,10 +168,11 @@ struct DeviceThumbnail: View {
                 options.deliveryMode = .opportunistic
                 options.isNetworkAccessAllowed = true
                 options.resizeMode = .fast
-                for await picture in Self.pictures(asset, options) {
-                    image = picture
+                for await image in Self.pictures(asset, options) {
+                    picture.image = image
                 }
             }
+            .onDisappear { picture.image = nil }
     }
 
     private static func pictures(_ asset: PHAsset, _ options: PHImageRequestOptions) -> AsyncStream<UIImage> {

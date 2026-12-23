@@ -2,41 +2,46 @@ import MatKit
 import SwiftUI
 
 /// The import rules of a library (MatPhoto `docs/INBOX-RULES.md`, step 3): read from MatPhoto, edited here, saved with "Save" (an Editor of the library).
-/// MatPhoto's order: the first rule that fits wins – reordered by dragging, removed by swiping.
+/// MatPhoto's order: the first rule that fits wins – reordered by dragging, removed by swiping. Nobody leaves the page with changes not saved unasked.
 struct InboxRulesView: View {
     let api: PhotoAPI
     let library: String
     let libraryName: String
 
-    @State private var rules: [InboxRule] = []
-    @State private var custom = false
-    @State private var canChange = false
-    @State private var loaded = false
-    @State private var changed = false
-    @State private var toDefault = false
-    @State private var saving = false
-    @State private var failure: String?
-    @State private var outdated = false
-    @State private var model: ImageModelState?
+    @State private var edit: InboxRulesEdit
+    @State private var editMode = EditMode.inactive
+    @State private var leaving = false
+    @Environment(\.dismiss) private var dismiss
+
+    init(api: PhotoAPI, library: String, libraryName: String) {
+        self.api = api
+        self.library = library
+        self.libraryName = libraryName
+        _edit = State(initialValue: InboxRulesEdit(api: api, library: library))
+    }
 
     var body: some View {
         Form {
-            if outdated {
-                Label("Import rules need a newer MatPhoto.", systemImage: "exclamationmark.triangle")
-            } else if !loaded {
+            if edit.outdated {
+                Label("Import rules need an update of the server.", systemImage: "exclamationmark.triangle")
+            } else if let text = edit.loadFailure {
+                Section {
+                    FailedRows(text: text) { await edit.load() }
+                }
+            } else if !edit.loaded {
                 ProgressView()
             } else {
-                if let model {
+                if let model = edit.imageModel {
                     Section {
                         if model.available {
-                            Toggle("Use the image model", isOn: Binding(get: { model.enabled }, set: { on in switchModel(on) }))
-                                .disabled(!canChange)
+                            ServerToggle(title: Text("Use the image model"), isOn: model.enabled) { await edit.switchImageModel($0) }
+                                .disabled(!edit.canChange)
                                 .accessibilityIdentifier("imageModel")
                             if model.enabled && model.total > 0 {
-                                LabeledContent("Analysed", value: "\(model.done) / \(model.total)")
+                                LabeledContent("Analysed", value: String(localized: "\(model.done) of \(model.total)"))
                             }
                         } else {
-                            Text("The image model is not installed on this MatPhoto.")
+                            Text("The image model is not installed on this server.")
                                 .foregroundStyle(.secondary)
                         }
                     } footer: {
@@ -45,10 +50,10 @@ struct InboxRulesView: View {
                 }
 
                 Section {
-                    ForEach($rules) { $rule in
+                    ForEach($edit.rules) { $rule in
                         NavigationLink {
-                            InboxRuleEditor(rule: $rule, editable: canChange)
-                                .onChange(of: rule) { _, _ in changed = true; toDefault = false }
+                            InboxRuleEditor(rule: $rule, editable: edit.canChange)
+                                .keepsChanges(edit.changed)
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(rule.summary)
@@ -60,35 +65,39 @@ struct InboxRulesView: View {
                         }
                         .accessibilityIdentifier("inboxRule")
                     }
-                    .onMove(perform: canChange ? { from, to in rules.move(fromOffsets: from, toOffset: to); changed = true; toDefault = false } : nil)
-                    .onDelete(perform: canChange ? { offsets in rules.remove(atOffsets: offsets); changed = true; toDefault = false } : nil)
-                    if rules.isEmpty {
+                    .onMove(perform: edit.canChange ? { from, to in edit.rules.move(fromOffsets: from, toOffset: to) } : nil)
+                    .onDelete(perform: edit.canChange ? { offsets in edit.rules.remove(atOffsets: offsets) } : nil)
+                    if edit.rules.isEmpty {
                         Text("No rules: the import suggests nothing.")
                             .foregroundStyle(.secondary)
                     }
                 } header: {
-                    Text(libraryName)
+                    HStack {
+                        Text(libraryName)
+                        Spacer()
+                        // (in the bar it left no room for the title)
+                        if edit.canChange && !edit.rules.isEmpty {
+                            EditButton()
+                                .font(.body)
+                                .textCase(nil)
+                                .frame(minWidth: 44, minHeight: 44)
+                        }
+                    }
                 } footer: {
-                    Text(custom ? String(localized: "The first matching rule applies. Suggestions appear under “Clean up”; Reject and Discard apply at once, also when sorting automatically.")
+                    Text(edit.custom ? String(localized: "The first matching rule applies. Suggestions appear under “Clean up”; Reject and Discard apply at once, also when sorting automatically.")
                          : String(localized: "Default: screenshots are suggested."))
                 }
 
-                if canChange {
+                if edit.canChange {
                     Section {
                         Button {
-                            rules.append(InboxRule(kinds: ["screenshots"]))
-                            changed = true
-                            toDefault = false
+                            edit.rules.append(InboxRule(kinds: ["screenshots"]))
                         } label: {
                             Label("Add a rule", systemImage: "plus")
                         }
                         .accessibilityIdentifier("addInboxRule")
-                        if custom || changed {
-                            Button("Back to the default") {
-                                rules = [InboxRule(kinds: ["screenshots"])]
-                                toDefault = true
-                                changed = true
-                            }
+                        if edit.custom || edit.changed {
+                            Button("Back to the default") { edit.backToDefault() }
                         }
                     }
                 } else {
@@ -100,78 +109,55 @@ struct InboxRulesView: View {
             }
         }
         .matReadableWidth()
+        .environment(\.editMode, $editMode)
+        .disabled(edit.saving)
         .navigationTitle("Import rules")
         .navigationBarTitleDisplayMode(.inline)
+        // (without the system's button a swipe does not leave the page either, nor does pulling down the sheet of an import)
+        .navigationBarBackButtonHidden(edit.changed)
+        .keepsChanges(edit.changed)
         .toolbar {
-            if canChange {
+            if edit.changed {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Back", systemImage: "chevron.backward") { leaving = true }
+                        .labelStyle(.iconOnly)
+                        .disabled(edit.saving)
+                        .accessibilityIdentifier("leaveInboxRules")
+                }
+            }
+
+            if edit.canChange {
                 ToolbarItem(placement: .confirmationAction) {
-                    if saving {
+                    if edit.saving {
                         ProgressView()
                     } else {
-                        Button("Save") { save() }
-                            .disabled(!changed)
+                        Button("Save") { Task { await edit.save() } }
+                            .disabled(!edit.changed)
                             .accessibilityIdentifier("saveInboxRules")
                     }
                 }
-                ToolbarItem(placement: .topBarLeading) { EditButton() }
             }
         }
-        .alert("That did not work", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+        .confirmationDialog("Save the changes?", isPresented: $leaving, titleVisibility: .visible) {
+            Button("Save") {
+                Task {
+                    if await edit.save() { dismiss() }
+                }
+            }
+            Button("Discard", role: .destructive) { dismiss() }
+                .accessibilityIdentifier("discardInboxRules")
+        }
+        .alert("That did not work", isPresented: Binding(get: { edit.failure != nil }, set: { if !$0 { edit.failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text(failure ?? "")
+            Text(edit.failure ?? "")
         }
-        .task(id: library) { await load() }
-    }
-
-    private func load() async {
-        do {
-            take(try await api.inboxRules(library))
-        } catch let error as MatAPIError where error.status == 404 {
-            outdated = true
-        } catch {
-            failure = error.localizedDescription
-        }
-    }
-
-    private func take(_ set: InboxRuleSet) {
-        rules = set.rules
-        model = set.imageModel
-        custom = set.custom
-        canChange = set.canChange
-        changed = false
-        toDefault = false
-        loaded = true
-    }
-
-    private func switchModel(_ on: Bool) {
-        Task {
-            do {
-                model = try await api.setImageModel(library, on).imageModel
-            } catch let error as MatAPIError {
-                failure = error.message
-            } catch {
-                failure = error.localizedDescription
+        .task(id: library) {
+            if edit.library != library {
+                edit = InboxRulesEdit(api: api, library: library)
             }
-        }
-    }
 
-    private func save() {
-        saving = true
-        Task {
-            defer { saving = false }
-            do {
-                take(try await api.saveInboxRules(library, toDefault ? nil : rules))
-            } catch let error as MatAPIError {
-                // "rules[2].when.kinds": the rule the refusal is about
-                if let field = error.field, field.hasPrefix("rules["), let end = field.firstIndex(of: "]"), let index = Int(field[field.index(field.startIndex, offsetBy: 6)..<end]) {
-                    failure = String(localized: "Rule \(index + 1): \(error.message)")
-                } else {
-                    failure = error.message
-                }
-            } catch {
-                failure = error.localizedDescription
-            }
+            await edit.load()
         }
     }
 }
@@ -185,6 +171,7 @@ struct InboxRuleEditor: View {
         Form {
             Section {
                 TextField("Name (e.g. Receipts)", text: $rule.name)
+                    .accessibilityIdentifier("inboxRuleName")
                 Toggle("Rule on", isOn: $rule.enabled)
             }
 
@@ -246,7 +233,7 @@ struct InboxRuleEditor: View {
             if rule.when.isEmpty {
                 Section {
                     Label("A rule needs at least one condition.", systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(MatTheme.warningText)
                 }
             }
         }

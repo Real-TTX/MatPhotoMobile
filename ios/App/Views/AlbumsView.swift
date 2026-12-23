@@ -11,13 +11,15 @@ struct AlbumsView: View {
         NavigationStack {
             Group {
                 if library.index.albums.isEmpty {
-                    ContentUnavailableView("No albums", systemImage: "rectangle.stack",
-                                           description: Text("Every folder with photos is an album in MatPhoto."))
+                    NothingToShow(library: library) {
+                        ContentUnavailableView("No albums", systemImage: "rectangle.stack",
+                                               description: Text("Every folder with photos is an album in MatPhoto."))
+                    }
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 24) {
                             ForEach(library.shownLibraries) { lib in
-                                let top = library.albums(in: lib.id, below: "")
+                                let top = library.topAlbums(of: lib.id)
                                 if !top.isEmpty {
                                     VStack(alignment: .leading, spacing: 8) {
                                         if library.shownLibraries.count > 1 {
@@ -35,6 +37,7 @@ struct AlbumsView: View {
                     }
                 }
             }
+            .libraryBanner(library)
             .navigationTitle(library.filterName ?? String(localized: "Albums"))
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: AlbumEntry.self) { album in
@@ -93,10 +96,9 @@ struct CollectionsAddMenu: View {
                 Button("Create") {
                     guard let target = albumIn else { return }
                     albumIn = nil
-                    let clean = AlbumPath.clean(name)
-                    guard !clean.isEmpty else { return }
+                    guard !AlbumPath.named(name).isEmpty else { return }
                     run {
-                        try await library.createAlbum(in: target, path: clean)
+                        try await library.createAlbum(name, in: target)
                         segment = "albums"
                     }
                 }
@@ -110,9 +112,7 @@ struct CollectionsAddMenu: View {
                     let clean = name.trimmingCharacters(in: .whitespaces)
                     guard !clean.isEmpty else { return }
                     run {
-                        try await library.saveList(PhotoList(id: UUID().uuidString.lowercased(), name: clean, description: nil, mediaIds: [], smartFilter: nil,
-                                                             updateDate: nil),
-                                                   in: target)
+                        try await library.createList(clean, in: target)
                         segment = "lists"
                     }
                 }
@@ -126,6 +126,7 @@ struct CollectionsAddMenu: View {
             .sheet(isPresented: $importing) {
                 ImportStartView(library: library, api: api) { importing = false }
             }
+            .closesForLinks { importing = false }
         }
     }
 
@@ -156,7 +157,7 @@ struct CollectionsAddMenu: View {
             do {
                 try await work()
             } catch {
-                failure = error.localizedDescription
+                failure = ErrorText.of(error)
             }
         }
     }
@@ -190,7 +191,7 @@ struct AlbumCards: View {
                                 }
                             }
                             .clipShape(RoundedRectangle(cornerRadius: 8))
-                        Text(album.name)
+                        Text(library.name(of: album))
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
@@ -202,7 +203,7 @@ struct AlbumCards: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("album")
                 .contextMenu {
-                    if library.canWrite(album.library) {
+                    if library.canChange(album) {
                         Button("Rename", systemImage: "pencil") {
                             newName = album.name
                             renaming = album
@@ -210,6 +211,7 @@ struct AlbumCards: View {
                         Button("Move to trash", systemImage: "trash", role: .destructive) {
                             trashing = album
                         }
+                        .tint(.red)
                     }
                 }
             }
@@ -226,7 +228,7 @@ struct AlbumCards: View {
                 guard let album = renaming else { return }
                 let path = AlbumPath.sibling(of: album, named: newName)
                 renaming = nil
-                guard !AlbumPath.clean(newName).isEmpty, path != album.path else { return }
+                guard !AlbumPath.named(newName).isEmpty, path != album.path else { return }
                 run { try await library.renameAlbum(album, to: path) }
             }
             Button("Cancel", role: .cancel) { renaming = nil }
@@ -255,7 +257,7 @@ struct AlbumCards: View {
             do {
                 try await work()
             } catch {
-                failure = error.localizedDescription
+                failure = ErrorText.of(error)
             }
         }
     }
@@ -266,6 +268,7 @@ struct AlbumCards: View {
             return first
         }
 
+        guard !album.isTop else { return nil }
         let prefix = album.path + "/"
         return library.index.albums.lazy
             .filter { $0.library == album.library && $0.path.hasPrefix(prefix) }
@@ -277,71 +280,41 @@ struct AlbumCards: View {
 /// "+" of a folder: a new album inside it (at the top of a library it is an entry of `CollectionsAddMenu`).
 struct NewAlbumButton: View {
     let library: PhotoLibrary
-    let parent: AlbumEntry?
+    let parent: AlbumEntry
 
-    @State private var target: String?
+    @State private var isNaming = false
     @State private var name = ""
     @State private var failure: String?
 
-    private var writable: [Library] {
-        if let parent {
-            return library.libraries.filter { $0.id == parent.library && $0.canWrite }
-        }
-
-        return library.shownLibraries.filter(\.canWrite)
-    }
-
     var body: some View {
-        Group {
-            if writable.count > 1 {
-                Menu {
-                    ForEach(writable) { lib in
-                        Button(lib.name) { start(lib.id) }
-                    }
-                } label: {
-                    Image(systemName: "plus")
-                }
-            } else if let only = writable.first {
-                Button {
-                    start(only.id)
-                } label: {
-                    Image(systemName: "plus")
-                }
-            }
+        Button {
+            name = ""
+            isNaming = true
+        } label: {
+            Image(systemName: "plus")
         }
         .accessibilityLabel("New album")
-        .alert("New album", isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } })) {
+        .alert("New album", isPresented: $isNaming) {
             TextField("Name", text: $name)
             Button("Create") {
-                guard let libraryID = target else { return }
-                target = nil
-                let clean = AlbumPath.clean(name)
-                guard !clean.isEmpty else { return }
-                let path = parent.map { "\($0.path)/\(clean)" } ?? clean
+                guard !AlbumPath.named(name).isEmpty else { return }
                 Task { @MainActor in
                     do {
-                        try await library.createAlbum(in: libraryID, path: path)
+                        try await library.createAlbum(name, in: parent.library, below: parent)
                     } catch {
-                        failure = error.localizedDescription
+                        failure = ErrorText.of(error)
                     }
                 }
             }
-            Button("Cancel", role: .cancel) { target = nil }
+            Button("Cancel", role: .cancel) {}
         } message: {
-            if let parent {
-                Text("Inside “\(parent.name)”.")
-            }
+            Text("Inside “\(parent.name)”.")
         }
         .alert("That did not work", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(failure ?? "")
         }
-    }
-
-    private func start(_ library: String) {
-        name = ""
-        target = library
     }
 }
 
@@ -353,14 +326,20 @@ struct FolderView: View {
     @AppStorage(RejectedToggle.key) private var hideRejected = false
 
     var body: some View {
-        let children = library.albums(in: album.library, below: album.path)
+        let children = library.albums(below: album)
         let all = library.items(inAlbum: album)
         let items = RejectedToggle.shown(all, hide: hideRejected)
         Group {
             if children.isEmpty && items.isEmpty {
-                ContentUnavailableView("This album is empty", systemImage: "photo.on.rectangle",
-                                       description: Text(all.isEmpty ? String(localized: "Move photos here: choose them in any grid and tap Move.")
-                                                                      : String(localized: "Its photos are rejected and hidden.")))
+                ContentUnavailableView {
+                    Label("This album is empty", systemImage: "photo.on.rectangle")
+                } description: {
+                    if !all.isEmpty {
+                        Text("All photos here are rejected and hidden.")
+                    } else if !album.isTop {
+                        Text("Move photos here: choose them in any grid and tap Move.")
+                    }
+                }
             } else {
                 PhotoBrowser(library: library, api: api, sections: LibraryIndex.sections(of: items), dimRejected: true) {
                     if !children.isEmpty {
@@ -370,11 +349,13 @@ struct FolderView: View {
                 }
             }
         }
-        .navigationTitle(album.name)
+        .navigationTitle(library.name(of: album))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                NewAlbumButton(library: library, parent: album)
+            if library.canWrite(album.library) && !album.isTop {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NewAlbumButton(library: library, parent: album)
+                }
             }
             if all.contains(where: \.media.isRejected) {
                 ToolbarItem(placement: .topBarTrailing) {

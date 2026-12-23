@@ -59,7 +59,7 @@ enum BackupBrakes {
 
         if handed > 0 {
             brakes.append(BackupBrake(kind: .handed, symbol: "tray.and.arrow.up",
-                                      text: String(localized: "Waiting with iOS for upload: \(handed)"),
+                                      text: String(localized: "Waiting for upload: \(handed)"),
                                       warning: false))
         }
 

@@ -271,6 +271,6 @@ struct MessageView: View {
 extension WidgetPhoto {
     /// The day it was taken in words (`10. Dezember 2023`).
     var dayText: Text? {
-        date.map { Text($0, format: .dateTime.day().month(.wide).year()) }
+        date.map { Text(verbatim: $0.formatted(CameraTime.style().day().month(.wide).year())) }
     }
 }

@@ -10,64 +10,135 @@ struct BackupEntry: TimelineEntry {
 }
 
 /// The state of the backup in one word, as the widget shows it.
+///
+/// The widget shows what the app wrote last (`BackupSummary`), and iOS makes it again without asking the app. So each entry judges for its own time how much
+/// that still says (`holds`).
 enum BackupState: Equatable {
+    /// So long after the photos were counted "up to date" still holds. Most nights the app looks again; longer than a day and a half is no "now" any more.
+    static let holds: TimeInterval = 36 * 3600
+
     /// No target: the backup is not set up.
     case off
     case noAccess
     case blocked(String)
     case working(Int?)
     case waiting(Int)
+    /// Not every target was looked at yet: nobody knows whether something is left.
     case notCounted
+    /// No photo is left, but files did not arrive yet. Their photos may be gone from the iPhone.
+    case sending(Int)
+    /// Nothing is on its way any more, but photos were given up on.
+    case incomplete(Int)
+    /// There is no photo in the choice: nothing is backed up.
+    case empty
+    /// Nobody looked at the photos for long: nothing was left then.
+    case stale(Date)
+    /// What is new is there; older photos are missing on a NAS, and the person went on without them.
+    case partial
+    /// Every photo the person lets the app see is at every target.
+    case limited
+    /// Every photo is at every target.
     case done
 
-    init(_ summary: BackupSummary?) {
+    /// The state at a time, which may be long after the app wrote it.
+    init(_ summary: BackupSummary?, at date: Date) {
         guard let summary, !summary.targets.isEmpty else {
             self = .off
             return
         }
 
+        let isOld = date.timeIntervalSince(summary.updated) > Self.holds
         if !summary.allowed {
             self = .noAccess
         } else if let blocked = summary.blocked {
             self = .blocked(blocked)
         } else if summary.running {
-            self = .working(summary.pending)
-        } else if let pending = summary.pending {
-            self = pending > 0 ? .waiting(pending) : .done
-        } else {
+            // (iOS wakes the app for its uploads: nothing went since)
+            self = isOld ? .stale(summary.updated) : .working(summary.pending.flatMap { $0 > 0 ? $0 : nil })
+        } else if let pending = summary.pending, pending > 0 {
+            self = .waiting(pending)
+        } else if summary.targets.contains(where: { $0.pending == nil }) {
             self = .notCounted
+        } else if summary.sending > 0 {
+            self = isOld ? .stale(summary.updated) : .sending(summary.sending)
+        } else if summary.skipped > 0 {
+            self = .incomplete(summary.skipped)
+        } else if summary.isEmpty {
+            self = .empty
+        } else if isOld {
+            self = .stale(summary.updated)
+        } else if summary.isPartial {
+            self = .partial
+        } else {
+            self = summary.limited == true ? .limited : .done
         }
     }
 
     var icon: String {
         switch self {
-        case .off: "icloud.slash"
+        case .off, .empty: "circle.slash"
         case .noAccess: "lock"
-        case .blocked: "exclamationmark.icloud"
-        case .working: "arrow.triangle.2.circlepath.icloud"
-        case .waiting, .notCounted: "icloud.and.arrow.up"
-        case .done: "checkmark.icloud"
+        case .blocked, .incomplete, .partial, .limited: "exclamationmark.circle"
+        case .working, .waiting, .sending: "arrow.up.circle"
+        case .notCounted, .stale: "arrow.triangle.2.circlepath"
+        case .done: "checkmark.circle"
         }
     }
 
     var color: Color {
         switch self {
-        case .blocked, .noAccess: .orange
+        case .blocked, .noAccess, .incomplete, .partial, .limited: .orange
         case .done: .green
         default: MatTheme.orchidText
         }
     }
 
-    var title: Text {
+    /// `short`: for a narrow line (the lock screen, a target among others).
+    func title(at date: Date, short: Bool = false) -> String {
         switch self {
-        case .off: Text("Backup is off")
-        case .noAccess: Text("No access to your photos")
-        case .blocked: Text("Backup stopped")
-        case let .working(pending): pending.map { Text("Backing up \($0) photos") } ?? Text("Backing up …")
-        case let .waiting(count): Text("\(count) photos waiting")
-        case .notCounted: Text("Not counted yet")
-        case .done: Text("Up to date")
+        case .off: String(localized: "Backup is off")
+        case .noAccess: String(localized: "No access to your photos")
+        case .blocked: String(localized: "Backup stopped")
+        case let .working(pending?): String(localized: "Backing up \(pending) photos")
+        case .working(nil): String(localized: "Backing up …")
+        case let .waiting(count): String(localized: "\(count) photos waiting")
+        case .notCounted: String(localized: "Not counted yet")
+        case let .sending(count): String(localized: "\(count) files on their way")
+        case let .incomplete(count): String(localized: "\(count) photos not backed up")
+        case .empty: String(localized: "No photos in the choice")
+        case let .stale(checked):
+            short ? String(localized: "Checked \(Self.relative(checked, to: date, short: true))")
+                : String(localized: "Last checked \(Self.relative(checked, to: date))")
+        case .partial: short ? String(localized: "Only new photos") : String(localized: "Only new photos backed up")
+        case .limited: short ? String(localized: "Only selected photos") : String(localized: "Only selected photos backed up")
+        case .done: String(localized: "Up to date")
         }
+    }
+
+    /// The line under it: what to do, what the numbers do not say, else how old they are or when something went last.
+    func line(_ summary: BackupSummary?, at date: Date, short: Bool = false) -> String {
+        switch self {
+        case .off: return String(localized: "Choose in MatPhoto where your photos go.")
+        case .noAccess: return String(localized: "Allow MatPhoto to read your photos.")
+        case let .blocked(reason): return reason
+        case .stale: return short ? String(localized: "Open MatPhoto") : String(localized: "Open MatPhoto to look again.")
+        case .partial where !short: return String(localized: "Older photos are missing on the NAS.")
+        default: break
+        }
+
+        // (the narrow line has no room for the sentence, and need not repeat the title)
+        if summary?.limited == true, !short || self != .limited {
+            return short ? String(localized: "Only selected photos") : String(localized: "MatPhoto sees only the selected photos.")
+        }
+
+        // (a photo taken since is not in "up to date": it says when that was)
+        let isFinished = self == .done || self == .limited || self == .partial
+        if let checked = summary?.updated, isFinished || (self != .notCounted && date.timeIntervalSince(checked) > Self.holds) {
+            return String(localized: "Checked \(Self.relative(checked, to: date, short: short))")
+        }
+
+        return summary?.lastSuccess.map { String(localized: "Last backup \(Self.relative($0, to: date, short: short))") }
+            ?? String(localized: "No backup yet")
     }
 
     var isBlocked: Bool {
@@ -75,13 +146,12 @@ enum BackupState: Equatable {
         return false
     }
 
-    var detail: Text? {
-        switch self {
-        case .off: Text("Choose in MatPhoto where your photos go.")
-        case .noAccess: Text("Allow MatPhoto to read your photos.")
-        case let .blocked(reason): Text(verbatim: reason)
-        default: nil
-        }
+    /// "vor 5 Minuten"; on the lock screen "vor 5 Min." (the line is narrow there).
+    static func relative(_ date: Date, to now: Date, short: Bool = false) -> String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.dateTimeStyle = .named
+        formatter.unitsStyle = short ? .short : .full
+        return formatter.localizedString(for: min(date, now), relativeTo: now)
     }
 }
 
@@ -94,7 +164,9 @@ struct BackupEntryView: View {
 
     private var family: WidgetFamily { forcedFamily ?? environmentFamily }
 
-    private var state: BackupState { BackupState(entry.summary) }
+    private var state: BackupState { BackupState(entry.summary, at: entry.date) }
+    private var title: Text { Text(verbatim: state.title(at: entry.date, short: family.isAccessory)) }
+    private var line: Text { Text(verbatim: state.line(entry.summary, at: entry.date, short: family.isAccessory)) }
 
     var body: some View {
         content
@@ -135,7 +207,7 @@ struct BackupEntryView: View {
     private var main: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
-                Image(systemName: "icloud.and.arrow.up")
+                Image(systemName: "arrow.up.circle")
                     .foregroundStyle(MatTheme.orchidText)
                     .widgetAccentable()
                 Text("Photo backup")
@@ -148,24 +220,19 @@ struct BackupEntryView: View {
                 .font(.system(size: 30, weight: .medium))
                 .foregroundStyle(state.color)
                 .widgetAccentable()
-            state.title
+            title
                 .font(.headline)
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
-            if let detail = state.detail {
-                detail
-                    .font(.caption2)
-                    .secondaryUnlessDimmed(dimmed)
-                    .lineLimit(3)
-                    .privacySensitive(state.isBlocked)
-            } else {
-                lastBackup
-                    .font(.caption2)
-                    .secondaryUnlessDimmed(dimmed)
-                    .lineLimit(2)
-            }
+            line
+                .font(.caption2)
+                .secondaryUnlessDimmed(dimmed)
+                .lineLimit(3)
+                // why it stopped may name a server: hidden while locked
+                .privacySensitive(state.isBlocked)
         }
-        .frame(maxHeight: .infinity, alignment: .topLeading)
+        // (its full width: else each state would begin somewhere else, in the middle of the small widget)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private func targets(_ summary: BackupSummary) -> some View {
@@ -182,7 +249,7 @@ struct BackupEntryView: View {
                             .font(.caption.weight(.semibold))
                             .lineLimit(1)
                             .privacySensitive()
-                        targetLine(target)
+                        Text(verbatim: targetLine(target, of: summary))
                             .font(.caption2)
                             .secondaryUnlessDimmed(dimmed)
                             .lineLimit(1)
@@ -199,55 +266,26 @@ struct BackupEntryView: View {
         }
     }
 
-    private func targetLine(_ target: BackupSummary.Target) -> Text {
-        if target.blocked != nil {
-            return Text("Stopped")
+    /// One target, judged as if it were the only one.
+    private func targetLine(_ target: BackupSummary.Target, of summary: BackupSummary) -> String {
+        var alone = summary
+        alone.targets = [target]
+        switch BackupState(alone, at: entry.date) {
+        case .blocked: return String(localized: "Stopped")
+        case .working: return String(localized: "Backing up …")
+        case let state: return state.title(at: entry.date, short: true)
         }
-
-        if target.running > 0 {
-            return Text("Backing up …")
-        }
-
-        guard let pending = target.pending else {
-            return Text("Not counted yet")
-        }
-
-        return pending > 0 ? Text("\(pending) photos waiting") : Text("Up to date")
     }
 
-    private var lastBackup: Text {
-        guard let last = entry.summary?.lastSuccess else {
-            // everything there without an upload of this device (MatPhoto had the photos): when that was found
-            if state == .done, let checked = entry.summary?.updated {
-                return Text("Checked \(Self.relative(checked, to: entry.date, short: family.isAccessory))")
-            }
-
-            return Text("No backup yet")
-        }
-
-        return Text("Last backup \(Self.relative(last, to: entry.date, short: family.isAccessory))")
-    }
-
-    /// "vor 5 Minuten"; on the lock screen "vor 5 Min." (the line is narrow there).
-    static func relative(_ date: Date, to now: Date, short: Bool = false) -> String {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.dateTimeStyle = .named
-        formatter.unitsStyle = short ? .short : .full
-        return formatter.localizedString(for: min(date, now), relativeTo: now)
-    }
-
+    /// (Without the heading of the other sizes it says what is up to date.)
     private var inline: Text {
-        switch state {
-        case .done: Text("Backup up to date")
-        case let .waiting(count): Text("\(count) photos waiting")
-        default: state.title
-        }
+        state == .done ? Text("Backup up to date") : title
     }
 
-    /// The number still to back up, else the symbol of the state alone (larger).
+    /// The number still to back up (or given up on), else the symbol of the state alone (larger).
     private var circularCount: Int? {
         switch state {
-        case let .waiting(count), let .working(count?): count
+        case let .waiting(count), let .working(count?), let .incomplete(count): count
         default: nil
         }
     }
@@ -278,10 +316,10 @@ struct BackupEntryView: View {
                 .font(.headline)
                 .lineLimit(1)
                 .widgetAccentable()
-            state.title
+            title
                 .font(.body.weight(.semibold))
                 .lineLimit(1)
-            (state.detail ?? lastBackup)
+            line
                 .font(.subheadline)
                 .secondaryUnlessDimmed(dimmed)
                 .lineLimit(1)

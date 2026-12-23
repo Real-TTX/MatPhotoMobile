@@ -235,7 +235,7 @@ struct MessageEntryView: View {
     var body: some View {
         switch message {
         case .notConnected:
-            MessageView(icon: "photo.on.rectangle", title: Text("Not connected"), detail: Text("Connect a MatPhoto in the app."), family: family)
+            MessageView(icon: "photo.on.rectangle", title: Text("Not connected"), detail: Text("Connect a server in the app."), family: family)
         case .noPhotos:
             MessageView(icon: "photo.on.rectangle", title: Text("No photos yet"), family: family)
         case .noFavorites:

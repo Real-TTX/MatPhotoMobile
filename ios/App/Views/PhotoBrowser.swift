@@ -26,6 +26,7 @@ struct PhotoBrowser<Header: View>: View {
     @State private var listName = ""
     @State private var confirmTrash = false
     @State private var working = false
+    @State private var progress: WorkProgress?
     @State private var failure: String?
     /// Where the grid is scrolled, for the scrubber at the right edge (only the scrubber reads it while scrolling).
     @State private var scrubber = ScrubberState()
@@ -45,21 +46,9 @@ struct PhotoBrowser<Header: View>: View {
         wide ? MatLayout.columns(columns, width: width) : columns
     }
 
-    private var chosen: [PhotoItem] {
-        sections.flatMap(\.items).filter { selection.contains($0.id) }
-    }
-
-    /// The one library of the chosen photos (an album or a list belongs to one); nil when they come from several.
-    private var chosenLibrary: String? {
-        let libraries = Set(chosen.map(\.library))
-        return libraries.count == 1 ? libraries.first : nil
-    }
-
-    private var mayChange: Bool {
-        !selection.isEmpty && Set(chosen.map(\.library)).allSatisfy(library.canWrite)
-    }
-
     var body: some View {
+        // (looked for once: every tap on a tile draws the page again)
+        let chosen = ChosenPhotos(selection, in: sections)
         ScrollViewReader { proxy in
             ScrollView {
                 header()
@@ -73,6 +62,11 @@ struct PhotoBrowser<Header: View>: View {
                                             SelectionMark(on: selection.contains(item.id))
                                         }
                                     }
+                                    // (one element for VoiceOver, below what may be done with it: a tap, the menu)
+                                    .accessibilityElement(children: .ignore)
+                                    .accessibilityLabel(ThumbnailTile.spoken(item))
+                                    .accessibilityAddTraits(selection.contains(item.id) ? [.isButton, .isSelected] : .isButton)
+                                    .accessibilityAction { tap(item) }
                                     .onTapGesture { tap(item) }
                                     .hoverEffect(.highlight)
                                     .modifier(PhotoDragSource(item: item, api: api, enabled: wide && !selecting))
@@ -81,10 +75,10 @@ struct PhotoBrowser<Header: View>: View {
                                             RejectButton(rejected: item.media.isRejected) {
                                                 run { try await library.setRejected(item, !item.media.isRejected) }
                                             }
+                                            .disabled(working)
                                         }
                                     }
                                     .accessibilityIdentifier("tile")
-                                    .accessibilityAddTraits(selection.contains(item.id) ? .isSelected : [])
                             }
                         } header: {
                             DayHeader(section: section)
@@ -106,47 +100,55 @@ struct PhotoBrowser<Header: View>: View {
             }
         }
         .toolbar {
-            if !sections.isEmpty {
+            // (an account that may only look could choose photos, and then do nothing with them)
+            if ChosenPhotos.mayChange(sections, in: library.libraries) {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(selecting ? "Done" : "Select") {
                         selecting.toggle()
                         selection = []
                     }
+                    .disabled(working)
                     .accessibilityIdentifier("select")
                 }
             }
 
             if selecting {
                 ToolbarItemGroup(placement: .bottomBar) {
-                    actions
+                    actions(chosen)
                 }
             }
         }
         .toolbar(selecting ? .hidden : .visible, for: .tabBar)
+        .closesForLinks {
+            opened = nil
+            moving = nil
+            naming = nil
+            confirmTrash = false
+        }
+        .onChange(of: chosen.count < selection.count) { _, isLess in
+            // a photo chosen left the grid (deleted elsewhere, another library is shown)
+            if isLess { selection = chosen.ids }
+        }
         .overlay {
             if working {
-                ProgressView()
-                    .controlSize(.large)
-                    .padding(24)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                WorkingOverlay(progress: progress)
             }
         }
         .fullScreenCover(item: $opened) { item in
             ViewerView(library: library, items: sections.flatMap(\.items), start: item, api: api, list: list)
         }
         .sheet(item: $moving) { request in
-            AlbumPicker(albums: library.index.albums.filter { $0.library == request.library }) { path in
-                run { try await library.move(request.items, toAlbum: path, in: request.library) }
+            AlbumPicker(albums: library.albums(of: request.library)) { path in
+                run { try await library.move(request.items, toAlbum: path, in: request.library) { progress = $0 } }
             }
         }
-        .confirmationDialog(selection.count == 1 ? String(localized: "Move this photo to the trash?") : String(localized: "Move \(selection.count) photos to the trash?"),
+        .confirmationDialog(chosen.count == 1 ? String(localized: "Move this photo to the trash?") : String(localized: "Move \(chosen.count) photos to the trash?"),
                             isPresented: $confirmTrash, titleVisibility: .visible) {
             Button("Move to trash", role: .destructive) {
-                let items = chosen
-                run { try await library.trash(items) }
+                run { try await library.trash(chosen.items) { progress = $0 } }
             }
         } message: {
-            Text("They go into the trash folder of their storage. You get them back under Settings › Trash.")
+            Text("Restore from Settings › Trash.")
         }
         .alert("New list", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
             TextField("Name", text: $listName)
@@ -155,10 +157,7 @@ struct PhotoBrowser<Header: View>: View {
                 let name = listName.trimmingCharacters(in: .whitespaces)
                 naming = nil
                 guard let target = Set(items.map(\.library)).first, !name.isEmpty else { return }
-                run {
-                    let list = PhotoList(id: UUID().uuidString.lowercased(), name: name, description: nil, mediaIds: items.map(\.media.id), smartFilter: nil, updateDate: nil)
-                    try await library.saveList(list, in: target)
-                }
+                run { try await library.createList(name, with: items, in: target) }
             }
             Button("Cancel", role: .cancel) { naming = nil }
         }
@@ -170,17 +169,25 @@ struct PhotoBrowser<Header: View>: View {
     }
 
     @ViewBuilder
-    private var actions: some View {
-        Text(selection.count == 1 ? String(localized: "1 selected") : String(localized: "\(selection.count) selected"))
-            .font(.subheadline)
-            .fixedSize()
+    private func actions(_ chosen: ChosenPhotos) -> some View {
+        let mayChange = !working && chosen.count > 0 && chosen.libraries.allSatisfy(library.canWrite)
+        if chosen.libraries.count > 1 {
+            // why the list and the album are grey
+            Text("Photos of one library only")
+                .font(.footnote)
+                .lineLimit(2)
+                .accessibilityIdentifier("oneLibrary")
+        } else {
+            Text(chosen.count == 1 ? String(localized: "1 selected") : String(localized: "\(chosen.count) selected"))
+                .font(.subheadline)
+                .fixedSize()
+        }
 
         Spacer()
 
         if let list, !list.list.isSmart {
             Button {
-                let items = chosen
-                run { try await library.remove(items, from: list) }
+                run { try await library.remove(chosen.items, from: list) }
             } label: {
                 Label("Remove from this list", systemImage: "minus.circle")
             }
@@ -188,39 +195,39 @@ struct PhotoBrowser<Header: View>: View {
         }
 
         Menu {
-            if let target = chosenLibrary {
-                ForEach(library.index.lists.filter { $0.library == target && !$0.list.isSmart }) { entry in
+            if let target = chosen.library {
+                ForEach(library.lists(of: target).filter { !$0.list.isSmart }) { entry in
                     Button(entry.list.name) {
-                        let items = chosen
-                        run { try await library.add(items, to: entry) }
+                        run { try await library.add(chosen.items, to: entry) }
                     }
                 }
             }
 
             Button("New list …", systemImage: "plus") {
                 listName = ""
-                naming = chosen
+                naming = chosen.items
             }
         } label: {
             Label("Add to a list", systemImage: "text.badge.plus")
         }
-        .disabled(!mayChange || chosenLibrary == nil)
+        .disabled(!mayChange || chosen.library == nil)
         .accessibilityIdentifier("addToList")
 
         Button {
-            if let target = chosenLibrary {
-                moving = MoveRequest(library: target, items: chosen)
+            if let target = chosen.library {
+                moving = MoveRequest(library: target, items: chosen.items)
             }
         } label: {
             Label("Move", systemImage: "folder")
         }
-        .disabled(!mayChange || chosenLibrary == nil)
+        .disabled(!mayChange || chosen.library == nil)
         .accessibilityIdentifier("move")
 
         Button(role: .destructive) {
             confirmTrash = true
         } label: {
             Label("Move to trash", systemImage: "trash")
+                .foregroundStyle(mayChange ? AnyShapeStyle(MatTheme.errorText) : AnyShapeStyle(.tertiary))
         }
         .disabled(!mayChange)
         .accessibilityIdentifier("trash")
@@ -241,6 +248,7 @@ struct PhotoBrowser<Header: View>: View {
 
     private func run(_ work: @escaping @MainActor () async throws -> Void) {
         working = true
+        progress = nil
         Task { @MainActor in
             defer { working = false }
             do {
@@ -248,9 +256,69 @@ struct PhotoBrowser<Header: View>: View {
                 selecting = false
                 selection = []
             } catch {
-                failure = error.localizedDescription
+                // those that made it are no longer chosen: the same again does the rest
+                if let left = (error as? WorkLeft)?.photos {
+                    selection = left
+                }
+
+                failure = ErrorText.of(error)
             }
         }
+    }
+}
+
+/// The photos chosen in a grid. A sync may take one of them away meanwhile: only those still in the grid count, for the number said as well as for what is done
+/// with them.
+struct ChosenPhotos {
+    let items: [PhotoItem]
+    /// The libraries they are of.
+    let libraries: Set<String>
+
+    init(_ ids: Set<String>, in sections: [DaySection]) {
+        var open = ids
+        var items: [PhotoItem] = []
+        for section in sections {
+            if open.isEmpty { break }
+            for item in section.items where open.remove(item.id) != nil {
+                items.append(item)
+            }
+        }
+
+        self.items = items
+        libraries = Set(items.map(\.library))
+    }
+
+    /// Whether something can be done with any photo of these: the account is an Editor of its library.
+    static func mayChange(_ sections: [DaySection], in libraries: [Library]) -> Bool {
+        let writable = Set(libraries.filter(\.canWrite).map(\.id))
+        if sections.isEmpty || writable.isEmpty { return false }
+        return writable.count == libraries.count || sections.contains { $0.items.contains { writable.contains($0.library) } }
+    }
+
+    var count: Int { items.count }
+    var ids: Set<String> { Set(items.map(\.id)) }
+
+    /// The one library of all of them (an album or a list belongs to one); nil when they come from several.
+    var library: String? { libraries.count == 1 ? libraries.first : nil }
+}
+
+/// Something takes its time: a wheel over the page, below it how far it is when it goes over hundreds of photos.
+struct WorkingOverlay: View {
+    var progress: WorkProgress?
+
+    var body: some View {
+        VStack(spacing: 12) {
+            ProgressView()
+                .controlSize(.large)
+            if let progress, progress.total > PhotoLibrary.piece {
+                Text("\(progress.done) of \(progress.total)")
+                    .font(.subheadline)
+                    .monospacedDigit()
+                    .accessibilityIdentifier("workProgress")
+            }
+        }
+        .padding(24)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
     }
 }
 
@@ -297,9 +365,10 @@ struct AlbumPicker: View {
     @State private var search = ""
     @State private var newName = ""
 
+    /// (Not the album of the photos at the top: MatPhoto moves photos into a folder, not out of all of them.)
     private var shown: [AlbumEntry] {
         let text = search.trimmingCharacters(in: .whitespaces)
-        return text.isEmpty ? albums : albums.filter { $0.path.localizedCaseInsensitiveContains(text) }
+        return albums.filter { !$0.isTop && (text.isEmpty || $0.path.localizedCaseInsensitiveContains(text)) }
     }
 
     var body: some View {
@@ -312,7 +381,7 @@ struct AlbumPicker: View {
                             .submitLabel(.done)
                             .onSubmit(createNew)
                         Button("Create", action: createNew)
-                            .disabled(AlbumPath.clean(newName).isEmpty)
+                            .disabled(AlbumPath.named(newName).isEmpty)
                     }
                 } header: {
                     Text("New album")
@@ -351,7 +420,7 @@ struct AlbumPicker: View {
     }
 
     private func createNew() {
-        let path = AlbumPath.clean(newName)
+        let path = AlbumPath.named(newName)
         guard !path.isEmpty else { return }
         pick(path)
     }
@@ -359,20 +428,6 @@ struct AlbumPicker: View {
     private func pick(_ path: String) {
         dismiss()
         choose(path)
-    }
-}
-
-/// The paths of albums as people type them.
-enum AlbumPath {
-    /// `" 2026 / Christmas "` → `2026/Christmas`: no empty parts, no spaces around them.
-    static func clean(_ text: String) -> String {
-        text.split(separator: "/").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: "/")
-    }
-
-    /// The path of an album of that name beside `album` (in the same folder).
-    static func sibling(of album: AlbumEntry, named name: String) -> String {
-        let clean = clean(name)
-        return album.parent.isEmpty ? clean : "\(album.parent)/\(clean)"
     }
 }
 
@@ -398,19 +453,17 @@ struct PhotoDragSource: ViewModifier {
         let type = UTType(filenameExtension: (name as NSString).pathExtension) ?? (item.media.isVideo ? .movie : .image)
         let request = api.original(item.library, item.media.id)
         provider.registerFileRepresentation(forTypeIdentifier: type.identifier, fileOptions: [], visibility: .all) { done in
-            let task = URLSession.shared.downloadTask(with: request) { temp, response, error in
-                guard let temp, (response as? HTTPURLResponse)?.statusCode == 200 else {
+            let task = api.client.session.downloadTask(with: request) { loaded, response, error in
+                guard let loaded, (response as? HTTPURLResponse)?.statusCode == 200 else {
                     done(nil, false, error ?? URLError(.badServerResponse))
                     return
                 }
 
-                // the file under its own name (the receiving app shows it); the system copies it before this returns
-                let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Drag-\(UUID().uuidString)", isDirectory: true)
-                let file = folder.appendingPathComponent(name)
                 do {
-                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                    try FileManager.default.moveItem(at: temp, to: file)
+                    // under its own name: the receiving app shows it
+                    let file = try OriginalFiles.keep(loaded, as: name)
                     done(file, false, nil)
+                    OriginalFiles.remove(file)
                 } catch {
                     done(nil, false, error)
                 }

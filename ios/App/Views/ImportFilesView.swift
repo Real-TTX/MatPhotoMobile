@@ -52,6 +52,8 @@ struct ImportFilesView: View {
         ScrollView {
             if let groupID, let group = review.group(groupID) {
                 ImportGroupHeader(review: review, group: group)
+                    // (the answer of a move or a merge replaces what is typed meanwhile)
+                    .disabled(review.busy)
             }
 
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: columns), spacing: 2) {
@@ -114,6 +116,7 @@ struct ImportFilesView: View {
         .fullScreenCover(item: $viewing) { start in
             ImportViewer(review: review, start: start)
         }
+        .closesForLinks { viewing = nil }
         .modifier(ImportNewAlbumAlert(files: $naming, review: review) {
             selecting = false
             selection = []
@@ -181,14 +184,26 @@ struct ImportFilesView: View {
     }
 }
 
-/// Above the files of a suggested album: its name, its action, its album (new or existing; the path where names repeat), "Merge into …", and
-/// dates · place · number of files.
+/// Above the files of a suggested album: its name, its action, its album (new or existing: `ImportAlbumChoice.label`), "Merge into …", and dates · place ·
+/// number of files.
 struct ImportGroupHeader: View {
     let review: ImportReview
     let group: ImportGroup
 
     private var choices: [ImportAlbumChoice] {
         review.run?.albumChoices ?? []
+    }
+
+    /// The album chosen.
+    private var albumName: String {
+        guard let existing = group.existingAlbum else { return String(localized: "New album") }
+        return choices.first { $0.id == existing.id }?.label(among: choices, libraries: review.targets) ?? existing.path ?? existing.id
+    }
+
+    /// The corners of the groups in the lists of iOS.
+    private static var corner: CGFloat {
+        if #available(iOS 26.0, *) { return 26 }
+        return 10
     }
 
     var body: some View {
@@ -200,17 +215,15 @@ struct ImportGroupHeader: View {
                     .accessibilityIdentifier("importGroupName")
                     .row()
                 Divider().padding(.leading, 16)
-                LabeledContent("Action") {
+                MenuRow(title: "Action", chosen: ImportActionStyle.title(group.action, review: review)) {
                     Picker("Action", selection: Binding(get: { group.action }, set: { review.setAction($0, of: group.id) })) {
                         ImportGroupActions(review: review)
                     }
-                    .labelsHidden()
-                    .accessibilityIdentifier("importGroupFate")
                 }
-                .row()
+                .accessibilityIdentifier("importGroupFate")
                 if !choices.isEmpty || group.existingAlbum != nil {
                     Divider().padding(.leading, 16)
-                    LabeledContent("Album") {
+                    MenuRow(title: "Album", chosen: albumName) {
                         Picker("Album", selection: Binding(get: { group.existingAlbum?.id ?? "" }, set: { id in
                             review.setAlbum(choices.first { $0.id == id }, of: group.id)
                         })) {
@@ -220,13 +233,11 @@ struct ImportGroupHeader: View {
                                 Text(existing.path ?? existing.id).tag(existing.id)
                             }
                             ForEach(choices) { choice in
-                                Text(label(choice)).tag(choice.id)
+                                Text(choice.label(among: choices, libraries: review.targets)).tag(choice.id)
                             }
                         }
-                        .labelsHidden()
-                        .accessibilityIdentifier("importGroupAlbum")
                     }
-                    .row()
+                    .accessibilityIdentifier("importGroupAlbum")
                 }
                 if review.canSort && review.groups.count > 1 {
                     Divider().padding(.leading, 16)
@@ -237,7 +248,7 @@ struct ImportGroupHeader: View {
                     .row()
                 }
             }
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: Self.corner, style: .continuous))
 
             Text(group.details)
                 .font(.caption)
@@ -246,7 +257,7 @@ struct ImportGroupHeader: View {
             if review.failedGroup == group.id, let failure = review.failure {
                 Text(failure)
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(MatTheme.errorText)
                     .padding(.horizontal, 16)
             }
         }
@@ -255,10 +266,38 @@ struct ImportGroupHeader: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
     }
+}
 
-    /// An album by its name, by its path when another one has the same name.
-    private func label(_ choice: ImportAlbumChoice) -> String {
-        choices.filter { $0.name == choice.name }.count > 1 ? (choice.path ?? choice.name) : choice.name
+/// A row of the card that opens a menu wherever it is tapped: its title, and what is chosen on one line (the label of a picker breaks a long album into two).
+private struct MenuRow<Choices: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let title: LocalizedStringKey
+    let chosen: String
+    @ViewBuilder let choices: Choices
+
+    var body: some View {
+        let isLarge = typeSize.isAccessibilitySize
+        let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 12))
+        Menu {
+            choices
+        } label: {
+            layout {
+                Text(title)
+                    .foregroundStyle(Color.primary)
+                HStack(spacing: 4) {
+                    Text(chosen)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.footnote)
+                }
+                .frame(maxWidth: .infinity, alignment: isLarge ? .leading : .trailing)
+            }
+            .row()
+            .contentShape(.rect)
+        }
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(chosen)
     }
 }
 
@@ -396,10 +435,7 @@ struct ImportViewer: View {
             return date.formatted(date: .abbreviated, time: .shortened)
         }
 
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
-        return formatter.date(from: String(text.prefix(19))).map { $0.formatted(date: .abbreviated, time: .shortened) }
+        return CameraTime.moment(text)?.formatted(CameraTime.style(date: .abbreviated, time: .shortened))
     }
 }
 
@@ -408,12 +444,12 @@ struct ImportPicture: View {
     let review: ImportReview
     let id: String
 
-    @State private var image: UIImage?
+    @State private var picture = ShownPicture()
     @State private var missing = false
 
     var body: some View {
         ZStack {
-            if let image {
+            if let image = picture.image {
                 Image(uiImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
@@ -434,25 +470,24 @@ struct ImportPicture: View {
                     .padding(12)
             }
         }
-        .task(id: id) { await load() }
+        .shows(picture, key: key + "/preview", load: load)
     }
 
-    private func load() async {
-        let token = review.token
-        let base = ImagePipeline.namespace + "/import/\(token)/\(id)"
-        if review.canSort, let preview = await ImagePipeline.shared.image(review.api.importPreview(token, id), key: base + "/preview", maxPixel: 2400) {
-            image = preview
-            return
+    private var key: String { ImagePipeline.namespace + "/import/\(review.token)/\(id)" }
+
+    /// (Asked again while there is none: the symbol stays meanwhile.)
+    private func load() async -> UIImage? {
+        if review.canSort,
+           let preview = await ImagePipeline.shared.image(review.api.importPreview(review.token, id), key: key + "/preview", maxPixel: 2400, keep: false) {
+            return preview
         }
 
         if review.entry(id)?.item.hasThumb != false,
-           let thumb = await ImagePipeline.shared.image(review.api.importThumb(token, id), key: ImagePipeline.namespace + "/import/\(token)/\(id)", maxPixel: 240) {
-            image = thumb
-            return
+           let thumb = await ImagePipeline.shared.image(review.api.importThumb(review.token, id), key: key, maxPixel: 240, keep: false) {
+            return thumb
         }
 
-        if !Task.isCancelled {
-            missing = true
-        }
+        missing = !Task.isCancelled
+        return nil
     }
 }

@@ -4,6 +4,7 @@
   The privacy manifest of the share extension (see the app's, Resources/PrivacyInfo.xcprivacy). No tracking, nothing collected.
     UserDefaults  1C8F.1  the connections in the app group, shared with the app (Account.swift)
                   CA92.1  the extension's own defaults when the app group cannot be opened
+    FileTimestamp C617.1  the time of a shared photo, in its copy in the extension's container, sent along with it (UploadBody.date)
 -->
 <plist version="1.0">
 <dict>
@@ -22,6 +23,14 @@
 			<array>
 				<string>1C8F.1</string>
 				<string>CA92.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>C617.1</string>
 			</array>
 		</dict>
 	</array>

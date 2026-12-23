@@ -9,6 +9,7 @@ struct RejectedView: View {
 
     @State private var confirmTrash = false
     @State private var working = false
+    @State private var progress: WorkProgress?
     @State private var failure: String?
 
     var body: some View {
@@ -32,19 +33,16 @@ struct RejectedView: View {
         .navigationBarTitleDisplayMode(.inline)
         .overlay {
             if working {
-                ProgressView()
-                    .controlSize(.large)
-                    .padding(24)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                WorkingOverlay(progress: progress)
             }
         }
         .refreshable { await library.sync() }
         .confirmationDialog(String(localized: "Move \(trashable.count) photos to the trash?"), isPresented: $confirmTrash, titleVisibility: .visible) {
             Button("Move to trash", role: .destructive) {
-                run { try await library.trash(trashable) }
+                run { try await library.trash(trashable) { progress = $0 } }
             }
         } message: {
-            Text("They go into the trash folder of their storage. You get them back under Settings › Trash.")
+            Text("Restore from Settings › Trash.")
         }
         .alert("That did not work", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK", role: .cancel) {}
@@ -73,6 +71,8 @@ struct RejectedView: View {
                     Label("Move all to the trash", systemImage: "trash")
                 }
                 .buttonStyle(.bordered)
+                .tint(MatTheme.errorTint)
+                .disabled(working)
                 .accessibilityIdentifier("trashAllRejected")
             }
         }
@@ -82,12 +82,13 @@ struct RejectedView: View {
 
     private func run(_ work: @escaping @MainActor () async throws -> Void) {
         working = true
+        progress = nil
         Task { @MainActor in
             defer { working = false }
             do {
                 try await work()
             } catch {
-                failure = error.localizedDescription
+                failure = ErrorText.of(error)
             }
         }
     }

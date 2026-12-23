@@ -9,6 +9,8 @@ struct BackupTarget: Codable, Identifiable, Hashable, Sendable {
     var enabled = true
     /// The library of a MatPhoto whose import folder takes the photos (nil for a NAS).
     var library: String?
+    /// Its name, as last read: the list says it at once, also while another MatPhoto is shown or without a connection.
+    var libraryName: String?
     /// Version 0.2 put the photos into an album (`Kamerarolle`, a folder per month); kept only to read older settings.
     var album = String(localized: "Camera roll")
     var monthly = true
@@ -27,8 +29,8 @@ struct BackupTarget: Codable, Identifiable, Hashable, Sendable {
     }
 
     /// The folder of a photo taken at `date` below the folder of a NAS: `Imports/Backup iPhone/2026/2026.12` – the layout of MatPhoto's import folders, so
-    /// the folder of the NAS is sorted into albums by MatPhoto Desktop.
-    func nasPath(for date: Date?, device: String = DeviceIdentity.name, calendar: Calendar = .current) -> String {
+    /// the folder of the NAS is sorted into albums by MatPhoto on a computer.
+    func nasPath(for date: Date?, device: String = DeviceIdentity.name, calendar: Calendar = .folders) -> String {
         let root = "Imports/" + DeviceIdentity.folderName("Backup \(device)")
         guard let date else {
             return root
@@ -42,21 +44,16 @@ struct BackupTarget: Codable, Identifiable, Hashable, Sendable {
     /// What MatPhoto keeps of this device: its name, the library, what it backs up (the albums by their names in Photos) and what it never backs up.
     func deviceBody(albumNames: [String], notBackedUp: NotBackedUp = NotBackedUp.load()) -> BackupDeviceBody {
         BackupDeviceBody(name: DeviceIdentity.name, library: library ?? "",
-                         selection: .init(albums: albumNames, videos: includeVideos, screenshots: includeScreenshots,
-                                          since: since.map { ISO8601DateFormatter().string(from: $0) }, wifiOnly: wifiOnly,
+                         selection: .init(albums: albums.isEmpty && albumNames.isEmpty ? nil : albumNames, videos: includeVideos,
+                                          screenshots: includeScreenshots, since: since.map { ISO8601DateFormatter().string(from: $0) }, wifiOnly: wifiOnly,
                                           notBackedUp: .init(albums: notBackedUp.albumNames(), photos: Array(notBackedUp.photos.prefix(NotBackedUp.maxSent)),
                                                              photoCount: notBackedUp.photos.count)))
     }
 
-    /// The names of the albums chosen, as Photos shows them.
+    /// The names of the albums chosen, as Photos shows them (of those that are there).
     func albumNames() -> [String] {
-        guard !albums.isEmpty else { return [] }
-        var names: [String] = []
-        PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: albums, options: nil).enumerateObjects { collection, _, _ in
-            names.append(collection.localizedTitle ?? "")
-        }
-
-        return names
+        let titles = AlbumChoice.titles(of: albums)
+        return albums.compactMap { titles[$0] }
     }
 }
 
@@ -68,6 +65,7 @@ extension BackupTarget {
         connectionID = try container.decode(String.self, forKey: .connectionID)
         enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
         library = try container.decodeIfPresent(String.self, forKey: .library)
+        libraryName = try container.decodeIfPresent(String.self, forKey: .libraryName)
         album = try container.decodeIfPresent(String.self, forKey: .album) ?? String(localized: "Camera roll")
         monthly = try container.decodeIfPresent(Bool.self, forKey: .monthly) ?? true
         albums = try container.decodeIfPresent([String].self, forKey: .albums) ?? []
@@ -131,13 +129,8 @@ struct NotBackedUp: Codable, Equatable, Sendable {
 
     /// The names of the albums, as Photos shows them (MatPhoto shows them in Settings → Geräte).
     func albumNames() -> [String] {
-        guard !albums.isEmpty else { return [] }
-        var names: [String] = []
-        PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: albums, options: nil).enumerateObjects { collection, _, _ in
-            names.append(collection.localizedTitle ?? "")
-        }
-
-        return names
+        let titles = AlbumChoice.titles(of: albums)
+        return albums.compactMap { titles[$0] }
     }
 }
 
@@ -147,6 +140,8 @@ enum BackupTargets {
     private static let notifyKey = "backup.notify"
     private static let turboKey = "backup.turbo"
     private static let liveActivityKey = "backup.liveActivity"
+    /// The pages change the list, and the backup when it finds an album again: one after the other, or one of the changes is lost.
+    private static let lock = NSLock()
 
     static func all() -> [BackupTarget] {
         migrate()
@@ -169,6 +164,8 @@ enum BackupTargets {
         if let library = environment["MATPHOTO_BACKUP_LIBRARY"], !library.isEmpty {
             var target = BackupTarget(id: "test-matphoto-target", connectionID: Connections.testMatPhotoID, library: library)
             target.wifiOnly = false
+            // (the name of its library as the app has learned it)
+            target.libraryName = list.first { $0.id == target.id && $0.library == library }?.libraryName
             list.removeAll { $0.connectionID == Connections.testMatPhotoID }
             list.insert(target, at: 0)
         }
@@ -190,20 +187,53 @@ enum BackupTargets {
         }
     }
 
-    static func put(_ target: BackupTarget) {
-        var list = all()
-        if let index = list.firstIndex(where: { $0.id == target.id }) {
-            list[index] = target
-        } else {
-            list.append(target)
+    private static func change(_ work: (inout [BackupTarget]) -> Void) {
+        lock.withLock {
+            var list = all()
+            work(&list)
+            save(list)
         }
+    }
 
-        save(list)
+    static func put(_ target: BackupTarget) {
+        change { list in
+            if let index = list.firstIndex(where: { $0.id == target.id }) {
+                list[index] = target
+            } else {
+                list.append(target)
+            }
+        }
+    }
+
+    /// An album of Photos goes on under another identifier (`AlbumChoice.refound`: old → new).
+    static func replace(albums refound: [String: String]) {
+        change { list in
+            for index in list.indices {
+                list[index].albums = list[index].albums.map { refound[$0] ?? $0 }
+            }
+        }
+    }
+
+    /// A MatPhoto told the names of its libraries: the targets in them keep them. Only of that MatPhoto – the ids are mere numbers, "2" is another library in the
+    /// next one.
+    static func name(_ libraries: [Library], of connection: String) {
+        let list = all()
+        guard named(list, libraries, of: connection) != list else { return }
+        change { $0 = named($0, libraries, of: connection) }
+    }
+
+    static func named(_ list: [BackupTarget], _ libraries: [Library], of connection: String) -> [BackupTarget] {
+        list.map { target in
+            guard target.connectionID == connection, let name = libraries.first(where: { $0.id == target.library })?.name else { return target }
+            var target = target
+            target.libraryName = name
+            return target
+        }
     }
 
     /// Removes a target and what it remembers.
     static func remove(_ id: String) {
-        save(all().filter { $0.id != id })
+        change { list in list.removeAll { $0.id == id } }
         try? FileManager.default.removeItem(at: BackupLedger.folder(of: id))
     }
 
@@ -227,7 +257,7 @@ enum BackupTargets {
         set { AppGroup.defaults.set(newValue, forKey: turboKey) }
     }
 
-    /// The backup in the Dynamic Island and on the lock screen (`BackupLiveActivity`); on unless switched off.
+    /// The backup as a Live Activity (`BackupLiveActivity`); on unless switched off.
     static var liveActivity: Bool {
         get { AppGroup.defaults.object(forKey: liveActivityKey) as? Bool ?? true }
         set { AppGroup.defaults.set(newValue, forKey: liveActivityKey) }
@@ -267,154 +297,5 @@ enum BackupTargets {
         let oldFolder = AppGroup.container.appendingPathComponent("Backup").appendingPathComponent(name)
         try? FileManager.default.moveItem(at: oldFolder, to: BackupLedger.folder(of: target.id))
         save([target])
-    }
-}
-
-/// What was backed up already to one target: an append-only list (one line per file and per finished photo, cheap to write after every upload), the photos
-/// given up on with the reason, and the numbers.
-final class BackupLedger: @unchecked Sendable {
-    struct Numbers: Codable {
-        var uploaded = 0
-        var duplicates = 0
-        var bytes: Int64 = 0
-        var lastSuccess: Date?
-    }
-
-    let folder: URL
-    private let lock = NSLock()
-    private var units: Set<String> = []
-    private var assets: Set<String> = []
-    private var skippedAssets: [String: String] = [:]
-    private var counted = Numbers()
-
-    private var log: URL { folder.appendingPathComponent("done.log") }
-    private var skippedFile: URL { folder.appendingPathComponent("skipped.json") }
-    private var numbersFile: URL { folder.appendingPathComponent("numbers.json") }
-
-    static func folder(of target: String) -> URL {
-        AppGroup.container.appendingPathComponent("Backup").appendingPathComponent(target)
-    }
-
-    init(target: String) {
-        folder = Self.folder(of: target)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        load()
-    }
-
-    var numbers: Numbers { lock.withLock { counted } }
-    var skipped: [String: String] { lock.withLock { skippedAssets } }
-    var doneAssets: Int { lock.withLock { assets.count } }
-
-    /// MatPhoto was asked once what it has of the files of this iPhone (`backup/known`): a new installation of the app uploads nothing twice.
-    var knownChecked: Bool {
-        get { FileManager.default.fileExists(atPath: folder.appendingPathComponent("known").path) }
-        set {
-            let file = folder.appendingPathComponent("known")
-            if newValue {
-                try? Data().write(to: file)
-            } else {
-                try? FileManager.default.removeItem(at: file)
-            }
-        }
-    }
-
-    func isDone(asset: String) -> Bool { lock.withLock { assets.contains(asset) } }
-    func isDone(unit: String) -> Bool { lock.withLock { units.contains(unit) } }
-    func isSkipped(_ asset: String) -> Bool { lock.withLock { skippedAssets[asset] != nil } }
-
-    func markUnit(_ unit: String, duplicate: Bool, bytes: Int64 = 0) {
-        lock.withLock {
-            guard !units.contains(unit) else {
-                return
-            }
-
-            units.insert(unit)
-            append("u\t\(unit)\n")
-            if duplicate {
-                counted.duplicates += 1
-            } else {
-                counted.uploaded += 1
-                counted.bytes += bytes
-            }
-
-            counted.lastSuccess = Date()
-            saveNumbers()
-        }
-    }
-
-    func markAsset(_ asset: String) {
-        lock.withLock {
-            guard !assets.contains(asset) else {
-                return
-            }
-
-            assets.insert(asset)
-            append("a\t\(asset)\n")
-        }
-    }
-
-    func skip(_ asset: String, reason: String) {
-        lock.withLock {
-            skippedAssets[asset] = reason
-            if let data = try? JSONEncoder().encode(skippedAssets) {
-                try? data.write(to: skippedFile, options: .atomic)
-            }
-        }
-    }
-
-    /// What an older MatPhoto answered (400) when the body of an upload broke off halfway – nothing wrong with the file.
-    static func brokeOff(_ message: String) -> Bool {
-        message.contains("multipart/form-data")
-    }
-
-    /// Tries the photos given up on again.
-    func retrySkipped() {
-        lock.withLock {
-            skippedAssets = [:]
-            try? FileManager.default.removeItem(at: skippedFile)
-        }
-    }
-
-    private func load() {
-        if let text = try? String(contentsOf: log, encoding: .utf8) {
-            for line in text.split(separator: "\n") {
-                let parts = line.split(separator: "\t", maxSplits: 1)
-                guard parts.count == 2 else { continue }
-                if parts[0] == "u" {
-                    units.insert(String(parts[1]))
-                } else if parts[0] == "a" {
-                    assets.insert(String(parts[1]))
-                }
-            }
-        }
-
-        if let data = try? Data(contentsOf: skippedFile), let value = try? JSONDecoder().decode([String: String].self, from: data) {
-            // a video left out because its upload broke off (MatPhoto said "multipart") is no file MatPhoto refuses: it goes again
-            skippedAssets = value.filter { !Self.brokeOff($0.value) }
-            if skippedAssets.count != value.count, let kept = try? JSONEncoder().encode(skippedAssets) {
-                try? kept.write(to: skippedFile, options: .atomic)
-            }
-        }
-
-        if let data = try? Data(contentsOf: numbersFile), let value = try? JSONDecoder().decode(Numbers.self, from: data) {
-            counted = value
-        }
-    }
-
-    private func append(_ line: String) {
-        let data = Data(line.utf8)
-        if let handle = try? FileHandle(forWritingTo: log) {
-            defer { try? handle.close() }
-            _ = try? handle.seekToEnd()
-            try? handle.write(contentsOf: data)
-        } else {
-            try? data.write(to: log)
-        }
-    }
-
-    private func saveNumbers() {
-        if let data = try? JSONEncoder().encode(counted) {
-            try? data.write(to: numbersFile, options: .atomic)
-        }
     }
 }

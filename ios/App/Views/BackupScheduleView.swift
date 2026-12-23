@@ -66,7 +66,7 @@ struct BackupScheduleView: View {
                     Toggle("Only in Wi-Fi", isOn: $schedule.wifiOnly)
                         .accessibilityIdentifier("scheduleWifi")
                 } footer: {
-                    Text("At the charger iOS gives the backup the most time – often an hour and more at night. Only in Wi-Fi applies to what the app sends in the background; a target set to Wi-Fi only stays so always.")
+                    Text("At the charger iOS gives the backup the most time. Targets set to “Only over Wi-Fi” never use mobile data.")
                 }
             }
 
@@ -75,7 +75,7 @@ struct BackupScheduleView: View {
                     LabeledContent("Last run in the background") {
                         Text(last.started.formatted(.relative(presentation: .named)))
                     }
-                    Text("\(last.trigger.title): \(RunRow.line(BackupRun.Result(uploaded: last.uploaded, duplicates: last.duplicates, failed: last.failed, bytes: last.bytes)))")
+                    Text("\(last.trigger.title): \(RunRow.line(last.total))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
@@ -87,13 +87,10 @@ struct BackupScheduleView: View {
                     Text("Nothing planned.")
                         .foregroundStyle(.secondary)
                 } else {
-                    LabeledContent("Long backup planned") {
-                        Text(planned.long.map(Self.notBefore) ?? String(localized: "Not yet"))
+                    LabeledContent("Next backup") {
+                        Text(Self.next(planned).map(Self.notBefore) ?? String(localized: "Not planned yet"))
                     }
-                    .accessibilityIdentifier("plannedLong")
-                    LabeledContent("Short look planned") {
-                        Text(planned.short.map(Self.notBefore) ?? String(localized: "Not yet"))
-                    }
+                    .accessibilityIdentifier("plannedNext")
                 }
             } header: {
                 Text("Last and next")
@@ -122,6 +119,11 @@ struct BackupScheduleView: View {
         case .off:
             String(localized: "Backs up only while the app is open.")
         }
+    }
+
+    /// iOS wakes the app for a long backup or for a short look: whichever comes first.
+    static func next(_ planned: (long: Date?, short: Date?)) -> Date? {
+        [planned.long, planned.short].compactMap { $0 }.min()
     }
 
     /// "nicht vor 01:00" / "nicht vor morgen, 01:00".

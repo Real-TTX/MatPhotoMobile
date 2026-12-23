@@ -21,13 +21,25 @@ enum BackupTrigger: String, Codable, Sendable, CaseIterable {
 /// One run of the backup: when, why, and what it did per target.
 struct BackupRun: Codable, Identifiable, Hashable, Sendable {
     struct Result: Codable, Hashable, Sendable {
+        /// Files uploaded, files the target had already, files that would not go (a Live Photo is two files).
         var uploaded = 0
         var duplicates = 0
         var failed = 0
         var bytes: Int64 = 0
         var errors: [String] = []
+        /// Photos uploaded whole: what the person counts.
+        var photos = 0
 
-        var isEmpty: Bool { uploaded == 0 && duplicates == 0 && failed == 0 && errors.isEmpty }
+        /// The errors kept: with a NAS out of order every photo has one.
+        static let maxErrors = 50
+
+        var isEmpty: Bool { uploaded == 0 && photos == 0 && duplicates == 0 && failed == 0 && errors.isEmpty }
+
+        mutating func add(error: String) {
+            if errors.count < Self.maxErrors {
+                errors.append(error)
+            }
+        }
     }
 
     let id: String
@@ -41,11 +53,35 @@ struct BackupRun: Codable, Identifiable, Hashable, Sendable {
     /// Why it ended early (the time iOS gave ran out, no network …).
     var note: String?
 
-    var uploaded: Int { results.values.reduce(0) { $0 + $1.uploaded } }
-    var duplicates: Int { results.values.reduce(0) { $0 + $1.duplicates } }
-    var failed: Int { results.values.reduce(0) { $0 + $1.failed } }
-    var bytes: Int64 { results.values.reduce(0) { $0 + $1.bytes } }
+    /// What it did on all targets together.
+    var total: Result {
+        results.values.reduce(into: Result()) { sum, result in
+            sum.photos += result.photos
+            sum.uploaded += result.uploaded
+            sum.duplicates += result.duplicates
+            sum.failed += result.failed
+            sum.bytes += result.bytes
+        }
+    }
+
+    var photos: Int { total.photos }
+    var uploaded: Int { total.uploaded }
+    var duplicates: Int { total.duplicates }
+    var failed: Int { total.failed }
+    var bytes: Int64 { total.bytes }
     var didSomething: Bool { results.values.contains { !$0.isEmpty } }
+}
+
+extension BackupRun.Result {
+    /// Older versions counted only files, and kept every error.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let uploaded = try container.decodeIfPresent(Int.self, forKey: .uploaded) ?? 0
+        self.init(uploaded: uploaded, duplicates: try container.decodeIfPresent(Int.self, forKey: .duplicates) ?? 0,
+                  failed: try container.decodeIfPresent(Int.self, forKey: .failed) ?? 0, bytes: try container.decodeIfPresent(Int64.self, forKey: .bytes) ?? 0,
+                  errors: Array((try container.decodeIfPresent([String].self, forKey: .errors) ?? []).prefix(Self.maxErrors)),
+                  photos: try container.decodeIfPresent(Int.self, forKey: .photos) ?? uploaded)
+    }
 }
 
 /// The last runs of the backup, newest first, in the app group: those of the last `keepDays` days (7 unless the person chose otherwise), at most 300.
@@ -69,21 +105,24 @@ final class BackupHistory: @unchecked Sendable {
 
     private let lock = NSLock()
     private var runs: [BackupRun]
-    private let file: URL
+    private let file: BundledFile
     private let days: () -> Int
 
     init(file: URL = AppGroup.container.appendingPathComponent("Backup").appendingPathComponent("history.json"),
          keepDays: @escaping () -> Int = { BackupHistory.keepDays }) {
-        self.file = file
+        self.file = BundledFile(file)
         days = keepDays
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let data = try? Data(contentsOf: file), let runs = try? JSONDecoder().decode([BackupRun].self, from: data) {
-            self.runs = runs
-        } else {
-            runs = []
+        runs = self.file.read().flatMap { try? JSONDecoder().decode([BackupRun].self, from: $0) } ?? []
+
+        // no run of this start of the app is in it yet: one still open was going when the app ended, and says so instead of "Running …" for ever
+        let open = runs.contains { $0.ended == nil }
+        for index in runs.indices where runs[index].ended == nil {
+            runs[index].ended = runs[index].started
+            runs[index].note = runs[index].note
+                ?? (runs[index].trigger.isBackground ? String(localized: "Ended by iOS") : String(localized: "MatPhoto was closed"))
         }
 
-        if prune(now: Date()) {
+        if prune(now: Date()) || open {
             save()
         }
     }
@@ -93,31 +132,41 @@ final class BackupHistory: @unchecked Sendable {
     /// The newest run iOS started in the background.
     var lastBackground: BackupRun? { lock.withLock { runs.first { $0.trigger.isBackground } } }
 
-    /// Keeps a finished run (or the newer state of one kept already).
+    /// Keeps a run, or the newer state of one kept already: at once when it begins and when it ended, in between (it changes with every file) now and then.
     func keep(_ run: BackupRun) {
-        lock.withLock {
-            if let index = runs.firstIndex(where: { $0.id == run.id }) {
+        let known = lock.withLock {
+            let index = runs.firstIndex { $0.id == run.id }
+            if let index {
                 runs[index] = run
             } else {
                 runs.insert(run, at: 0)
             }
 
             prune(now: Date())
+            return index != nil
+        }
+
+        if known && run.ended == nil {
+            file.changed(content)
+        } else {
             save()
         }
+    }
+
+    /// Writes what is not in the file yet: iOS is about to suspend the app.
+    func flush() {
+        file.flush()
     }
 
     /// Lets the runs older than the days kept go now (after the person chose fewer days); true when some went.
     @discardableResult
     func pruneNow(now: Date = Date()) -> Bool {
-        lock.withLock {
-            let pruned = prune(now: now)
-            if pruned {
-                save()
-            }
-
-            return pruned
+        let pruned = lock.withLock { prune(now: now) }
+        if pruned {
+            save()
         }
+
+        return pruned
     }
 
     /// The finished runs that started before the days kept go (a run still going stays), then all beyond `limit`. Called with the lock held (or in `init`).
@@ -134,15 +183,17 @@ final class BackupHistory: @unchecked Sendable {
     }
 
     func clear() {
-        lock.withLock {
-            runs = []
-            save()
-        }
+        lock.withLock { runs = [] }
+        save()
     }
 
+    /// (Never with the lock held: `content` takes it.)
     private func save() {
-        if let data = try? JSONEncoder().encode(runs) {
-            try? data.write(to: file, options: .atomic)
-        }
+        file.changed(content)
+        file.flush()
+    }
+
+    private func content() -> Data? {
+        lock.withLock { try? JSONEncoder().encode(runs) }
     }
 }

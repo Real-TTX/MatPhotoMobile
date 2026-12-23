@@ -16,8 +16,10 @@ struct ListsView: View {
         NavigationStack {
             Group {
                 if library.index.lists.isEmpty {
-                    ContentUnavailableView("No lists yet", systemImage: "list.bullet.rectangle",
-                                           description: Text("A list collects photos from any album for a project, e.g. a birthday. Choose photos in any grid and tap Add to a list."))
+                    NothingToShow(library: library) {
+                        ContentUnavailableView("No lists yet", systemImage: "list.bullet.rectangle",
+                                               description: Text("A list collects photos from any album for a project, e.g. a birthday. Choose photos in any grid and tap Add to a list."))
+                    }
                 } else {
                     List {
                         ForEach(library.shownLibraries) { lib in
@@ -38,6 +40,7 @@ struct ListsView: View {
                     .matReadableWidth()
                 }
             }
+            .libraryBanner(library)
             .navigationTitle(library.filterName ?? String(localized: "Lists"))
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: ListEntry.self) { entry in
@@ -64,9 +67,7 @@ struct ListsView: View {
                     renaming = nil
                     let clean = name.trimmingCharacters(in: .whitespaces)
                     guard !clean.isEmpty, clean != entry.list.name else { return }
-                    var list = entry.list
-                    list.name = clean
-                    run { try await library.saveList(list, in: entry.library) }
+                    run { try await library.renameList(entry, to: clean) }
                 }
                 Button("Cancel", role: .cancel) { renaming = nil }
             }
@@ -137,6 +138,7 @@ struct ListsView: View {
                     renaming = entry
                 }
                 Button("Delete list", systemImage: "trash", role: .destructive) { deleting = entry }
+                    .tint(.red)
             }
         }
     }
@@ -146,7 +148,7 @@ struct ListsView: View {
             do {
                 try await work()
             } catch {
-                failure = error.localizedDescription
+                failure = ErrorText.of(error)
             }
         }
     }
@@ -168,7 +170,7 @@ struct ListDetailView: View {
         Group {
             if items.isEmpty {
                 ContentUnavailableView("This list is empty", systemImage: "list.bullet.rectangle",
-                                       description: Text(!all.isEmpty ? String(localized: "Its photos are rejected and hidden.")
+                                       description: Text(!all.isEmpty ? String(localized: "All photos here are rejected and hidden.")
                                                          : current.list.isSmart ? String(localized: "No photo matches its filter yet.") : String(localized: "Choose photos in any grid and tap Add to a list.")))
             } else {
                 PhotoBrowser(library: library, api: api, sections: LibraryIndex.sections(of: items), list: current, dimRejected: !ofRejected)

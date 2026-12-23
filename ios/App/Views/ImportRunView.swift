@@ -28,15 +28,16 @@ struct ImportRunView: View {
                 case "collecting", "analyzing":
                     progressSection(run, title: String(localized: "Analysing …"))
                 case "review":
-                    reviewSections(run)
+                    // (the answer of a move, a merge or the start replaces what is changed meanwhile)
+                    Group { reviewSections(run) }
+                        .disabled(review.busy)
                 case "importing":
                     progressSection(run, title: String(localized: "Importing …"))
                 default:
                     result(run)
                 }
             } else if let failure = review.loadFailure {
-                Label(failure, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.red)
+                FailedRows(text: failure) { review.readAgain() }
             } else {
                 ProgressView()
             }
@@ -61,7 +62,7 @@ struct ImportRunView: View {
         .confirmationDialog("Cancel this import?", isPresented: $confirmCancel, titleVisibility: .visible) {
             Button("Cancel import", role: .destructive) { review.cancelImport() }
         } message: {
-            Text("Nothing has been imported yet; the files stay where they are.")
+            Text(review.run?.cancelText ?? "")
         }
         .onAppear { review.appeared() }
         .onDisappear { review.disappeared() }
@@ -80,6 +81,11 @@ struct ImportRunView: View {
                 Text("\(run.done) of \(run.total)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if review.isCutOff {
+                    Label("No connection. The app keeps trying.", systemImage: "wifi.exclamationmark")
+                        .font(.caption)
+                        .foregroundStyle(MatTheme.warningText)
+                }
             }
             .padding(.vertical, 4)
         } footer: {
@@ -91,7 +97,7 @@ struct ImportRunView: View {
     private func reviewSections(_ run: ImportRun) -> some View {
         if !run.canSort {
             Section {
-                Label("Moving photos and merging albums need a newer MatPhoto.", systemImage: "info.circle")
+                Label("Moving photos and merging albums need an update of the server.", systemImage: "info.circle")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -161,7 +167,7 @@ struct ImportRunView: View {
             } else if let failure = review.targetsFailure {
                 Label(failure, systemImage: "exclamationmark.triangle")
                     .font(.callout)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(MatTheme.errorText)
             }
             LabeledContent("New albums in") {
                 TextField("Top of the library", text: Binding(get: { review.targetFolder }, set: { review.setTargetFolder($0) }))
@@ -173,7 +179,13 @@ struct ImportRunView: View {
         } header: {
             Text("Destination")
         } footer: {
-            Text("\(run.total) files · \(review.groups.count) albums suggested")
+            VStack(alignment: .leading, spacing: 6) {
+                Text("\(run.total) files · \(review.groups.count) albums suggested")
+                if let text = run.whatHappens(into: review.targetLibrary) {
+                    Text(text)
+                        .accessibilityIdentifier("importWhatHappens")
+                }
+            }
         }
     }
 
@@ -210,7 +222,7 @@ struct ImportRunView: View {
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                     Spacer()
-                                    Text(String(reason.entries.count))
+                                    Text(reason.entries.count, format: .number)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
@@ -220,7 +232,10 @@ struct ImportRunView: View {
                         }
                         .accessibilityIdentifier("cleanupReason")
                     }
-                    Button(role: .destructive) { review.setCleanup("discard") } label: { Label("Discard all", systemImage: "trash") }
+                    Button(role: .destructive) { review.setCleanup("discard") } label: {
+                        Label("Discard all", systemImage: "trash")
+                            .foregroundStyle(MatTheme.errorText)
+                    }
                         .accessibilityIdentifier("cleanupDiscardAll")
                     Button { review.setCleanup("reject") } label: { Label("Reject all", systemImage: "hand.thumbsdown") }
                     Button { review.setCleanup(nil, keep: true) } label: { Label("Keep all", systemImage: "checkmark") }
@@ -257,12 +272,12 @@ struct ImportRunView: View {
             switch run.state {
             case "done":
                 Label("Imported", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
+                    .foregroundStyle(MatTheme.okText)
             case "cancelled":
                 Label("Cancelled", systemImage: "xmark.circle")
             default:
                 Label("The import failed", systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(MatTheme.errorText)
             }
 
             // "… still waiting" only when a done import left files waiting (as the web); a cancelled one imported nothing
@@ -270,20 +285,20 @@ struct ImportRunView: View {
                 Text("\(run.imported) imported · \(waiting) still waiting")
                     .accessibilityIdentifier("importResult")
             } else if run.state != "cancelled" || run.imported > 0 {
-                LabeledContent("Imported", value: "\(run.imported)")
+                LabeledContent("Imported", value: run.imported.formatted())
                     .accessibilityIdentifier("importResult")
             }
             if let rejected = run.rejected, rejected > 0 {
-                LabeledContent("Of them rejected", value: "\(rejected)")
+                LabeledContent("Of them rejected", value: rejected.formatted())
             }
             if let discarded = run.discarded, discarded > 0 {
-                LabeledContent("Discarded", value: "\(discarded)")
+                LabeledContent("Discarded", value: discarded.formatted())
             }
             if run.skipped > 0 {
-                LabeledContent("Duplicates", value: "\(run.skipped)")
+                LabeledContent("Duplicates", value: run.skipped.formatted())
             }
             if run.failed > 0 {
-                LabeledContent("Failed", value: "\(run.failed)")
+                LabeledContent("Failed", value: run.failed.formatted())
             }
             if let message = run.message, !message.isEmpty {
                 Text(message)
@@ -327,8 +342,8 @@ struct ImportGroupRow: View {
             Text(group.details)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            if let album = group.existingAlbum {
-                Label(album.path ?? album.id, systemImage: "rectangle.stack")
+            if let album = review.albumText(of: group) {
+                Label(album, systemImage: "rectangle.stack")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -338,7 +353,7 @@ struct ImportGroupRow: View {
             if review.failedGroup == group.id, let failure = review.failure {
                 Text(failure)
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(MatTheme.errorText)
             }
         }
         .padding(.vertical, 2)
@@ -349,9 +364,18 @@ struct ImportGroupRow: View {
 struct ImportStrip: View {
     let review: ImportReview
     let entries: [(item: ImportItem, group: ImportGroup)]
-    private let shown = 6
 
     var body: some View {
+        // (six and "+N" are wider than the row of most iPhones)
+        ViewThatFits(in: .horizontal) {
+            strip(6)
+            strip(5)
+            strip(4)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func strip(_ shown: Int) -> some View {
         HStack(spacing: 3) {
             ForEach(entries.prefix(shown), id: \.item.id) { entry in
                 ImportThumbnail(review: review, item: entry.item, fate: entry.group.fate(of: entry.item))
@@ -366,7 +390,6 @@ struct ImportStrip: View {
                     .background(Color(.secondarySystemFill), in: RoundedRectangle(cornerRadius: 4))
             }
         }
-        .accessibilityHidden(true)
     }
 }
 

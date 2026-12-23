@@ -22,6 +22,7 @@ struct TimelineView: View {
                     PhotoBrowser(library: library, api: api, sections: library.index.sections)
                 }
             }
+            .libraryBanner(library)
             .navigationTitle(library.filterName ?? String(localized: "Photos"))
             .toolbar {
                 // only when there is something to show: an empty item still draws its round button
@@ -52,23 +53,8 @@ struct TimelineView: View {
         }
     }
 
-    @ViewBuilder
     private var empty: some View {
-        if library.isSyncing {
-            VStack(spacing: 12) {
-                ProgressView()
-                Text(library.loadedCount > 0 ? "Loading photos … \(library.loadedCount)" : "Loading photos …")
-                    .foregroundStyle(.secondary)
-            }
-        } else if let error = library.error {
-            ContentUnavailableView {
-                Label("Not reachable", systemImage: "wifi.exclamationmark")
-            } description: {
-                Text(error)
-            } actions: {
-                Button("Try again") { Task { await library.sync() } }
-            }
-        } else {
+        NothingToShow(library: library) {
             ContentUnavailableView("No photos yet", systemImage: "photo.on.rectangle",
                                    description: Text("The libraries of MatPhoto you may see are empty."))
         }
@@ -80,7 +66,7 @@ struct DayHeader: View {
 
     var body: some View {
         HStack {
-            Text(title)
+            Text(Self.title(of: section))
                 .font(.subheadline.weight(.semibold))
             Spacer()
         }
@@ -89,24 +75,23 @@ struct DayHeader: View {
         .background(.bar)
     }
 
-    private var title: String {
+    /// "Today", "Yesterday", "Thu 24 December", with the year when it is another one. Today is the day it is here; which day the photos are of has no zone.
+    static func title(of section: DaySection, now: Date = Date()) -> String {
         guard let date = section.date else {
             return section.id
         }
 
-        let calendar = Calendar.current
-        if calendar.isDateInToday(date) {
+        let today = WidgetDays.day(now)
+        if section.id == today {
             return String(localized: "Today")
         }
 
-        if calendar.isDateInYesterday(date) {
+        if let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: now), section.id == WidgetDays.day(yesterday) {
             return String(localized: "Yesterday")
         }
 
-        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: Date())
-        return sameYear
-            ? date.formatted(.dateTime.weekday(.abbreviated).day().month(.wide))
-            : date.formatted(.dateTime.weekday(.abbreviated).day().month(.wide).year())
+        let style = CameraTime.style().weekday(.abbreviated).day().month(.wide)
+        return date.formatted(section.id.prefix(4) == today.prefix(4) ? style : style.year())
     }
 }
 
@@ -124,7 +109,7 @@ struct LibrarySwitcher: View {
         if Self.useful(library, model) {
             Menu {
                 if model.matphotos.count > 1 {
-                    Picker("MatPhoto", selection: Binding(get: { model.current?.id ?? "" }, set: { id in
+                    Picker("Server", selection: Binding(get: { model.current?.id ?? "" }, set: { id in
                         model.show(model.matphotos.first { $0.id == id })
                     })) {
                         ForEach(model.matphotos) { connection in

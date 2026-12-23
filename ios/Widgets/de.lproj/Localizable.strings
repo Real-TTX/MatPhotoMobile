@@ -14,7 +14,7 @@
 "Album" = "Album";
 "MatPhoto" = "MatPhoto";
 "Not connected" = "Nicht verbunden";
-"Connect a MatPhoto in the app." = "Verbinde in der App ein MatPhoto.";
+"Connect a server in the app." = "Verbinde in der App einen Server.";
 "No photos yet" = "Noch keine Fotos";
 "No favorites yet" = "Noch keine Favoriten";
 "Tap the heart on a photo in MatPhoto." = "Tippe in MatPhoto auf das Herz eines Fotos.";
@@ -27,7 +27,7 @@
 "By chance" = "Zufällig";
 "An album" = "Ein Album";
 "Show" = "Zeigen";
-"A photo of your MatPhoto: by chance, your favorites, or of the people, albums, keywords and lists you choose." = "Ein Foto aus deinem MatPhoto: zufällig, deine Favoriten oder von den Personen, Alben, Stichwörtern und Listen, die du wählst.";
+"A photo from your library: by chance, your favorites, or of the people, albums, keywords and lists you choose." = "Ein Foto aus deiner Bibliothek: zufällig, deine Favoriten oder von den Personen, Alben, Stichwörtern und Listen, die du wählst.";
 
 /* Sicherung */
 "Backup" = "Sicherung";
@@ -38,6 +38,7 @@
 "Backing up …" = "Sichert …";
 "Not counted yet" = "Noch nicht gezählt";
 "Up to date" = "Alles gesichert";
+"No photos in the choice" = "Keine Fotos in der Auswahl";
 "Backup up to date" = "Sicherung aktuell";
 "Choose in MatPhoto where your photos go." = "Wähle in MatPhoto, wohin deine Fotos gehen.";
 "Allow MatPhoto to read your photos." = "Erlaube MatPhoto, deine Fotos zu lesen.";
@@ -45,19 +46,25 @@
 "No backup yet" = "Noch keine Sicherung";
 "Last backup %@" = "Letzte Sicherung %@";
 "Checked %@" = "Geprüft %@";
+"Last checked %@" = "Zuletzt geprüft %@";
+"Open MatPhoto to look again." = "Öffne MatPhoto, um neu zu prüfen.";
+"Only selected photos" = "Nur ausgewählte Fotos";
+"Only selected photos backed up" = "Nur ausgewählte Fotos gesichert";
+"MatPhoto sees only the selected photos." = "MatPhoto sieht nur die ausgewählten Fotos.";
+"Only new photos" = "Nur neue Fotos";
+"Only new photos backed up" = "Nur neue Fotos gesichert";
+"Older photos are missing on the NAS." = "Ältere Fotos fehlen auf dem NAS.";
 "Photo backup" = "Fotosicherung";
 
 /* the backup in the Dynamic Island and on the lock screen */
 "Backing up photos" = "Fotos werden gesichert";
 "Paused – goes on in the background" = "Pausiert – geht im Hintergrund weiter";
 "All photos backed up" = "Alle Fotos gesichert";
-"%@ of %@ photos" = "%@ von %@ Fotos";
-"%@ photos left · %@" = "Noch %@ Fotos · %@";
 
 /* The photo widget: people, albums, keywords, lists and how often */
 "People, albums and more" = "Personen, Alben und mehr";
 "Which photos" = "Welche Fotos";
-"Any of them" = "Irgendwelche davon";
+"Any of them" = "Zufällig";
 "The newest" = "Die neuesten";
 "New photo" = "Neues Foto";
 "Every 15 minutes" = "Alle 15 Minuten";

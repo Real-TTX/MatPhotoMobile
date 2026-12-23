@@ -166,6 +166,22 @@ struct ImportAlbumChoice: Codable, Identifiable, Hashable, Sendable {
     let path: String?
     let name: String
     let startDate: String?
+
+    /// How the choices name it, as the pages of MatPhoto do (`ImportService.AlbumLabels`): by its name – by where it lies when another one is called like it.
+    func label(among choices: [ImportAlbumChoice], libraries: [ImportSources.Target]) -> String {
+        choices.contains { $0.id != id && $0.isCalled(name) } ? place(among: choices, libraries: libraries) : name
+    }
+
+    /// Where it lies: its path, with its library in front when another library has an album of that name, too – photos in the wrong one are seen by other people.
+    func place(among choices: [ImportAlbumChoice], libraries: [ImportSources.Target]) -> String {
+        let path = path ?? name
+        guard choices.contains(where: { $0.library != library && $0.isCalled(name) }), let mine = libraries.first(where: { $0.id == library }) else { return path }
+        return "\(mine.name) / \(path)"
+    }
+
+    private func isCalled(_ name: String) -> Bool {
+        self.name.compare(name, options: .caseInsensitive) == .orderedSame
+    }
 }
 
 /// An import as the review page of MatPhoto shows it.
@@ -207,6 +223,8 @@ struct ImportRun: Codable, Sendable {
     let canSkip: Bool?
     /// The files of a done import that were skipped and still wait in the import folder (nil from an older MatPhoto).
     let waiting: Int?
+    /// They go into the library they lie in: MatPhoto moves them there, whatever `source.move` was asked for (nil from an older MatPhoto).
+    var inPlace: Bool? = nil
 
     var isWorking: Bool { state == "collecting" || state == "analyzing" || state == "importing" }
     var isFinished: Bool { state == "done" || state == "failed" || state == "cancelled" }
@@ -222,6 +240,29 @@ struct ImportRun: Codable, Sendable {
     }
     /// What the result says still waits: only a done import that left files in the import folder (MatPhoto sends 0 for every other one).
     var stillWaiting: Int? { state == "done" ? waiting.flatMap { $0 > 0 ? $0 : nil } : nil }
+
+    /// What becomes of the files when the import is cancelled in its review. Files uploaded in the web lie only with MatPhoto until they are imported: they go.
+    var cancelText: String {
+        if canSkip == false { return String(localized: "The uploaded files are deleted.") }
+        if inbox == true { return String(localized: "The files stay under “Waiting for you”.") }
+        // an older MatPhoto does not say where they lie
+        return canSkip == nil ? String(localized: "Nothing has been imported yet.") : String(localized: "The files stay where they are.")
+    }
+
+    /// What becomes of the files where they lie now when they go into `library`, the one chosen in the review: a folder somebody still needs is empty after a
+    /// move. Nil: there is nothing to say (files uploaded in the web), or only MatPhoto knows it.
+    func whatHappens(into library: String?) -> String? {
+        guard let storage = source?.storage else { return nil }
+        if inbox == true { return String(localized: "The files are moved. What the library already has goes into the trash.") }
+        let isSaved = library == nil || library == target?.library
+        if isSaved ? inPlace ?? (storage == library) : storage == library {
+            return String(localized: "The files are moved within the library. Empty folders go into the trash.")
+        }
+
+        // (as long as they stay in their library `move` says yes to everything: what it was asked for shows once the other one is saved)
+        guard let move = source?.move, inPlace != true else { return nil }
+        return move ? String(localized: "The files are moved.") : String(localized: "The files are copied.")
+    }
 }
 
 struct ImportHistoryRow: Codable, Identifiable, Hashable, Sendable {
@@ -339,8 +380,9 @@ extension PhotoAPI {
 
     // MARK: people
 
-    func people() async throws -> [Person] {
-        try await client.get("people")
+    /// The people – `hidden`: also those somebody has hidden (`Person.hidden` says which).
+    func people(hidden: Bool = false) async throws -> [Person] {
+        try await client.get("people", query: hidden ? [URLQueryItem(name: "hidden", value: "true")] : [])
     }
 
     func personMedia(_ id: String) async throws -> [MediaRef] {

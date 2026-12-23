@@ -39,15 +39,12 @@ struct ExploreView: View {
                             }
                         }
                     } else if tooOld {
-                        ContentUnavailableView("Explore needs a newer MatPhoto", systemImage: "arrow.up.circle",
-                                               description: Text("Update your MatPhoto: then the places, people and types of your photos show here too."))
+                        ContentUnavailableView("Explore needs an update of the server", systemImage: "arrow.down.circle",
+                                               description: Text("After the update the places, people and types of your photos show here."))
                     } else if let failure {
-                        ContentUnavailableView {
-                            Label("Not reachable", systemImage: "wifi.exclamationmark")
-                        } description: {
-                            Text(failure)
-                        } actions: {
-                            Button("Try again") { Task { await load() } }
+                        FailedPage(text: failure) {
+                            self.failure = nil
+                            await load()
                         }
                     } else {
                         ProgressView()
@@ -57,6 +54,7 @@ struct ExploreView: View {
                 }
                 .padding(.vertical)
             }
+            .libraryBanner(library)
             .navigationTitle("Explore")
             .refreshable {
                 await library.sync()
@@ -75,10 +73,8 @@ struct ExploreView: View {
         } catch let error as MatAPIError where error.status == 404 {
             tooOld = true
         } catch {
-            if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
-                return
-            }
-            failure = error.localizedDescription
+            guard let text = ErrorText.of(error) else { return }
+            failure = text
         }
     }
 }
@@ -95,7 +91,9 @@ struct FavoritesCard: View {
                 RoundedRectangle(cornerRadius: 12)
                     .fill(MatTheme.orchid.opacity(0.15))
                 if let first = favorites.first {
+                    // (a photo fills its square and more: without a frame of its own it reached over the edges)
                     RemoteImage(item: first, kind: .thumb, api: api)
+                        .frame(width: 72, height: 72)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                 } else {
                     Image(systemName: "heart.fill")
@@ -395,24 +393,29 @@ struct ScopeView: View {
                 // MatPhoto leaves the rejected photos out (an older one does not; one rejected here meanwhile goes at once)
                 let items = LibraryIndex.memories(library.items(refs))
                 if items.isEmpty {
-                    ContentUnavailableView("No photos", systemImage: "photo.on.rectangle")
+                    NothingToShow(library: library) { ContentUnavailableView("No photos", systemImage: "photo.on.rectangle") }
                 } else {
                     PhotoBrowser(library: library, api: api, sections: LibraryIndex.sections(of: Self.newestFirst(items)))
                 }
             } else if let failure {
-                ContentUnavailableView("Not reachable", systemImage: "wifi.exclamationmark", description: Text(failure))
+                FailedPage(text: failure) { await load() }
             } else {
                 ProgressView()
             }
         }
         .navigationTitle(card.title)
         .navigationBarTitleDisplayMode(.inline)
-        .task {
-            do {
-                refs = try await api.exploreMedia(card.scope)
-            } catch {
-                failure = error.localizedDescription
-            }
+        .task { await load() }
+    }
+
+    private func load() async {
+        failure = nil
+        do {
+            refs = try await api.exploreMedia(card.scope)
+        } catch {
+            // the page went before the answer came: it loads again when it is back
+            guard let text = ErrorText.of(error) else { return }
+            failure = text
         }
     }
 
@@ -445,65 +448,131 @@ struct PhotosOf: View {
 }
 
 /// Every person MatPhoto found, named first, then the ones without a name ("who is this?") – a grid of cards like all places, with a search when
-/// there are many.
+/// there are many. The hidden ones only when asked for, below the others: this is where one of them is shown again.
 struct PeopleView: View {
     let library: PhotoLibrary
     let api: PhotoAPI
-    @State private var people: [Person] = []
-    @State private var loaded = false
-    @State private var failure: String?
+    @State private var list = PeopleList()
     @State private var search = ""
+    /// Counts the changes of the switch: each has the page load.
+    @State private var switched = 0
 
     private var shown: [Person] {
         let words = search.trimmingCharacters(in: .whitespaces)
-        guard !words.isEmpty else { return people }
-        return people.filter { $0.title.localizedStandardContains(words) }
+        guard !words.isEmpty else { return list.people }
+        return list.people.filter { $0.title.localizedStandardContains(words) }
+    }
+
+    /// The people of the page and those of the part "Hidden", each in the order of MatPhoto.
+    static func parts(of people: [Person]) -> (shown: [Person], hidden: [Person]) {
+        (people.filter { $0.hidden != true }, people.filter { $0.hidden == true })
     }
 
     var body: some View {
-        let shown = shown
+        let parts = Self.parts(of: shown)
         ScrollView {
             // MatPhoto: columns of at least 96 points on a phone (`.md-people`)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 12, alignment: .top)], spacing: 20) {
-                ForEach(shown) { person in
-                    NavigationLink {
-                        PersonView(person: person, library: library, api: api)
-                    } label: {
-                        PersonCard(person: person, api: api)
+                cards(parts.shown)
+
+                if !parts.hidden.isEmpty {
+                    Section {
+                        cards(parts.hidden)
+                    } header: {
+                        Text("Hidden")
+                            .font(.title3.weight(.semibold))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, parts.shown.isEmpty ? 0 : 12)
+                            .accessibilityIdentifier("hiddenPeople")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("personCard")
                 }
             }
             .padding()
 
-            if shown.isEmpty && !search.isEmpty {
+            if parts.shown.isEmpty && parts.hidden.isEmpty && !search.isEmpty {
                 ContentUnavailableView.search(text: search)
             }
         }
         .overlay {
-            if loaded && people.isEmpty {
+            if list.people.isEmpty, let failure = list.failure {
+                FailedPage(text: failure) {
+                    list.failure = nil
+                    await list.load(api)
+                }
+            } else if list.loaded && list.people.isEmpty {
                 ContentUnavailableView("No people yet", systemImage: "person.2",
-                                       description: Text(failure ?? String(localized: "MatPhoto finds faces once an administrator switches the recognition on.")))
-            } else if !loaded {
+                                       description: Text("MatPhoto finds faces once an administrator switches the recognition on."))
+            } else if !list.loaded {
                 ProgressView()
             }
         }
         .navigationTitle("People")
-        .modifier(SearchWhenMany(many: people.count > 12, text: $search))
-        .task { await load() }
-        .refreshable { await load() }
+        .modifier(SearchWhenMany(many: list.people.count > 12, text: $search))
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Toggle("Show hidden people", systemImage: "eye.slash", isOn: Binding(get: { list.showsHidden }, set: { on in
+                        list.showsHidden = on
+                        switched += 1
+                    }))
+                        .accessibilityIdentifier("showHidden")
+                } label: {
+                    Image(systemName: "line.3.horizontal.decrease.circle")
+                }
+                .accessibilityLabel("Filter")
+                .accessibilityIdentifier("peopleMenu")
+            }
+        }
+        // (also on the way back from a person, who may be hidden or shown again now)
+        .task(id: switched) { await list.load(api) }
+        .refreshable { await list.load(api) }
+        .alert("That did not work", isPresented: Binding(get: { list.failure != nil && !list.people.isEmpty }, set: { if !$0 { list.failure = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(list.failure ?? "")
+        }
     }
 
-    private func load() async {
-        do {
-            people = try await api.people()
-            failure = nil
-        } catch {
-            failure = error.localizedDescription
+    private func cards(_ people: [Person]) -> some View {
+        ForEach(people) { person in
+            NavigationLink {
+                PersonView(person: person, library: library, api: api)
+            } label: {
+                PersonCard(person: person, api: api)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("personCard")
         }
+    }
+}
 
-        loaded = true
+/// The people of `PeopleView` and why they are not there. The switch "Show hidden people" says what the page shows: when they do not come it goes back.
+@MainActor
+@Observable
+final class PeopleList {
+    private(set) var people: [Person] = []
+    private(set) var loaded = false
+    var failure: String?
+    var showsHidden = false
+    /// Whether the people here are with the hidden ones.
+    private var hasHidden = false
+
+    func load(_ api: PhotoAPI) async {
+        let hidden = showsHidden
+        do {
+            let people = try await api.people(hidden: hidden)
+            // (switched meanwhile: another answer is on its way)
+            guard hidden == showsHidden else { return }
+            self.people = people
+            hasHidden = hidden
+            failure = nil
+            loaded = true
+        } catch {
+            // the page went before the answer came: it loads again when it is back
+            guard hidden == showsHidden, let text = ErrorText.of(error) else { return }
+            failure = text
+            if !people.isEmpty { showsHidden = hasHidden }
+        }
     }
 }
 
@@ -520,7 +589,7 @@ struct PersonCard: View {
                 .frame(maxWidth: 112)
                 .overlay {
                     if let faceId = person.coverFaceId {
-                        AuthImage(request: api.facePicture(faceId), key: "face/\(faceId)", maxPixel: 192)
+                        FaceImage.picture(of: faceId, api)
                     } else {
                         Circle()
                             .fill(Color(.secondarySystemFill))
@@ -563,7 +632,7 @@ struct PersonView: View {
                 // MatPhoto leaves the rejected photos out (an older one does not; one rejected here meanwhile goes at once)
                 let items = LibraryIndex.memories(library.items(refs))
                 if items.isEmpty {
-                    ContentUnavailableView("No photos", systemImage: "person.crop.square")
+                    NothingToShow(library: library) { ContentUnavailableView("No photos", systemImage: "person.crop.square") }
                 } else {
                     PhotoBrowser(library: library, api: api, sections: LibraryIndex.sections(of: ScopeView.newestFirst(items))) {
                         HStack(spacing: 14) {
@@ -581,7 +650,7 @@ struct PersonView: View {
                     }
                 }
             } else if let failure {
-                ContentUnavailableView("Not reachable", systemImage: "wifi.exclamationmark", description: Text(failure))
+                FailedPage(text: failure) { await load() }
             } else {
                 ProgressView()
             }
@@ -601,6 +670,7 @@ struct PersonView: View {
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
+                .accessibilityLabel("More")
                 .accessibilityIdentifier("personMenu")
             }
         }
@@ -620,10 +690,12 @@ struct PersonView: View {
     }
 
     private func load() async {
+        if refs == nil { failure = nil }
         do {
             refs = try await api.personMedia(current.id)
         } catch {
-            failure = error.localizedDescription
+            guard let text = ErrorText.of(error) else { return }
+            failure = text
         }
     }
 
@@ -633,7 +705,7 @@ struct PersonView: View {
                 shown = try await api.renamePerson(current.id, name: name, hidden: hidden)
                 await load()
             } catch {
-                failure = error.localizedDescription
+                failure = ErrorText.of(error)
             }
         }
     }

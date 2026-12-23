@@ -34,5 +34,17 @@
 			<string>%lld waren schon da</string>
 		</dict>
 	</dict>
+	<!-- device: begin -->
+	<key>The server no longer accepts this iPhone. Connect it again.</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>Der Server nimmt dieses iPhone nicht mehr an. Verbinde es neu.</string>
+			<key>ipad</key>
+			<string>Der Server nimmt dieses iPad nicht mehr an. Verbinde es neu.</string>
+		</dict>
+	</dict>
+	<!-- device: end -->
 </dict>
 </plist>

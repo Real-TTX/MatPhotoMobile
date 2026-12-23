@@ -21,7 +21,8 @@ struct SettingsView: View {
                         NavigationLink {
                             ConnectionView(connection: connection)
                         } label: {
-                            ConnectionRow(connection: connection, shown: connection.id == model.current?.id && model.matphotos.count > 1)
+                            ConnectionRow(connection: connection, shown: connection.id == model.current?.id && model.matphotos.count > 1,
+                                          stop: ConnectionStop.of(connection, in: model))
                         }
                         .accessibilityIdentifier("connection")
                     }
@@ -29,13 +30,13 @@ struct SettingsView: View {
                     Button {
                         addingMatPhoto = true
                     } label: {
-                        Label("Connect a MatPhoto", systemImage: "plus")
+                        Label("Connect server", systemImage: "plus")
                     }
                     .accessibilityIdentifier("addMatPhoto")
                     Button {
                         addingNAS = true
                     } label: {
-                        Label("Set up a NAS", systemImage: "plus")
+                        Label("Connect NAS", systemImage: "plus")
                     }
                     .accessibilityIdentifier("addNAS")
                 } header: {
@@ -50,7 +51,7 @@ struct SettingsView: View {
 
                 if model.library != nil {
                     Section {
-                        Button("Clear pictures on this iPhone") {
+                        Button("Clear cache") {
                             Task {
                                 await ImagePipeline.shared.clear()
                                 cacheSize = await ImagePipeline.shared.diskSize()
@@ -58,7 +59,7 @@ struct SettingsView: View {
                         }
                     } footer: {
                         if let cacheSize {
-                            Text("Thumbnails and previews take \(ByteCountFormatter.string(fromByteCount: cacheSize, countStyle: .file)); they are loaded again when needed.")
+                            Text("Thumbnails and previews take \(ByteCountFormatter.string(fromByteCount: cacheSize, countStyle: .file)); they are loaded again when needed. Your photos stay.")
                         }
                     }
                 }
@@ -71,15 +72,16 @@ struct SettingsView: View {
                     } label: {
                         LabeledContent("Language", value: Self.language)
                     }
+                    .foregroundStyle(.primary)
                     .accessibilityIdentifier("language")
+                    NavigationLink {
+                        AboutView()
+                    } label: {
+                        Text("About")
+                    }
+                    .accessibilityIdentifier("about")
                 } footer: {
-                    Text("MatPhoto speaks German and English (for every other language of the iPhone). Change it in the settings of iOS.")
-                }
-
-                Section {
-                    LabeledContent("Version", value: Self.version)
-                } footer: {
-                    Text(verbatim: "© Matthias Schmoldt")
+                    Text("MatPhoto speaks German and English. The language is changed in the settings of iOS.")
                 }
             }
             .matReadableWidth()
@@ -91,7 +93,11 @@ struct SettingsView: View {
                 SignInView(server: nil) { addingMatPhoto = false }
             }
             .sheet(isPresented: $addingNAS) {
-                NASSetupView(connection: nil) { addingNAS = false }
+                NASSetupView(connection: nil, onCancel: { addingNAS = false }, onSaved: { addingNAS = false })
+            }
+            .closesForLinks {
+                addingMatPhoto = false
+                addingNAS = false
             }
         }
     }
@@ -111,10 +117,71 @@ struct SettingsView: View {
     }
 }
 
-/// A connection in a list: what it is, its name and where it goes.
+/// "Über": the app and its version, what becomes of the data, and the pages of the maker (App Store Connect has the same addresses).
+struct AboutView: View {
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("App") {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(verbatim: "MatPhoto iOS")
+                        Text("for iPhone and iPad")
+                            .font(.footnote)
+                    }
+                }
+                LabeledContent("Version", value: SettingsView.version)
+            } footer: {
+                Text(verbatim: "© 2026 Matthias Schmoldt")
+            }
+
+            Section {
+                Text("No advertising, no tracking, no analytics. Your photos go only to the server or the NAS you connect.")
+                Link("Privacy policy", destination: URL(string: "https://matthix.de/datenschutz#matphoto-app")!)
+                    .accessibilityIdentifier("privacyPolicy")
+            } header: {
+                Text("Privacy")
+            }
+
+            Section {
+                Link(destination: URL(string: "https://matthix.de/app-support")!) {
+                    Label("Help and support", systemImage: "questionmark.circle")
+                }
+                Link(destination: URL(string: "https://matthix.de/impressum")!) {
+                    Label("Imprint", systemImage: "info.circle")
+                }
+            }
+        }
+        .matReadableWidth()
+        .navigationTitle("About")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Why nothing goes to a server or a NAS until the person does something about the connection: the lists and its page say it. (A choice of albums that is gone, or
+/// no access to the photos, says the target.)
+enum ConnectionStop {
+    @MainActor
+    static func of(_ connection: Connection, in model: AppModel) -> BackupStop? {
+        of(connection, isSignedOut: Connections.lostToken(connection) || connection.id == model.current?.id && model.library?.needsSignIn == true,
+           targets: BackupTargets.all(), status: BackupStatus.shared.targets)
+    }
+
+    static func of(_ connection: Connection, isSignedOut: Bool, targets: [BackupTarget], status: [String: TargetStatus]) -> BackupStop? {
+        if isSignedOut { return .signedOut }
+        for target in targets where target.enabled && target.connectionID == connection.id {
+            guard let status = status[target.id], let reason = status.blocked, [.tryAgain, .connect, .changeNAS].contains(status.help) else { continue }
+            return BackupStop(reason: reason, help: status.help)
+        }
+
+        return nil
+    }
+}
+
+/// A connection in a list: what it is, its name and where it goes – or why nothing goes there.
 struct ConnectionRow: View {
     let connection: Connection
     var shown = false
+    var stop: BackupStop?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -123,10 +190,17 @@ struct ConnectionRow: View {
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(connection.name)
-                Text(connection.kind == .matphoto ? "MatPhoto · \(connection.detail)" : "NAS · \(connection.detail)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                if let stop {
+                    Text(stop.help == .connect ? String(localized: "Signed out.") : stop.reason)
+                        .font(.caption)
+                        .foregroundStyle(MatTheme.warningText)
+                        .lineLimit(2)
+                } else {
+                    Text(connection.kind == .matphoto ? "MatPhoto · \(connection.detail)" : "NAS · \(connection.detail)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
             Spacer()
             if shown {
@@ -216,7 +290,7 @@ struct LibrariesSection: View {
                 Task { await library.sync() }
             } label: {
                 HStack {
-                    Text("Update now")
+                    Text("Sync now")
                     Spacer()
                     if library.isSyncing {
                         ProgressView()
@@ -226,7 +300,7 @@ struct LibrariesSection: View {
             if let error = library.error {
                 Text(error)
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(MatTheme.errorText)
             }
         } header: {
             Text("Libraries")
@@ -250,12 +324,14 @@ struct ConnectionView: View {
     @State private var checking = false
     @State private var checked: String?
     @State private var failure: String?
+    @State private var targets = BackupTargets.all()
 
     private var current: Connection {
         model.connections.first { $0.id == connection.id } ?? connection
     }
 
     var body: some View {
+        let stop = ConnectionStop.of(current, in: model)
         Form {
             Section("Name") {
                 TextField("Name", text: $name)
@@ -265,7 +341,11 @@ struct ConnectionView: View {
             switch current.kind {
             case .matphoto:
                 Section {
-                    LabeledContent("MatPhoto", value: current.detail)
+                    if let stop {
+                        reason(stop)
+                    }
+
+                    LabeledContent("Address") { Text(address: current.detail) }
                     if let account = current.accountName, !account.isEmpty {
                         LabeledContent("Account", value: account)
                     }
@@ -277,12 +357,14 @@ struct ConnectionView: View {
                     }
 
                     Button("Connect again") { reconnecting = true }
-                } footer: {
-                    Text("The device stays listed under Connected apps in MatPhoto until you remove it there.")
                 }
             case .nas:
                 Section {
-                    LabeledContent("Server", value: current.host ?? "")
+                    if let stop {
+                        reason(stop)
+                    }
+
+                    LabeledContent("Address") { Text(address: current.host ?? "") }
                     LabeledContent("Shared folder", value: current.share ?? "")
                     LabeledContent("Folder", value: (current.folder ?? "").isEmpty ? "–" : current.folder ?? "")
                     LabeledContent("User", value: (current.user ?? "").isEmpty ? String(localized: "Guest") : current.user ?? "")
@@ -291,12 +373,12 @@ struct ConnectionView: View {
                         check()
                     } label: {
                         HStack {
-                            Text("Check the connection")
+                            Text("Check")
                             Spacer()
                             if checking {
                                 ProgressView()
                             } else if checked != nil {
-                                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(MatTheme.okText)
                             }
                         }
                     }
@@ -308,26 +390,34 @@ struct ConnectionView: View {
                 }
             }
 
-            let targets = BackupTargets.all().filter { $0.connectionID == current.id }
+            let targets = targets.filter { $0.connectionID == current.id }
             if !targets.isEmpty {
                 Section("Backup") {
                     ForEach(targets) { target in
-                        Label(TargetDescription.text(target, connection: current, libraries: model.library?.libraries ?? []), systemImage: "icloud.and.arrow.up")
+                        Label(TargetDescription.text(target, connection: current), systemImage: "arrow.up.circle")
                     }
                 }
             }
 
             Section {
-                Button("Remove connection", role: .destructive) { confirmRemove = true }
+                Button("Disconnect …", role: .destructive) { confirmRemove = true }
+                    .accessibilityIdentifier("disconnect")
+            } footer: {
+                if current.kind == .matphoto {
+                    Text("The device stays listed in MatPhoto under Settings › Devices until you remove it there.")
+                }
             }
         }
         .matReadableWidth()
+        .namesTargets { targets = BackupTargets.all() }
         .navigationTitle(current.name)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { name = current.name }
+        // (the page of a NAS changes its name too)
+        .onChange(of: current.name) { _, fresh in name = fresh }
         .onDisappear(perform: rename)
-        .confirmationDialog(String(localized: "Remove “\(current.name)”?"), isPresented: $confirmRemove, titleVisibility: .visible) {
-            Button("Remove connection", role: .destructive) {
+        .confirmationDialog(String(localized: "Disconnect “\(current.name)”?"), isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Disconnect", role: .destructive) {
                 model.remove(current)
                 dismiss()
             }
@@ -337,10 +427,14 @@ struct ConnectionView: View {
                  : String(localized: "Its backup stops. The photos on the NAS stay."))
         }
         .sheet(isPresented: $editingNAS) {
-            NASSetupView(connection: current) { editingNAS = false }
+            NASSetupView(connection: current, onCancel: { editingNAS = false }, onSaved: { editingNAS = false })
         }
         .sheet(isPresented: $reconnecting) {
-            SignInView(server: current.serverURL) { reconnecting = false }
+            SignInView(server: current.serverURL, shows: false, reconnects: current) { reconnecting = false }
+        }
+        .closesForLinks {
+            editingNAS = false
+            reconnecting = false
         }
         .alert("That did not work", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK", role: .cancel) {}
@@ -349,12 +443,13 @@ struct ConnectionView: View {
         }
     }
 
+    private func reason(_ stop: BackupStop) -> some View {
+        Label(stop.reason, systemImage: "exclamationmark.circle")
+            .foregroundStyle(MatTheme.warningText)
+    }
+
     private func rename() {
-        let clean = name.trimmingCharacters(in: .whitespaces)
-        guard !clean.isEmpty, clean != current.name else { return }
-        var changed = current
-        changed.name = clean
-        model.saved(changed)
+        model.rename(connection.id, to: name)
     }
 
     private func check() {
@@ -373,7 +468,7 @@ struct ConnectionView: View {
                     ?? String(localized: "Connected.")
             } catch {
                 await session.close()
-                failure = error.localizedDescription
+                failure = ErrorText.of(error)
             }
         }
     }
@@ -387,7 +482,7 @@ struct LibraryRow: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(lib.name)
                 .foregroundStyle(.primary)
-            Text("\(lib.photoCount) · \(lib.canWrite ? String(localized: "may add") : String(localized: "view only"))")
+            Text("\(lib.photoCount) photos · \(lib.canWrite ? String(localized: "may add") : String(localized: "view only"))")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

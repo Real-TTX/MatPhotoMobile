@@ -23,6 +23,8 @@ final class ImportReview {
     /// What went wrong, for an alert; `failedGroup` the group a refusal names (`group:<id>`).
     var failure: String?
     private(set) var failedGroup: String?
+    /// MatPhoto works on it and did not answer the last time; it is asked again.
+    private(set) var isCutOff = false
     /// The first load failed: nothing to show.
     private(set) var loadFailure: String?
     /// The libraries to import into could not be read.
@@ -32,6 +34,8 @@ final class ImportReview {
 
     /// Once, when the import is done; set again by the page that opens a review kept with refused edits.
     @ObservationIgnored var onImported: () -> Void
+    /// How long it waits before it asks again while MatPhoto works on it.
+    @ObservationIgnored var pause: Duration = .seconds(2)
     /// Counts the edits: an answer to a save keeps what was changed while it was under way.
     @ObservationIgnored private var revision = 0
     @ObservationIgnored private var lastSave: Task<Bool, Never>?
@@ -59,6 +63,13 @@ final class ImportReview {
 
     func group(_ id: String) -> ImportGroup? {
         groups.first { $0.id == id }
+    }
+
+    /// The existing album a group goes into; nil: a new one.
+    func albumText(of group: ImportGroup) -> String? {
+        guard let album = group.existingAlbum else { return nil }
+        let choices = run?.albumChoices ?? []
+        return choices.first { $0.id == album.id }?.place(among: choices, libraries: targets) ?? album.path ?? album.id
     }
 
     /// A file of the review with its group.
@@ -238,9 +249,9 @@ final class ImportReview {
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                await self.refresh()
-                guard !Task.isCancelled, self.run?.isWorking == true else { break }
-                try? await Task.sleep(for: .seconds(2))
+                let goesOn = await self.refresh()
+                guard goesOn, !Task.isCancelled, self.run?.isWorking == true else { break }
+                try? await Task.sleep(for: self.pause)
             }
 
             if !Task.isCancelled {
@@ -249,21 +260,49 @@ final class ImportReview {
         }
     }
 
+    /// The person wants it once more after it could not be read at all.
+    func readAgain() {
+        loadFailure = nil
+        watch()
+    }
+
     func stopWatching() {
         pollTask?.cancel()
         pollTask = nil
     }
 
-    func refresh() async {
+    /// Reads the review. While MatPhoto works on it an answer that does not come is only noted (`isCutOff`) and asked for again: a dialog for each of them, every
+    /// two seconds, covered the page until the connection was back. False: MatPhoto has refused it, there is no point in asking on.
+    @discardableResult
+    func refresh() async -> Bool {
         do {
             take(try await api.importRun(token))
+            isCutOff = false
         } catch {
-            guard !Self.isCancellation(error) else { return }
-            if run == nil {
-                loadFailure = error.localizedDescription
-            } else {
-                failure = error.localizedDescription
+            guard let text = ErrorText.of(error) else { return false }
+            if run?.isWorking == true && Self.passes(error) {
+                isCutOff = true
+                return true
             }
+
+            isCutOff = false
+            if run == nil {
+                loadFailure = text
+            } else {
+                failure = text
+            }
+
+            return false
+        }
+
+        return true
+    }
+
+    /// Nothing is wrong with the import: no connection for the moment, or a server that restarts.
+    private static func passes(_ error: Error) -> Bool {
+        switch MatProblem(error) {
+        case .unreachable, .busy, .otherService: true
+        default: ((error as? MatAPIError)?.status ?? 0) >= 500
         }
     }
 
@@ -274,8 +313,7 @@ final class ImportReview {
                 targetLibrary = run?.target?.library ?? targets.first?.id
             }
         } catch {
-            guard !Self.isCancellation(error) else { return }
-            targetsFailure = error.localizedDescription
+            targetsFailure = ErrorText.of(error)
         }
     }
 
@@ -311,7 +349,7 @@ final class ImportReview {
         } catch {
             report(error)
             // every page of the review went (closed, left): nobody sees `failure` – the page that stays says it, the edits are kept for the next opening
-            if pages.isEmpty, !Self.isCancellation(error) {
+            if pages.isEmpty {
                 ImportUnsaved.shared.refused(self, error: error)
             }
             return false
@@ -327,13 +365,17 @@ final class ImportReview {
             defer { busy = false }
             _ = await lastSave?.value
             do {
-                let fresh = try await api.decide(token, decision(start: true))
-                accept(fresh)
-                if fresh.isWorking {
-                    watch()
-                }
+                accept(try await api.decide(token, decision(start: true)))
             } catch {
-                report(error)
+                // the answer may be all that got lost: MatPhoto knows whether it imports (the review stayed as it was, and starting once more was refused)
+                await refresh()
+                if run?.state == "review" {
+                    report(error)
+                }
+            }
+
+            if run?.isWorking == true {
+                watch()
             }
         }
     }
@@ -355,12 +397,13 @@ final class ImportReview {
         Task {
             do {
                 try await api.cancelImport(token)
+                edited = false
+                ImportUnsaved.shared.forget(token)
             } catch {
+                // (the import is still there, and so is what was changed in it)
                 report(error)
             }
 
-            edited = false
-            ImportUnsaved.shared.forget(token)
             await refresh()
         }
     }
@@ -383,7 +426,10 @@ final class ImportReview {
     }
 
     private func decision(start: Bool) -> ImportDecision {
-        ImportDecision.of(groups: groups, target: .init(library: targetLibrary, folder: AlbumPath.clean(targetFolder)), start: start)
+        // (a folder typed here gets a name MatPhoto takes, the one it named itself stays as it is)
+        let kept = run?.target?.folder ?? ""
+        let folder = AlbumPath.isSame(targetFolder, kept) ? kept : AlbumPath.named(targetFolder)
+        return ImportDecision.of(groups: groups, target: .init(library: targetLibrary, folder: folder), start: start)
     }
 
     /// What MatPhoto answered while reading: what the person changed and has not sent stays.
@@ -412,21 +458,12 @@ final class ImportReview {
     }
 
     private func report(_ error: Error) {
-        guard !Self.isCancellation(error) else { return }
-        if let error = error as? MatAPIError {
-            failure = error.message
-            // "group:<id>": the group the refusal is about
-            if let field = error.field, field.hasPrefix("group:") {
-                failedGroup = String(field.dropFirst("group:".count))
-            }
-        } else {
-            failure = error.localizedDescription
+        guard let text = ErrorText.of(error) else { return }
+        failure = text
+        // "group:<id>": the group the refusal is about
+        if let field = (error as? MatAPIError)?.field, field.hasPrefix("group:") {
+            failedGroup = String(field.dropFirst("group:".count))
         }
-    }
-
-    /// A load cancelled because its page went away says nothing.
-    static func isCancellation(_ error: Error) -> Bool {
-        error is CancellationError || (error as? URLError)?.code == .cancelled
     }
 }
 
@@ -504,11 +541,7 @@ extension ImportGroup {
     }
 
     static func day(_ text: String) -> String? {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
-        guard let date = formatter.date(from: String(text.prefix(10))) else { return nil }
-        return date.formatted(date: .abbreviated, time: .omitted)
+        CameraTime.day(text)?.formatted(CameraTime.style(date: .abbreviated, time: .omitted))
     }
 }
 
@@ -527,8 +560,8 @@ enum ImportActionStyle {
 
     static func color(_ action: String) -> Color {
         switch action {
-        case "reject": .orange
-        case "discard": .red
+        case "reject": MatTheme.warningText
+        case "discard": MatTheme.errorText
         case "skip": .secondary
         default: MatTheme.orchidText
         }
@@ -570,7 +603,7 @@ struct ImportThumbnail: View {
                                 .foregroundStyle(.secondary)
                         }
                 } else {
-                    AuthImage(request: review.api.importThumb(review.token, item.id), key: "import/\(review.token)/\(item.id)", maxPixel: 240)
+                    AuthImage(request: review.api.importThumb(review.token, item.id), key: "import/\(review.token)/\(item.id)", maxPixel: 240, keep: false)
                 }
             }
             .clipped()
@@ -636,7 +669,7 @@ struct ImportMoveMenu: View {
                 newAlbum()
             }
         } label: {
-            Label("Move to …", systemImage: "folder")
+            Label("Move to", systemImage: "folder")
         }
         .disabled(ids.isEmpty || review.busy)
         .accessibilityIdentifier("importMove")
@@ -657,17 +690,27 @@ struct ImportFileMenu: View {
         }
 
         ForEach(review.actions(for: item, in: group)) { action in
-            Button(role: action == .discard ? .destructive : nil) {
-                review.apply(action, to: [item.id])
-            } label: {
-                Label(action.title, systemImage: action.icon)
+            if action == .discard {
+                // (in a menu iOS draws the bin in the colour of the app, beside the red word)
+                button(action).tint(.red)
+            } else {
+                button(action)
             }
-            .accessibilityIdentifier("importFile.\(action.rawValue)")
         }
 
         if review.canSort {
             ImportMoveMenu(review: review, ids: [item.id], from: group.id, newAlbum: newAlbum)
         }
+    }
+
+    private func button(_ action: ImportFileAction) -> some View {
+        Button(role: action == .discard ? .destructive : nil) {
+            review.apply(action, to: [item.id])
+        } label: {
+            Label(action.title, systemImage: action.icon)
+        }
+        .disabled(review.busy)
+        .accessibilityIdentifier("importFile.\(action.rawValue)")
     }
 }
 
@@ -715,6 +758,7 @@ final class ImportUnsaved {
     }
 
     func refused(_ review: ImportReview, error: Error) {
+        guard let text = ErrorText.of(error) else { return }
         let status = (error as? MatAPIError)?.status
         // not in review any more (409) or gone (404): nothing to keep
         let keep = status != 409 && status != 404
@@ -722,7 +766,7 @@ final class ImportUnsaved {
             reviews[review.token] = review
         }
 
-        notice = Notice(message: review.failure ?? error.localizedDescription, kept: keep)
+        notice = Notice(message: text, kept: keep)
     }
 
     func forget(_ token: String) {

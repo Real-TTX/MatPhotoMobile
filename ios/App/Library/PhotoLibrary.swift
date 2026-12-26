@@ -475,6 +475,11 @@ final class PhotoLibrary {
         libraries.first { $0.id == library }?.canWrite ?? false
     }
 
+    /// Whether a photo may be improved here: a photo (no video) of a library whose MatPhoto can.
+    func canDevelop(_ item: PhotoItem) -> Bool {
+        !item.media.isVideo && libraries.first { $0.id == item.library }?.canDevelop == true
+    }
+
     /// The photo as the library has it now (after a change of its marks, a move …); nil when it is gone.
     func current(_ item: PhotoItem) -> PhotoItem? {
         photo(item.media.id, of: item.library)
@@ -625,6 +630,12 @@ final class PhotoLibrary {
 
     func setFavorite(_ item: PhotoItem, _ favorite: Bool) async throws {
         try await exchange(item) { [self] in try await api.setFavorite(item.library, item.media.id, favorite) }
+    }
+
+    /// Changes values of the development of a photo ("Improve"); answers the photo with the version of its new picture.
+    func develop(_ item: PhotoItem, _ changes: [String: JSONValue]) async throws -> PhotoItem {
+        try await exchange(item) { [self] in try await api.develop(item.library, item.media.id, changes) }
+        return current(item) ?? item
     }
 
     /// One change of a photo after the other; what MatPhoto answers is the photo from then on.

@@ -29,6 +29,7 @@ struct ViewerView: View {
     @State private var made: VideoAnswer?
     @State private var moving: MoveRequest?
     @State private var naming: PhotoItem?
+    @State private var improving: PhotoItem?
     @State private var listName = ""
     @State private var failure: String?
     /// Where the bars end on the screen (global): the bottom of the top bar, the top of the bottom bar. A video plays between them, so the controls of
@@ -121,7 +122,8 @@ struct ViewerView: View {
                     .presentationBackground(Color(.systemGroupedBackground))
             }
         }
-        .inspector(isPresented: Binding(get: { showInfo && wide }, set: { showInfo = $0 })) {
+        // (it only closes the info: when a large iPhone is turned upright again iOS says it was open, and the sheet came up uninvited, over "Improve" too)
+        .inspector(isPresented: Binding(get: { showInfo && wide }, set: { if !$0 { showInfo = false } })) {
             if let item = currentItem {
                 InfoSheet(library: library, item: item) { showInfo = false }
                     .id(item.id)
@@ -136,6 +138,14 @@ struct ViewerView: View {
         .sheet(item: $moving) { request in
             AlbumPicker(moving: request.items, in: request.library, of: library) { path in
                 library.startMove(request.items, to: path, in: request.library)
+            }
+        }
+        .fullScreenCover(item: $improving) { item in
+            ImproveView(library: library, api: api, item: item) { saved in
+                // (the page of the viewer goes by the version of the picture)
+                if let index = items.firstIndex(where: { $0.id == saved.id }) {
+                    items[index] = saved
+                }
             }
         }
         .alert("New list", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
@@ -231,6 +241,19 @@ struct ViewerView: View {
                     }
                     .accessibilityLabel(favorite ? "Favorite" : "Not a favorite")
                     .accessibilityIdentifier("favorite")
+                }
+
+                // a few sliders and the looks: an Editor, with a MatPhoto that makes the pictures for it
+                if let item = currentItem, library.canDevelop(item) {
+                    Button {
+                        improving = item
+                    } label: {
+                        Image(systemName: "wand.and.stars")
+                            .viewerButton()
+                    }
+                    .accessibilityLabel("Improve")
+                    .accessibilityIdentifier("improve")
+                    .keyboardShortcut("e", modifiers: [])
                 }
 
                 Button {

@@ -285,7 +285,7 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
   speed now/üblich) at the top of "Details" (`BackupHistoryView`); `BackupStatsSections` below it: tiles Heute,
   Gestern, 7 Tage, Insgesamt, the bars per day (Swift Charts, 7/14/30 days, photos or data, app open | in the background stacked, the average as a line,
   a tapped bar names its day). "Verlauf leeren" clears both. There is no Turbo any more: the app decides how much it hands over (`BackupAhead`),
-  the session sends `uploadsPerServer` (6) at a time. DEBUG: `MATPHOTO_DEMO_STATS=1` = a month of made-up days (`BackupStats.demo`) for the screenshots
+  the session sends `uploadsPerServer` (6) at a time. DEBUG: `MATPHOTO_DEMO_STATS=done` = everything is backed up (the pictures of the App Store), `=1` = a month of made-up days (`BackupStats.demo`) for the screenshots
   (`test7BackupStats`: 17-backup, 17b–d details, light and dark; needs `MATPHOTO_BACKUP_LIBRARY` and the simulator's photos).
 - **The page of the backup** (`BackupView`, 23.12.2026: one sentence instead of ten sections): without a target `BackupSetupCard` – "Alle Fotos dieses iPhones in „Familie“ sichern", one button that asks
   for the photos and makes the target (`NewTarget`: the library shown, else the writable one with the most photos; `BackupSetup.keep`, then `autoSort` on – a target chosen in `AddTargetView` too, devices that

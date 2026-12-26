@@ -888,6 +888,81 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(photo.isHittable, "the grid does not show")
     }
 
+    /// "Improve" of a photo (`SCREENSHOT_PHOTO` = its media id in library 1, else the first of the grid): a look, a slider, before and after, saved and seen in
+    /// the viewer, held across, and back to what the camera made. It writes the development of that photo – only against a test MatPhoto.
+    func test13Improve() throws {
+        try XCTSkipIf((environment["MATPHOTO_SERVER"] ?? "").isEmpty || (environment["MATPHOTO_TOKEN"] ?? "").isEmpty, "no MatPhoto to walk through")
+        let app = launch(signedIn: true)
+        XCUIDevice.shared.orientation = .portrait
+        let tile = app.descendants(matching: .any).matching(identifier: "tile").firstMatch
+        expect(tile, in: app, "26-improve", timeout: 60)
+        if let media = environment["SCREENSHOT_PHOTO"] {
+            app.open(URL(string: "matphoto://photo?connection=test-matphoto&library=1&media=\(media)")!)
+        } else {
+            tile.tap()
+        }
+
+        let improve = app.buttons["improve"]
+        expect(improve, in: app, "26-improve")
+        sleep(2)
+        shot(app, "26-improve-viewer")
+        improve.tap()
+        let look = app.buttons["look-dramatic-sky"]
+        expect(look, in: app, "26b-improve", timeout: 20)
+        sleep(4) // the small pictures
+        shot(app, "26b-improve")
+
+        look.tap()
+        sleep(2)
+        XCTAssertTrue(look.isSelected, "the look put on is not marked")
+        shot(app, "26c-improve-look")
+        app.sliders["tone-goldenHour"].adjust(toNormalizedSliderPosition: 0.6)
+        sleep(2)
+        XCTAssertFalse(look.isSelected, "with another value it is no longer the look")
+        XCTAssertNotEqual(app.sliders["tone-goldenHour"].value as? String, "0")
+        look.tap()
+
+        app.buttons["compare"].firstMatch.tap()
+        let line = app.descendants(matching: .any).matching(identifier: "compareLine").firstMatch
+        expect(line, in: app, "26d-improve-compare")
+        sleep(1)
+        shot(app, "26d-improve-compare")
+        app.buttons["compare"].firstMatch.tap()
+        XCTAssertTrue(line.waitForNonExistence(timeout: 3))
+
+        // held across: the sliders beside the photo
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(3)
+        shot(app, "26e-improve-across")
+        XCTAssertTrue(app.sliders["tone-enhance"].isHittable, "held across, the sliders cannot be reached")
+        XCUIDevice.shared.orientation = .portrait
+        sleep(2)
+
+        // asked before the changes go
+        app.buttons["cancelImprove"].tap()
+        let discard = app.buttons.matching(NSPredicate(format: "label IN %@", ["Verwerfen", "Discard"])).firstMatch
+        expect(discard, in: app, "26f-improve-discard", timeout: 5)
+        shot(app, "26f-improve-discard")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        sleep(1)
+
+        app.buttons["saveImprove"].tap()
+        XCTAssertTrue(app.buttons["saveImprove"].waitForNonExistence(timeout: 30), "it was not saved")
+        sleep(2)
+        shot(app, "26g-improve-saved")
+
+        // the values are there again, and "Reset" brings back the photo as it was
+        improve.tap()
+        expect(look, in: app, "26h-improve-again", timeout: 20)
+        sleep(1)
+        XCTAssertTrue(look.isSelected, "what was saved does not open again")
+        app.buttons["resetImprove"].tap()
+        sleep(1)
+        XCTAssertTrue(app.buttons["look-original"].isSelected)
+        app.buttons["saveImprove"].tap()
+        XCTAssertTrue(app.buttons["saveImprove"].waitForNonExistence(timeout: 30), "the original was not saved")
+    }
+
     private func scrub(_ app: XCUIApplication, _ name: String) {
         let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6))
         // held at the end: no gliding on

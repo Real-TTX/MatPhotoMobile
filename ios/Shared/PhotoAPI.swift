@@ -12,6 +12,8 @@ struct Library: Codable, Identifiable, Hashable, Sendable {
     let canWrite: Bool
     /// After how many days MatPhoto moves a rejected photo into the trash (0 = never; nil from a MatPhoto of before the inbox rules, December 2026).
     var rejectedTrashDays: Int? = nil
+    /// The page "Improve" works on its photos: the account may change them, and this MatPhoto makes the pictures for it (nil from one of before 26.12.2026).
+    var canDevelop: Bool? = nil
     /// How MatPhoto writes the date at the beginning of an album (`yyyy.MM.dd`).
     var albumDateFormat: String? = nil
 }

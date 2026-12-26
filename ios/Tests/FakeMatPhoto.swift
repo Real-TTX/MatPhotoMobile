@@ -14,6 +14,9 @@ final class FakeMatPhoto: @unchecked Sendable {
         var taken = "2026-07-14T10:00:00"
         var marks: [String: Any] = [:]
         var favorite = false
+        /// The development as the sidecar has it; every change of it is another picture (`pictureVersion`).
+        var develop: [String: Any] = [:]
+        var version = 1
         var revision = 0
     }
 
@@ -28,6 +31,8 @@ final class FakeMatPhoto: @unchecked Sendable {
     final class Shelf {
         let id: String
         var canWrite = true
+        /// nil: a MatPhoto of before "Improve", which says nothing of it.
+        var canDevelop: Bool?
         var photos: [String: Photo] = [:]
         var trash: [String: Photo] = [:]
         var lists: [List] = []
@@ -160,7 +165,11 @@ final class FakeMatPhoto: @unchecked Sendable {
             let path = parts[1].split(separator: "/").map(String.init)
             guard path.first == "libraries" else { return nil }
             if path.count == 1 {
-                return .json(shelves.map { ["id": $0.id, "name": "Library \($0.id)", "photoCount": $0.photos.count, "canWrite": $0.canWrite] as [String: Any] })
+                return .json(shelves.map { shelf in
+                    var library: [String: Any] = ["id": shelf.id, "name": "Library \(shelf.id)", "photoCount": shelf.photos.count, "canWrite": shelf.canWrite]
+                    library["canDevelop"] = shelf.canDevelop
+                    return library
+                })
             }
 
             guard let shelf = shelves.first(where: { $0.id == path[1] }) else { return .refused(404) }
@@ -180,6 +189,19 @@ final class FakeMatPhoto: @unchecked Sendable {
             return .json(["items": page.map(Self.json), "next": next, "revision": shelf.revision] as [String: Any])
         case ("GET", "media", 2):
             return shelf.photos[path[1]].map { .json(Self.json($0)) } ?? .refused(404, "There is no such photo.")
+        case ("GET", "media", 3) where path[2] == "develop":
+            guard let photo = shelf.photos[path[1]] else { return .refused(404, "There is no such photo.") }
+            return .json(["develop": photo.develop, "looks": Self.looks] as [String: Any])
+        case ("GET", "media", 3) where path[2] == "draft":
+            guard shelf.photos[path[1]] != nil else { return .refused(404, "There is no such photo.") }
+            return StubServer.Answer(headers: ["Content-Type": "image/png"], body: Self.picture)
+        case ("PUT", "media", 3) where path[2] == "develop":
+            guard shelf.photos[path[1]] != nil else { return .refused(404, "There is no such photo.") }
+            change(path[1], in: shelf.id) { photo in
+                photo.develop.merge(request.json ?? [:]) { $1 }
+                photo.version += 1
+            }
+            return .json(Self.json(shelf.photos[path[1]]!))
         case ("PUT", "media", 3):
             guard shelf.photos[path[1]] != nil else { return .refused(404, "There is no such photo.") }
             change(path[1], in: shelf.id) { photo in
@@ -251,6 +273,15 @@ final class FakeMatPhoto: @unchecked Sendable {
         }
     }
 
+    /// The looks "Improve" gets.
+    static let looks: [[String: Any]] = [
+        ["key": "auto", "name": "Automatisch", "develop": ["enhance": 70, "sky": 0, "exposure": 0]],
+        ["key": "dramatic-sky", "name": "Dramatischer Himmel", "develop": ["enhance": 35, "sky": 70, "exposure": 0]],
+    ]
+
+    /// A picture of one point.
+    private static let picture = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")!
+
     /// The words with which it refuses a new album.
     static let isThere = "Einen Ordner mit diesem Namen gibt es schon."
 
@@ -258,7 +289,7 @@ final class FakeMatPhoto: @unchecked Sendable {
 
     private static func json(_ photo: Photo) -> [String: Any] {
         ["id": photo.id, "albumPath": photo.album, "fileName": photo.file, "kind": "photo", "takenDate": photo.taken, "marks": photo.marks,
-         "favorite": photo.favorite]
+         "favorite": photo.favorite, "pictureVersion": "v\(photo.version)"]
     }
 
     private static func json(_ list: List) -> [String: Any] {

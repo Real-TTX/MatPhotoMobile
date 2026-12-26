@@ -56,6 +56,36 @@ final class IPadScreenshotTests: IPadScreenshotCase {
         shot(app, "ipad-14-found-album-across-again")
     }
 
+    /// "Improve" on the iPad (`SCREENSHOT_PHOTO` as in `ScreenshotTests.test13Improve`): the sliders beside the photo held across, below it upright. Nothing is
+    /// saved.
+    func test5Improve() throws {
+        let app = launch("light")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        expect(tile(app), in: app, "ipad-15-improve-across", timeout: 60)
+        if let media = environment["SCREENSHOT_PHOTO"] {
+            app.open(URL(string: "matphoto://photo?connection=test-matphoto&library=1&media=\(media)")!)
+        } else {
+            tile(app).tap()
+        }
+
+        expect(app.buttons["improve"], in: app, "ipad-15-improve-across")
+        sleep(2)
+        app.buttons["improve"].tap()
+        let look = app.buttons["look-dramatic-sky"]
+        expect(look, in: app, "ipad-15-improve-across", timeout: 20)
+        look.tap()
+        sleep(4)
+        shot(app, "ipad-15-improve-across")
+        XCTAssertGreaterThan(app.sliders["tone-vignette"].frame.minX, app.images["improvedPhoto"].frame.maxX - 1, "held across, the sliders lie beside the photo")
+        XCUIDevice.shared.orientation = .portrait
+        sleep(3)
+        shot(app, "ipad-16-improve-upright")
+        XCTAssertTrue(app.sliders["tone-vignette"].isHittable, "upright, the last slider is out of sight")
+        app.buttons["compare"].firstMatch.tap()
+        sleep(2)
+        shot(app, "ipad-17-improve-compare")
+    }
+
     private func tour(_ look: String) {
         let app = launch(look)
         XCUIDevice.shared.orientation = .landscapeLeft

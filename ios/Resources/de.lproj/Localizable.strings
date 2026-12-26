@@ -804,3 +804,23 @@
 "Connect anyway" = "Trotzdem verbinden";
 "Discard the changes?" = "Änderungen verwerfen?";
 "The server named no valid page for the sign-in. Its public address must start with https://." = "Der Server nennt keine gültige Anmeldeseite. Seine öffentliche Adresse muss mit https:// beginnen.";
+
+/* Improve */
+"Improve" = "Verbessern";
+"Before and after" = "Vorher/Nachher";
+"Before" = "Vorher";
+"After" = "Nachher";
+"Reset" = "Zurücksetzen";
+"Auto" = "Automatisch";
+"Crisp and vivid" = "Klar und kräftig";
+"Dramatic sky" = "Dramatischer Himmel";
+"Golden hour" = "Goldene Stunde";
+"Clear view" = "Klare Fernsicht";
+"Cinema" = "Kino";
+"Classic" = "Klassisch";
+"Enhance" = "Verstärken";
+"Sky" = "Himmel";
+"Dehaze" = "Dunst entfernen";
+"Foliage" = "Laub und Grün";
+"Exposure" = "Belichtung";
+"Vignette" = "Vignette";

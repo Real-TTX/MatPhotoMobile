@@ -122,7 +122,8 @@ struct ViewerView: View {
                     .presentationBackground(Color(.systemGroupedBackground))
             }
         }
-        .inspector(isPresented: Binding(get: { showInfo && wide }, set: { showInfo = $0 })) {
+        // (it only closes the info: when a large iPhone is turned upright again iOS says it was open, and the sheet came up uninvited, over "Improve" too)
+        .inspector(isPresented: Binding(get: { showInfo && wide }, set: { if !$0 { showInfo = false } })) {
             if let item = currentItem {
                 InfoSheet(library: library, item: item) { showInfo = false }
                     .id(item.id)

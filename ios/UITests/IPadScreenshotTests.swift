@@ -81,7 +81,8 @@ final class IPadScreenshotTests: IPadScreenshotCase {
         sleep(3)
         shot(app, "ipad-16-improve-upright")
         XCTAssertTrue(app.sliders["tone-vignette"].isHittable, "upright, the last slider is out of sight")
-        app.buttons["compare"].firstMatch.tap()
+        XCTAssertTrue(look.isSelected, "turned upright, the values are gone")
+        app.buttons["compare"].tap()
         sleep(2)
         shot(app, "ipad-17-improve-compare")
     }

@@ -906,6 +906,12 @@ final class ScreenshotTests: XCTestCase {
         expect(improve, in: app, "26-improve")
         sleep(2)
         shot(app, "26-improve-viewer")
+        // (turned and turned back a large iPhone opened the info by itself: the inspector said it was open)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        XCUIDevice.shared.orientation = .portrait
+        sleep(2)
+        XCTAssertFalse(app.buttons["closeInfo"].exists, "turned upright again, the info opened by itself")
         improve.tap()
         let look = app.buttons["look-dramatic-sky"]
         expect(look, in: app, "26b-improve", timeout: 20)
@@ -922,12 +928,12 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertNotEqual(app.sliders["tone-goldenHour"].value as? String, "0")
         look.tap()
 
-        app.buttons["compare"].firstMatch.tap()
+        app.buttons["compare"].tap()
         let line = app.descendants(matching: .any).matching(identifier: "compareLine").firstMatch
         expect(line, in: app, "26d-improve-compare")
         sleep(1)
         shot(app, "26d-improve-compare")
-        app.buttons["compare"].firstMatch.tap()
+        app.buttons["compare"].tap()
         XCTAssertTrue(line.waitForNonExistence(timeout: 3))
 
         // held across: the sliders beside the photo
@@ -937,6 +943,11 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(app.sliders["tone-enhance"].isHittable, "held across, the sliders cannot be reached")
         XCUIDevice.shared.orientation = .portrait
         sleep(2)
+        shot(app, "26e2-improve-upright-again")
+        XCTAssertTrue(app.buttons["saveImprove"].exists, "turned upright again, the page is gone")
+        XCTAssertTrue(look.isSelected, "turned upright again, the values are gone")
+        XCTAssertTrue(app.buttons["resetImprove"].isHittable && app.buttons["compare"].isHittable,
+                      "turned upright again, the buttons cannot be reached: \(app.buttons["resetImprove"].frame), \(app.buttons["compare"].frame) in \(app.frame)")
 
         // asked before the changes go
         app.buttons["cancelImprove"].tap()

@@ -148,7 +148,7 @@ struct ImproveView: View {
                         looks(small: beside && screen.size.height < 500)
                     }
                     sliders
-                        .frame(width: beside ? min(380, max(280, screen.size.width * 0.34)) : nil)
+                        .frame(width: beside ? min(380, max(300, screen.size.width * 0.34)) : nil)
                         .frame(height: beside ? nil : Self.slidersHeight(on: screen.size.height))
                 }
             }
@@ -189,23 +189,6 @@ struct ImproveView: View {
                     .disabled(model.opened == nil)
                     .accessibilityIdentifier("saveImprove")
             }
-        }
-        ToolbarItemGroup(placement: .bottomBar) {
-            Button {
-                model.wear(.original)
-            } label: {
-                Label("Reset", systemImage: "arrow.counterclockwise").labelStyle(.titleAndIcon)
-            }
-            .disabled(model.draft.tone.isEmpty || saving)
-            .accessibilityIdentifier("resetImprove")
-            Spacer()
-            Toggle(isOn: Binding(get: { compares }, set: { compare($0) })) {
-                Label("Before and after", systemImage: "rectangle.split.2x1").labelStyle(.titleAndIcon)
-            }
-            .toggleStyle(.button)
-            .disabled(model.opened == nil)
-            .keyboardShortcut("y", modifiers: [])
-            .accessibilityIdentifier("compare")
         }
     }
 
@@ -383,8 +366,45 @@ struct ImproveView: View {
             .padding(.vertical, 16)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .background(Color(.secondarySystemBackground))
         .disabled(model.opened == nil || saving)
+        // (a row of its own: the bar at the bottom of iOS 26 floats, and its buttons lay on the name of a slider)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            ViewThatFits(in: .horizontal) {
+                actions.labelStyle(.titleAndIcon)
+                actions.labelStyle(.titleOnly)
+                actions.labelStyle(.iconOnly)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Color(.secondarySystemBackground))
+            // (no Divider: across the page is an HStack, there it would stand upright)
+            .overlay(alignment: .top) { Color(.separator).frame(height: 0.5) }
+        }
+        .background(Color(.secondarySystemBackground))
+    }
+
+    private var actions: some View {
+        HStack(spacing: 8) {
+            Button {
+                model.wear(.original)
+            } label: {
+                Label("Reset", systemImage: "arrow.counterclockwise")
+            }
+            .buttonStyle(ActionStyle())
+            .disabled(model.draft.tone.isEmpty || saving)
+            .accessibilityIdentifier("resetImprove")
+            Spacer(minLength: 0)
+            Button {
+                compare(!compares)
+            } label: {
+                Label("Before and after", systemImage: "rectangle.split.2x1")
+            }
+            .buttonStyle(ActionStyle(isOn: compares))
+            .accessibilityAddTraits(compares ? .isSelected : [])
+            .disabled(model.opened == nil)
+            .keyboardShortcut("y", modifiers: [])
+            .accessibilityIdentifier("compare")
+        }
     }
 
     // MARK: - what it does
@@ -442,7 +462,7 @@ struct ImproveView: View {
 
     /// How much of an upright screen the sliders take: on an iPad all of them are in sight, on an iPhone the photo comes first and they scroll.
     static func slidersHeight(on height: CGFloat) -> CGFloat {
-        height > 900 ? min(560, height * 0.52) : height * 0.46
+        height > 900 ? min(600, height * 0.54) : height * 0.46
     }
 
     /// A picture as large as it fits, in the middle.
@@ -451,6 +471,24 @@ struct ImproveView: View {
         let scale = min(box.width / picture.width, box.height / picture.height)
         let size = CGSize(width: picture.width * scale, height: picture.height * scale)
         return CGRect(x: (box.width - size.width) / 2, y: (box.height - size.height) / 2, width: size.width, height: size.height)
+    }
+}
+
+/// A button in the row under the sliders, filled while it is on.
+private struct ActionStyle: ButtonStyle {
+    var isOn = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline)
+            .lineLimit(1)
+            .padding(.horizontal, 14)
+            .frame(minWidth: 44, minHeight: 44)
+            .foregroundStyle(isOn ? AnyShapeStyle(Color.black) : AnyShapeStyle(.tint))
+            .background(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(.tertiarySystemFill)), in: Capsule())
+            .contentShape(Capsule())
+            .opacity(!isEnabled ? 0.4 : configuration.isPressed ? 0.6 : 1)
     }
 }
 

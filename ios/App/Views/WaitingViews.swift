@@ -223,7 +223,7 @@ struct WaitingLine: View {
                 .padding(.leading)
                 .padding(.vertical, 6)
                 // (not up behind the bar: it would lie over the large title)
-                .background(.bar, ignoresSafeAreaEdges: .horizontal)
+                .background(Color(.systemBackground), ignoresSafeAreaEdges: .horizontal)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("waitingLine")
             }
@@ -275,6 +275,7 @@ struct WaitingSheet: View {
                     .matReadableWidth()
                     .navigationTitle("Sort into albums")
                     .navigationBarTitleDisplayMode(.inline)
+                    .solidBar()
                     .navigationDestination(item: $openedRow) { ImportOpenView(row: $0) }
                     .onChange(of: openedRow == nil) { _, back in
                         if back { Task { await list.load(model.matphotos) } }
@@ -582,6 +583,7 @@ struct ImportOpenView: View {
         }
         .navigationTitle(row.title)
         .navigationBarTitleDisplayMode(.inline)
+        .solidBar()
         .task { await open() }
     }
 

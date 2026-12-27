@@ -8,6 +8,7 @@ final class MovesScreenshotTests: XCTestCase {
     private var look: String { (isPad ? "ipad-" : "") + (environment["MATPHOTO_APPEARANCE"] ?? "light") }
 
     override func setUpWithError() throws {
+        _ = XCUIApplication.noWaitForCrashReports
         continueAfterFailure = false
         try XCTSkipIf((environment["MATPHOTO_SERVER"] ?? "").isEmpty || (environment["MATPHOTO_TOKEN"] ?? "").isEmpty, "no MatPhoto to walk through")
     }
@@ -23,10 +24,9 @@ final class MovesScreenshotTests: XCTestCase {
         for (name, value) in environment where name.hasPrefix("MATPHOTO_") {
             app.launchEnvironment[name] = value
         }
-        app.launch()
+        app.launch(for: self)
         // (iOS itself may just have started the app, without these variables: the page to connect a server. Once more)
         if app.textFields["server"].waitForExistence(timeout: 5) {
-            app.terminate()
             app.launch()
         }
         if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
@@ -74,7 +74,6 @@ final class MovesScreenshotTests: XCTestCase {
         app.buttons["selectFromMenu"].tap()
         sleep(1)
         XCTAssertEqual(chosen(app), 1)
-        app.terminate()
     }
 
     func test2MoveAndUndo() throws {
@@ -120,7 +119,6 @@ final class MovesScreenshotTests: XCTestCase {
         XCTAssertTrue(undo.waitForNonExistence(timeout: 40))
         sleep(3)
         shot("47-undone")
-        app.terminate()
     }
 
     func test3Albums() throws {
@@ -213,7 +211,6 @@ final class MovesScreenshotTests: XCTestCase {
         sleep(3)
         shot("57-add-photos")
         XCTAssertEqual(chosen(app), 0)
-        app.terminate()
     }
 
     func test4Search() throws {
@@ -228,7 +225,6 @@ final class MovesScreenshotTests: XCTestCase {
         search.typeText(" xyzzy")
         sleep(2)
         shot("61-search-nothing")
-        app.terminate()
     }
 
     // MARK: -

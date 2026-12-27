@@ -194,6 +194,7 @@ struct ViewerView: View {
                                 .accessibilityIdentifier("rejectedMark")
                         }
                     }
+                    .multilineTextAlignment(.center)
                 }
                 Spacer()
                 Color.clear.frame(width: 44, height: 44)
@@ -638,55 +639,17 @@ struct InfoSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                MarksSection(marks: library.marks(of: item), editable: library.canWrite(item.library)) { change in
-                    let item = item
-                    Task { @MainActor in
-                        do {
-                            try await library.changeMarks(item, change)
-                        } catch {
-                            failure = ErrorText.of(error)
-                        }
+            Group {
+                if onClose == nil {
+                    facts
+                        .solidBar()
+                } else {
+                    // (the column of a wide screen gives its bar no ground: the list begins below the bar, so nothing of it scrolls under the cross)
+                    VStack(spacing: 0) {
+                        Color.clear.frame(height: 1)
+                        facts
                     }
-                }
-
-                FacesSection(item: item, library: library)
-
-                Section {
-                    LabeledContent("Taken", value: Self.takenText(item.media.takenDate))
-                    LabeledContent("File", value: item.media.fileName)
-                    LabeledContent("Album", value: library.albumText(of: item))
-                    if let width = item.media.width, let height = item.media.height, width > 0 {
-                        LabeledContent("Size", value: "\(width) × \(height)" + (item.media.size.map { " · " + ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? ""))
-                    }
-                }
-
-                if let camera = cameraText {
-                    Section("Camera") {
-                        Text(camera)
-                        if let lens = item.media.lensModel, !lens.isEmpty {
-                            Text(lens).foregroundStyle(.secondary)
-                        }
-                        if let exposure = Self.exposureText(of: item.media) {
-                            Text(exposure).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-
-                if let keywords = item.media.marks?.keywords, !keywords.isEmpty {
-                    Section("Keywords") {
-                        Text(keywords.joined(separator: ", "))
-                    }
-                }
-
-                if let place = Self.place(of: item.media) {
-                    Section("Place") {
-                        Map(initialPosition: .region(MKCoordinateRegion(center: place, latitudinalMeters: 3000, longitudinalMeters: 3000))) {
-                            Marker(item.media.fileName, coordinate: place)
-                        }
-                        .frame(height: 220)
-                        .listRowInsets(EdgeInsets())
-                    }
+                    .background { Color(.systemGroupedBackground).ignoresSafeArea() }
                 }
             }
             .navigationTitle("Info")
@@ -706,6 +669,60 @@ struct InfoSheet: View {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(failure ?? "")
+            }
+        }
+    }
+
+    private var facts: some View {
+        List {
+            MarksSection(marks: library.marks(of: item), editable: library.canWrite(item.library)) { change in
+                let item = item
+                Task { @MainActor in
+                    do {
+                        try await library.changeMarks(item, change)
+                    } catch {
+                        failure = ErrorText.of(error)
+                    }
+                }
+            }
+
+            FacesSection(item: item, library: library)
+
+            Section {
+                LabeledContent("Taken", value: Self.takenText(item.media.takenDate))
+                LabeledContent("File", value: item.media.fileName)
+                LabeledContent("Album", value: library.albumText(of: item))
+                if let width = item.media.width, let height = item.media.height, width > 0 {
+                    LabeledContent("Size", value: "\(width) × \(height)" + (item.media.size.map { " · " + ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? ""))
+                }
+            }
+
+            if let camera = cameraText {
+                Section("Camera") {
+                    Text(camera)
+                    if let lens = item.media.lensModel, !lens.isEmpty {
+                        Text(lens).foregroundStyle(.secondary)
+                    }
+                    if let exposure = Self.exposureText(of: item.media) {
+                        Text(exposure).foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            if let keywords = item.media.marks?.keywords, !keywords.isEmpty {
+                Section("Keywords") {
+                    Text(keywords.joined(separator: ", "))
+                }
+            }
+
+            if let place = Self.place(of: item.media) {
+                Section("Place") {
+                    Map(initialPosition: .region(MKCoordinateRegion(center: place, latitudinalMeters: 3000, longitudinalMeters: 3000))) {
+                        Marker(item.media.fileName, coordinate: place)
+                    }
+                    .frame(height: 220)
+                    .listRowInsets(EdgeInsets())
+                }
             }
         }
     }

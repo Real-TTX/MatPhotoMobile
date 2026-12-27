@@ -71,6 +71,8 @@ struct RemoteImage: View {
                 Image(uiImage: image)
                     .resizable()
                     .aspectRatio(contentMode: contentMode)
+                    // (it is larger than the square it fills: a tap at the edge went to the photo beside it. The shape of a tile is what is tapped)
+                    .allowsHitTesting(false)
             } else {
                 Rectangle()
                     .fill(Color(.secondarySystemFill))
@@ -89,6 +91,8 @@ struct ThumbnailTile: View {
     let api: PhotoAPI
     /// An album or a list shows its rejected photos dimmed (MatPhoto's web does the same).
     var dimRejected = false
+    /// How long a video is. Not on a small tile while photos are chosen: the time would lie on the mark.
+    var showsLength = true
 
     /// What VoiceOver says of a photo: what it is and when it was taken, and the marks a tile shows.
     static func spoken(_ item: PhotoItem) -> String {
@@ -130,7 +134,7 @@ struct ThumbnailTile: View {
                 if item.media.isVideo {
                     HStack(spacing: 3) {
                         Image(systemName: "play.fill")
-                        if let duration = item.media.duration {
+                        if showsLength, let duration = item.media.duration {
                             Text(Duration.milliseconds(duration).formatted(.time(pattern: duration >= 3_600_000 ? .hourMinuteSecond : .minuteSecond)))
                         }
                     }
@@ -140,6 +144,8 @@ struct ThumbnailTile: View {
                     .padding(4)
                 }
             }
+            // (a tile stays as large as it is: with larger letters its marks lay over one another)
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
             .contentShape(Rectangle())
     }
 }
@@ -162,6 +168,7 @@ struct AuthImage: View {
                 Image(uiImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
+                    .allowsHitTesting(false)
             } else {
                 Rectangle()
                     .fill(Color(.secondarySystemFill))
@@ -191,6 +198,7 @@ struct FaceImage: View {
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
+        .contentShape(Circle())
     }
 
     /// The picture of a face. Its key is a mere number (`ImagePipeline.forgetFaces`).

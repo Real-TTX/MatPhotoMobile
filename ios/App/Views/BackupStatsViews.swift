@@ -9,6 +9,7 @@ struct BackupEstimateCard: View {
     var working = false
     /// Whether it says that the app sees only the selected photos (the backup page does so itself, with the way to the settings).
     var namesLimit = true
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -80,8 +81,11 @@ struct BackupEstimateCard: View {
 
     /// The share done with the numbers and the speed.
     private var share: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
+        // (large letters: below one another, "backed up" was broken in two beside the percent)
+        let large = typeSize.isAccessibilitySize
+        let line = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+        return VStack(alignment: .leading, spacing: 8) {
+            line {
                 Text(estimate.fraction.backupPercent)
                     .font(.system(.largeTitle, design: .rounded).weight(.bold))
                     .foregroundStyle(MatTheme.orchidText)
@@ -93,9 +97,9 @@ struct BackupEstimateCard: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                Spacer()
+                if !large { Spacer() }
                 if let speed = estimate.speed, estimate.pending > 0 {
-                    VStack(alignment: .trailing, spacing: 0) {
+                    VStack(alignment: large ? .leading : .trailing, spacing: 0) {
                         Text(Self.speed(speed))
                             .font(.subheadline.monospacedDigit().weight(.semibold))
                         Text(estimate.live ? String(localized: "now") : String(localized: "usually"))
@@ -160,6 +164,7 @@ struct BackupStatsSections: View {
     @State private var range = 14
     @State private var measure = BackupMeasure.photos
     @State private var chosen: Date?
+    @Environment(\.dynamicTypeSize) private var typeSize
     private var status: BackupStatus { BackupStatus.shared }
 
     private var days: [BackupDay] {
@@ -263,6 +268,12 @@ struct BackupStatsSections: View {
         }
     }
 
+    /// With large letters fewer days are named: their dates lay over one another.
+    private var daysBetweenMarks: Int {
+        let large = typeSize.isAccessibilitySize
+        return range > 14 ? (large ? 14 : 7) : range > 7 ? (large ? 5 : 2) : (large ? 3 : 1)
+    }
+
     private var chosenDay: BackupDay? {
         guard let chosen else { return nil }
         let key = BackupStats.key(of: chosen)
@@ -298,7 +309,7 @@ struct BackupStatsSections: View {
             .chartForegroundStyleScale([Self.appOpen: Color.whileOpen, Self.background: MatTheme.orchidText])
             .chartLegend(position: .bottom, alignment: .leading)
             .chartXAxis {
-                AxisMarks(values: .stride(by: .day, count: range > 14 ? 7 : range > 7 ? 2 : 1)) { _ in
+                AxisMarks(values: .stride(by: .day, count: daysBetweenMarks)) { _ in
                     AxisGridLine()
                     AxisValueLabel(format: .dateTime.day().month(.defaultDigits), centered: true)
                 }

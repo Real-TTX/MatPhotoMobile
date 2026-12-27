@@ -98,6 +98,7 @@ targets:
       - path: Shared
       # the choice of an album is the one of the app
       - path: App/Views/AlbumPicker.swift
+      - path: App/Views/PageBar.swift
     dependencies:
       - package: MatKit
     info:

@@ -9,6 +9,7 @@ final class IPadScreenshotTests: IPadScreenshotCase {
 
     override func setUpWithError() throws {
         try super.setUpWithError()
+        _ = XCUIApplication.noWaitForCrashReports
         try XCTSkipIf((environment["MATPHOTO_SERVER"] ?? "").isEmpty || (environment["MATPHOTO_TOKEN"] ?? "").isEmpty, "no MatPhoto to show")
     }
 
@@ -36,7 +37,7 @@ final class IPadScreenshotTests: IPadScreenshotCase {
     func test4OpenedFromTheSearchAndTurned() throws {
         let app = launch("light")
         app.launchArguments += ["-timeline.columns", "2"]
-        app.launch()
+        app.launch(for: self)
         XCUIDevice.shared.orientation = .landscapeLeft
         expect(tile(app), in: app, "ipad-12-found-album-across", timeout: 60)
         let search = app.searchFields.firstMatch

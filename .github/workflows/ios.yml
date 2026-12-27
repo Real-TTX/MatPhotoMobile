@@ -23,7 +23,7 @@ jobs:
       - name: MatPhoto (simulator)
         run: bash scripts/build.sh test
       - name: Screens without a server
-        run: bash scripts/build.sh screenshots
+        run: SCREENSHOT_ONLY="-skip-testing:MatPhotoUITests/LayoutTests -skip-testing:MatPhotoUITests/LayoutDarkTests" bash scripts/build.sh screenshots  # those take longer than the job may: on the Mac mini (CLAUDE.md)
       - uses: actions/upload-artifact@v4
         if: always()
         with:

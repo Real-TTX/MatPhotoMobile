@@ -9,7 +9,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: ""
@@ -98,6 +98,7 @@ targets:
       - path: Shared
       # the choice of an album is the one of the app
       - path: App/Views/AlbumPicker.swift
+      - path: App/Views/PageBar.swift
     dependencies:
       - package: MatKit
     info:

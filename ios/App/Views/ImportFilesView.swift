@@ -76,6 +76,8 @@ struct ImportFilesView: View {
                                                newAlbum: { naming = [entry.item.id] })
                             }
                         }
+                        // (one button: its mark was a second one on it)
+                        .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("importTile")
                         .accessibilityAddTraits(selection.contains(entry.item.id) ? [.isButton, .isSelected] : .isButton)
                 }
@@ -85,6 +87,8 @@ struct ImportFilesView: View {
         .background(Color(.systemGroupedBackground))
         .navigationTitle(selecting ? (selection.count == 1 ? String(localized: "1 selected") : String(localized: "\(selection.count) selected")) : title)
         .navigationBarTitleDisplayMode(.inline)
+        .solidBar()
+        .bottomButtons(selecting) { bar(entries) }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button(selecting ? "Done" : "Select") {
@@ -96,13 +100,9 @@ struct ImportFilesView: View {
 
             if selecting {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(selection.count == entries.count ? String(localized: "Deselect all") : String(localized: "Select all")) {
+                    ChooseAllButton(all: selection.count == entries.count, short: !wide) {
                         selection = selection.count == entries.count ? [] : Set(entries.map(\.item.id))
                     }
-                }
-
-                ToolbarItemGroup(placement: .bottomBar) {
-                    bar(entries)
                 }
             }
         }
@@ -329,6 +329,7 @@ private extension View {
     /// A row of the card above the files.
     func row() -> some View {
         padding(.horizontal, 16)
+            .padding(.vertical, 6)
             .frame(minHeight: 44)
     }
 }

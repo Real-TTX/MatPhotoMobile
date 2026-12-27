@@ -89,6 +89,7 @@ struct SettingsView: View {
             }
             .matReadableWidth()
             .navigationTitle("Settings")
+            .pageBar()
             .task {
                 cacheSize = await ImagePipeline.shared.diskSize()
             }
@@ -122,11 +123,13 @@ struct SettingsView: View {
 
 /// "Über": the app and its version, what becomes of the data, and the pages of the maker (App Store Connect has the same addresses).
 struct AboutView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         Form {
             Section {
                 LabeledContent("App") {
-                    VStack(alignment: .trailing, spacing: 2) {
+                    VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 2) {
                         Text(verbatim: "MatPhoto iOS")
                         Text("for iPhone and iPad")
                             .font(.footnote)
@@ -157,6 +160,7 @@ struct AboutView: View {
         .matReadableWidth()
         .navigationTitle("About")
         .navigationBarTitleDisplayMode(.inline)
+        .solidBar()
     }
 }
 
@@ -185,8 +189,11 @@ struct ConnectionRow: View {
     let connection: Connection
     var shown = false
     var stop: BackupStop?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        // (large letters: the mark below, a long name was six lines beside it)
+        let large = typeSize.isAccessibilitySize
         HStack(spacing: 12) {
             Image(systemName: connection.kind == .matphoto ? "photo.stack" : "externaldrive.connected.to.line.below")
                 .foregroundStyle(MatTheme.orchidText)
@@ -202,16 +209,19 @@ struct ConnectionRow: View {
                     Text(connection.kind == .matphoto ? "MatPhoto · \(connection.detail)" : "NAS · \(connection.detail)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(large ? 2 : 1)
                 }
+                if shown, large { mark }
             }
             Spacer()
-            if shown {
-                Text("Shown")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            if shown, !large { mark }
         }
+    }
+
+    private var mark: some View {
+        Text("Shown")
+            .font(.caption)
+            .foregroundStyle(.secondary)
     }
 }
 
@@ -392,15 +402,17 @@ struct ConnectionView: View {
         .namesTargets { targets = BackupTargets.all() }
         .navigationTitle(current.name)
         .navigationBarTitleDisplayMode(.inline)
+        .solidBar()
         .onAppear { name = current.name }
         // (the page of a NAS changes its name too)
         .onChange(of: current.name) { _, fresh in name = fresh }
         .onDisappear(perform: rename)
-        .confirmationDialog(String(localized: "Disconnect “\(current.name)”?"), isPresented: $confirmRemove, titleVisibility: .visible) {
+        .alert(String(localized: "Disconnect “\(current.name)”?"), isPresented: $confirmRemove) {
             Button("Disconnect", role: .destructive) {
                 model.remove(current)
                 dismiss()
             }
+            Button("Cancel", role: .cancel) {}
         } message: {
             Text(current.kind == .matphoto
                  ? String(localized: "Its backup stops and what is kept on this iPhone for viewing is removed. Your photos in MatPhoto stay.")

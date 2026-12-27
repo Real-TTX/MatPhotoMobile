@@ -86,6 +86,7 @@ struct SignInView<Extra: View>: View {
             .matReadableWidth()
             .navigationTitle(onDone == nil ? Text(verbatim: "") : Text("Connect server"))
             .navigationBarTitleDisplayMode(.inline)
+            .solidBar()
             .toolbar {
                 if let onDone {
                     ToolbarItem(placement: .cancellationAction) {

@@ -189,19 +189,21 @@ struct BackupHistoryView: View {
         .matReadableWidth()
         .navigationTitle("Details")
         .navigationBarTitleDisplayMode(.inline)
+        .solidBar()
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button("Clear") { confirmClear = true }
                     .disabled(status.history.isEmpty)
             }
         }
-        .confirmationDialog("Clear the history?", isPresented: $confirmClear, titleVisibility: .visible) {
+        .alert("Clear the history?", isPresented: $confirmClear) {
             Button("Clear", role: .destructive) {
                 BackupHistory.shared.clear()
                 BackupStats.shared.clear()
                 status.history = []
                 status.statsVersion += 1
             }
+            Button("Cancel", role: .cancel) {}
         } message: {
             Text("What was backed up stays backed up; only the list of runs and the numbers per day go.")
         }

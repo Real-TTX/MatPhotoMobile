@@ -8,6 +8,7 @@ final class WidgetScreenshotTests: XCTestCase {
     private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 
     override func setUp() {
+        _ = XCUIApplication.noWaitForCrashReports
         continueAfterFailure = false
     }
 
@@ -18,7 +19,7 @@ final class WidgetScreenshotTests: XCTestCase {
         for (name, value) in environment where name.hasPrefix("MATPHOTO_") {
             app.launchEnvironment[name] = value
         }
-        app.launch()
+        app.launch(for: self)
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "tile").firstMatch.waitForExistence(timeout: 60), "no photos")
         // the feed after the sync, then the pictures it names
         sleep(25)
@@ -67,12 +68,11 @@ final class WidgetScreenshotTests: XCTestCase {
                 }
                 app.launchEnvironment["MATPHOTO_WIDGET_GALLERY"] = "\(page)"
                 app.launchEnvironment["MATPHOTO_APPEARANCE"] = look
-                app.launch()
+                app.launch(for: self)
                 // the feed of the widgets once the app has synced (the gallery reads it every two seconds), then its pictures
                 XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "widgetGallery").firstMatch.waitForExistence(timeout: 90), "no feed")
                 sleep(page == 1 && look == "light" ? 20 : 6)
                 shot("gallery-\(page)-\(look)")
-                app.terminate()
             }
         }
     }
@@ -85,7 +85,7 @@ final class WidgetScreenshotTests: XCTestCase {
         for (name, value) in environment where name.hasPrefix("MATPHOTO_") {
             app.launchEnvironment[name] = value
         }
-        app.launch()
+        app.launch(for: self)
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "tile").firstMatch.waitForExistence(timeout: 60), "no photos")
         // the feed with the people, keywords and lists to choose from
         sleep(20)

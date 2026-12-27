@@ -422,6 +422,7 @@ struct ShareView: View {
             }
             .navigationTitle("MatPhoto")
             .navigationBarTitleDisplayMode(.inline)
+            .solidBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     if model.phase != .done {

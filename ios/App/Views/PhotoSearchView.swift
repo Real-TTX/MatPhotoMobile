@@ -14,6 +14,9 @@ struct PhotoSearchView: View {
     /// The places, countries and people MatPhoto knows (nothing from an older one, or without a connection).
     @State private var places: [ExploreCard] = []
     @State private var people: [Person] = []
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// How wide the words below a hit are: with large letters the date of an album was broken in two.
+    @ScaledMetric(relativeTo: .caption) private var words: CGFloat = 84
 
     private struct Question: Equatable {
         let text: String
@@ -113,13 +116,14 @@ struct PhotoSearchView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                 Text(name)
                     .font(.caption.weight(.medium))
-                    .lineLimit(2)
+                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
                 Text(kind)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
             .multilineTextAlignment(.leading)
-            .frame(width: 84, alignment: .leading)
+            .frame(width: min(150, max(84, words)), alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -131,7 +135,7 @@ extension View {
     /// The search field of Photos. The buttons of the page stay beside it: the hits can be chosen too.
     @ViewBuilder
     func photoSearch(_ text: Binding<String>) -> some View {
-        let page = searchable(text: text, prompt: Text("Name, album, place, person …"))
+        let page = pageSearch(text, prompt: Text("Name, album, place, person …"), largeTitle: true)
         if #available(iOS 17.1, *) {
             page.searchPresentationToolbarBehavior(.avoidHidingContent)
         } else {

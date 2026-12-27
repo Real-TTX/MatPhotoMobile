@@ -8,6 +8,7 @@ final class BackupScreenshotTests: XCTestCase {
     private var suffix: String { environment["MATPHOTO_APPEARANCE"] == "dark" ? "-dark" : "" }
 
     override func setUp() {
+        _ = XCUIApplication.noWaitForCrashReports
         continueAfterFailure = false
     }
 
@@ -23,7 +24,7 @@ final class BackupScreenshotTests: XCTestCase {
         for (name, value) in more { app.launchEnvironment[name] = value }
         // (the question of iOS would lie over the page)
         app.launchEnvironment["MATPHOTO_NO_QUESTIONS"] = "1"
-        app.launch()
+        app.launch(for: self)
         if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
         return app
     }
@@ -85,7 +86,6 @@ final class BackupScreenshotTests: XCTestCase {
                 shot(app, "b06-review-album-menu")
             }
         }
-        app.terminate()
     }
 
     private func tapShown(_ buttons: XCUIElementQuery) {
@@ -134,7 +134,6 @@ final class BackupScreenshotTests: XCTestCase {
         open(app, "backup", 3)
         sleep(2)
         shot(app, "b35-backup-stopped")
-        app.terminate()
     }
 
     /// "Other album …" of a group opens the albums, and the one chosen is its album then.
@@ -168,7 +167,6 @@ final class BackupScreenshotTests: XCTestCase {
         app.buttons["addTarget"].tap()
         sleep(3)
         shot(app, "b11-setup-differently")
-        app.terminate()
     }
 
     /// The page with a target (of a server out of reach, with made-up numbers), its settings, its details, the page of the target.
@@ -196,6 +194,5 @@ final class BackupScreenshotTests: XCTestCase {
         details.tap()
         sleep(1)
         shot(app, "b23-details")
-        app.terminate()
     }
 }

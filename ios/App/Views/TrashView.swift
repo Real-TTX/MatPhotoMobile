@@ -55,6 +55,16 @@ struct TrashView: View {
         }
         .navigationTitle(String(localized: "Trash of \(lib.name)"))
         .navigationBarTitleDisplayMode(.inline)
+        .solidBar()
+        .bottomButtons(hasBottomBar) {
+            if editMode.isEditing {
+                Button("Restore") { restore(Array(selection)) }
+                    .disabled(selection.isEmpty || working)
+            }
+            Spacer()
+            Button("Empty trash", role: .destructive, action: askToEmpty)
+                .disabled(working)
+        }
         .toolbar {
             if hasBottomBar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -63,15 +73,6 @@ struct TrashView: View {
                         selection = []
                     }
                     .disabled(working)
-                }
-                ToolbarItemGroup(placement: .bottomBar) {
-                    if editMode.isEditing {
-                        Button("Restore") { restore(Array(selection)) }
-                            .disabled(selection.isEmpty || working)
-                    }
-                    Spacer()
-                    Button("Empty trash", role: .destructive, action: askToEmpty)
-                        .disabled(working)
                 }
             }
         }
@@ -86,10 +87,11 @@ struct TrashView: View {
             if count == nil && loaded { Task { await load() } }
         }
         .refreshable { await load() }
-        .confirmationDialog("Empty the trash?", isPresented: $confirmEmpty, titleVisibility: .visible) {
+        .alert("Empty the trash?", isPresented: $confirmEmpty) {
             Button("Delete \(items.count) photos for good", role: .destructive) {
                 run { try await library.emptyTrash(of: lib.id, items) }
             }
+            Button("Cancel", role: .cancel) {}
         } message: {
             Text("They are deleted from the storage. This cannot be undone.")
         }

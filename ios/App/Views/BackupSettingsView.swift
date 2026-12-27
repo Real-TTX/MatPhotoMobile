@@ -85,6 +85,7 @@ struct BackupSettingsView: View {
         .matReadableWidth()
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
+        .solidBar()
         .task { await look() }
         .onChange(of: phase) { _, phase in
             if phase == .active { Task { await look() } }

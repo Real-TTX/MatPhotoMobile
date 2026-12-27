@@ -70,6 +70,7 @@ struct AlbumPicker: View {
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search albums"))
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
+            .solidBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }

@@ -11,7 +11,21 @@ export const common = {
 
 What to try: "Photos", "Albums" and "Explore" show the library; a tap on a photo opens it, the info button shows its place, camera and stars. "Backup" copies the photos of the iPhone to the server: choose the library "Familie" and tap "Back up now". Please use photos that may be seen by others, because everybody with the demo account sees them.
 
-The demo server is ours and cannot be reached from there to anything else. Access to the photos is asked for only when somebody sets up the backup; they go to the connected server or NAS and nowhere else. The local network is used only when somebody connects a server or a NAS at home.`,
+The demo server is ours and cannot be reached from there to anything else. Access to the photos is asked for only when somebody sets up the backup; they go to the connected server or NAS and nowhere else. The local network is used only when somebody connects a server or a NAS at home.
+
+ABOUT THE APP (the questions of guideline 2.1)
+
+Purpose and audience: for people and families who keep their photos on a server or a NAS of their own instead of in a cloud. The app shows and sorts that library and backs up the photos of the iPhone.
+
+Account: none can be made in the app. An account on a MatPhoto server is given by the person who runs that server.
+
+External services: none of ours. The app talks only to the MatPhoto server or the NAS the person connects; the map of a photo is Apple Maps. If the person who runs the server switches it on, faces are grouped on that server itself, without a cloud. No payment, no advertising, no analytics.
+
+Regions: the same functions in all countries; English and German.
+
+Regulated industry, protected material: none. The photos on the demo server are free stock photos.
+
+In-app purchases: none. The app is free.`,
 };
 
 export const texts = {

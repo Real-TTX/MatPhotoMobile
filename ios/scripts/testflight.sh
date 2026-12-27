@@ -112,7 +112,7 @@ fi
 # what ships: every bundle with its privacy manifest, one build number, none of the DEBUG hooks of the tests
 main=build/$app.xcarchive/Products/Applications/$app.app
 bundles=("$main")
-bundles+=("$main/PlugIns/MatPhotoShare.appex" "$main/PlugIns/MatPhotoWidgets.appex"); hooks='MATPHOTO_(TOKEN|SERVER|RESET)'
+bundles+=("$main/PlugIns/MatPhotoShare.appex" "$main/PlugIns/MatPhotoWidgets.appex"); hooks='MATPHOTO_(TOKEN|SERVER|RESET|SECOND)'
 for bundle in "${bundles[@]}"; do
   [ -f "$bundle/PrivacyInfo.xcprivacy" ] || { echo "no PrivacyInfo.xcprivacy in $bundle" >&2; exit 1; }
   plutil -lint -s "$bundle/PrivacyInfo.xcprivacy"

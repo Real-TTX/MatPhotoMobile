@@ -61,7 +61,8 @@ struct PhotoBrowser<Header: View>: View {
         ScrollViewReader { proxy in
             ScrollView {
                 header()
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: shownColumns), spacing: 2, pinnedViews: [.sectionHeaders]) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: shownColumns), spacing: 2, pinnedViews: selecting ? [] : [.sectionHeaders]) {
+                    // (while choosing the header of a day is a button: pinned it would lie over the tiles, which are buttons, too)
                     ForEach(sections) { section in
                         Section {
                             ForEach(section.items) { item in
@@ -120,25 +121,22 @@ struct PhotoBrowser<Header: View>: View {
                 if adding == nil {
                     ToolbarItem(placement: .topBarLeading) {
                         let all = chosen.count == sections.reduce(0) { $0 + $1.items.count }
-                        Button(all ? "Clear selection" : "Select all") {
+                        ChooseAllButton(all: all, short: !wide) {
                             selection = all ? [] : Set(sections.flatMap { $0.items.map(\.id) })
                         }
                         .accessibilityIdentifier("selectAll")
                     }
                 }
-
-                ToolbarItemGroup(placement: .bottomBar) {
-                    if let adding {
-                        Spacer()
-                        Button("Add") { adding.add(chosen.items) }
-                            .fontWeight(.semibold)
-                            .disabled(chosen.count == 0)
-                            .accessibilityIdentifier("addPhotos")
-                        Spacer()
-                    } else {
-                        actions(chosen)
-                    }
-                }
+            }
+        }
+        .bottomButtons(selecting, Color(.systemBackground)) {
+            if let adding {
+                Button("Add") { adding.add(chosen.items) }
+                    .fontWeight(.semibold)
+                    .disabled(chosen.count == 0)
+                    .accessibilityIdentifier("addPhotos")
+            } else {
+                actions(chosen)
             }
         }
         .toolbar(selecting ? .hidden : .visible, for: .tabBar)
@@ -206,7 +204,7 @@ struct PhotoBrowser<Header: View>: View {
     // MARK: - a photo
 
     private func tile(_ item: PhotoItem) -> some View {
-        ThumbnailTile(item: item, api: api, dimRejected: dimRejected)
+        ThumbnailTile(item: item, api: api, dimRejected: dimRejected, showsLength: !selecting || width / CGFloat(max(shownColumns, 1)) >= 80)
             .overlay(alignment: .bottomLeading) {
                 if selecting {
                     SelectionMark(on: selection.contains(item.id))
@@ -526,6 +524,9 @@ struct SelectionMark: View {
             .foregroundStyle(.white, on ? MatTheme.orchid : .clear)
             .shadow(radius: 2)
             .padding(5)
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            // (the tile says whether it is chosen)
+            .accessibilityHidden(true)
     }
 }
 
@@ -584,5 +585,19 @@ struct PhotoDragSource: ViewModifier {
             return task.progress
         }
         return provider
+    }
+}
+
+/// "Select all" while photos are chosen. A short word on the phone: the number of those chosen stands beside it, with large letters it had no room at all.
+struct ChooseAllButton: View {
+    let all: Bool
+    let short: Bool
+    let action: () -> Void
+
+    var body: some View {
+        let words = all ? String(localized: "Clear selection") : String(localized: "Select all")
+        let word = all ? String(localized: "None (chosen)", defaultValue: "None") : String(localized: "All")
+        Button(short ? word : words, action: action)
+            .accessibilityLabel(Text(verbatim: words))
     }
 }

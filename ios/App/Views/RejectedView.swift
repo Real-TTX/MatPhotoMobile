@@ -26,6 +26,7 @@ struct RejectedView: View {
         }
         .navigationTitle("Rejected")
         .navigationBarTitleDisplayMode(.inline)
+        .solidBar(Color(.systemBackground))
         .refreshable { await library.sync() }
     }
 

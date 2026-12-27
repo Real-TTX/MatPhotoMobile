@@ -33,7 +33,7 @@ struct TimelineView: View {
             .waitingLine()
             .libraryBanner(library)
             .navigationTitle(library.filterName ?? String(localized: "Photos"))
-            .navigationBarTitleDisplayMode(choosing ? .inline : .automatic)
+            .pageBar(Color(.systemBackground), title: choosing ? .inline : .automatic)
             .toolbar {
                 // only when there is something to show: an empty item still draws its round button
                 if !choosing && (LibrarySwitcher.useful(library, model) || library.isSyncing) {
@@ -99,19 +99,24 @@ struct DayHeader: View {
     var mark: DayMark?
 
     var body: some View {
-        if let mark {
-            Button(action: mark.tap) { row(mark) }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text(verbatim: Self.title(of: section)))
-                .accessibilityHint(Text("Select this day"))
-                .accessibilityAddTraits(mark.on ? .isSelected : [])
-                .accessibilityIdentifier("dayMark")
-        } else {
-            row(nil)
+        HStack(spacing: 0) {
+            if let mark {
+                // (as wide as its words: with the ground of the line it reached below the sidebar)
+                Button(action: mark.tap) { title(mark) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(verbatim: Self.title(of: section)))
+                    .accessibilityHint(Text("Select this day"))
+                    .accessibilityAddTraits(mark.on ? .isSelected : [])
+                    .accessibilityIdentifier("dayMark")
+            } else {
+                title(nil)
+            }
+            Spacer(minLength: 0)
         }
+        .background(.bar)
     }
 
-    private func row(_ mark: DayMark?) -> some View {
+    private func title(_ mark: DayMark?) -> some View {
         HStack(spacing: 8) {
             if let mark {
                 Image(systemName: mark.on ? "checkmark.circle.fill" : "circle")
@@ -120,12 +125,10 @@ struct DayHeader: View {
             }
             Text(Self.title(of: section))
                 .font(.subheadline.weight(.semibold))
-            Spacer()
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .contentShape(Rectangle())
-        .background(.bar)
     }
 
     /// "Today", "Yesterday", "Thu 24 December", with the year when it is another one. Today is the day it is here; which day the photos are of has no zone.

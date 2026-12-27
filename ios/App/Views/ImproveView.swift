@@ -121,6 +121,7 @@ struct ImproveView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var model: ImproveModel
+    @ScaledMetric(relativeTo: .caption2) private var lookWords: CGFloat = 92
     @State private var compares = false
     /// Where the line between before and after is, over the width of the photo.
     @State private var split: CGFloat = 0.5
@@ -155,7 +156,12 @@ struct ImproveView: View {
             .background(Color.black)
             .navigationTitle("Improve")
             .navigationBarTitleDisplayMode(.inline)
+            .solidBar(.black)
             .toolbar { bar }
+            .alert("Discard the changes?", isPresented: $askingToDiscard) {
+                Button("Discard", role: .destructive) { dismiss() }
+                Button("Cancel", role: .cancel) {}
+            }
         }
         .preferredColorScheme(.dark)
         .task { await open() }
@@ -177,9 +183,6 @@ struct ImproveView: View {
             .disabled(saving)
             .keyboardShortcut(.cancelAction)
             .accessibilityIdentifier("cancelImprove")
-            .confirmationDialog("Discard the changes?", isPresented: $askingToDiscard, titleVisibility: .visible) {
-                Button("Discard", role: .destructive) { dismiss() }
-            }
         }
         ToolbarItem(placement: .confirmationAction) {
             if saving {
@@ -295,6 +298,8 @@ struct ImproveView: View {
 
     private func looks(small: Bool) -> some View {
         let width: CGFloat = small ? 64 : 92
+        // (large letters: two lines of its name have room below the picture)
+        let words = min(132, max(width, lookWords))
         return ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: 10) {
@@ -324,7 +329,7 @@ struct ImproveView: View {
                                         .foregroundStyle(isWorn ? .white : Color(white: 0.75))
                                         .multilineTextAlignment(.center)
                                         .lineLimit(2, reservesSpace: true)
-                                        .frame(width: width)
+                                        .frame(width: words)
                                 }
                             }
                             .contentShape(Rectangle())
@@ -342,7 +347,9 @@ struct ImproveView: View {
             }
             .scrollIndicators(.hidden)
         }
-        .frame(height: small ? 72 : 118)
+        // (as high as its names need: with large letters the second line lay below the sliders)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(minHeight: small ? 72 : 118)
         .disabled(saving)
     }
 

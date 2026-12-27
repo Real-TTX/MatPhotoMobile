@@ -48,6 +48,7 @@ struct BackupView: View {
             }
             .matReadableWidth()
             .navigationTitle("Backup")
+            .pageBar()
             .namesTargets { targets = BackupTargets.all() }
             .onAppear(perform: refresh)
             .onChange(of: phase) { _, phase in
@@ -557,6 +558,7 @@ struct BackupTargetView: View {
         .matReadableWidth()
         .navigationTitle(connection?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
+        .solidBar()
         .onAppear(perform: load)
         .task { await loadLibraries() }
         .sheet(isPresented: $reconnecting) {
@@ -572,14 +574,14 @@ struct BackupTargetView: View {
             reconnecting = false
             changingNAS = false
         }
-        .confirmationDialog("Which photos?", isPresented: $askScope, titleVisibility: .visible) {
+        .alert("Which photos?", isPresented: $askScope) {
             Button("All photos of this iPhone") { enable(since: nil) }
             Button("Only photos taken from now on") { enable(since: Date()) }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("What is there already is not backed up again.")
         }
-        .confirmationDialog("Remove this target?", isPresented: $confirmRemove, titleVisibility: .visible) {
+        .alert("Remove this target?", isPresented: $confirmRemove) {
             Button("Remove target", role: .destructive) {
                 // (the setting first: a look at the targets in between would start it again)
                 BackupTargets.remove(targetID)
@@ -587,6 +589,7 @@ struct BackupTargetView: View {
                 changed()
                 dismiss()
             }
+            Button("Cancel", role: .cancel) {}
         }
         .alert("That did not work", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK", role: .cancel) {}
@@ -838,13 +841,14 @@ struct AddTargetView: View {
             .matReadableWidth()
             .navigationTitle("Add a target")
             .navigationBarTitleDisplayMode(.inline)
+            .solidBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", action: onDone)
                 }
             }
             .task(id: model.matphotos.map(\.id)) { await libraries.load(model.matphotos) }
-            .confirmationDialog("Which photos?", isPresented: Binding(get: { chosen != nil }, set: { if !$0 { chosen = nil } }), titleVisibility: .visible) {
+            .alert("Which photos?", isPresented: Binding(get: { chosen != nil }, set: { if !$0 { chosen = nil } })) {
                 Button("All photos of this iPhone") { add(since: nil) }
                 Button("Only photos taken from now on") { add(since: Date()) }
                 Button("Cancel", role: .cancel) { chosen = nil }

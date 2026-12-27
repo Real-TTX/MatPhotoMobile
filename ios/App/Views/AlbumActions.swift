@@ -80,13 +80,14 @@ private struct AlbumActions: ViewModifier {
             .sheet(item: $action.merging) { album in
                 AlbumPicker(merging: album, of: library) { library.startMerge(album, into: $0) }
             }
-            .confirmationDialog(String(localized: "Move “\(action.trashing?.name ?? "")” to the trash?"),
-                                isPresented: Binding(get: { action.trashing != nil }, set: { if !$0 { action.trashing = nil } }), titleVisibility: .visible) {
+            .alert(String(localized: "Move “\(action.trashing?.name ?? "")” to the trash?"),
+                   isPresented: Binding(get: { action.trashing != nil }, set: { if !$0 { action.trashing = nil } })) {
                 Button("Move to trash", role: .destructive) {
                     guard let album = action.trashing else { return }
                     action.trashing = nil
                     run { try await library.trashAlbum(album) }
                 }
+                Button("Cancel", role: .cancel) { action.trashing = nil }
             } message: {
                 Text("The folder goes with all its photos and the albums in it into the trash folder of its storage.")
             }
@@ -151,6 +152,7 @@ struct AddPhotosView: View {
             }
             .navigationTitle(album.name)
             .navigationBarTitleDisplayMode(.inline)
+            .solidBar(Color(.systemBackground))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -184,6 +186,7 @@ struct TrashesView: View {
             }
             .navigationTitle("Trash")
             .navigationBarTitleDisplayMode(.inline)
+            .solidBar()
             .task { await library.countTrash() }
         }
     }

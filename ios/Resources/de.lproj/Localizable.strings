@@ -686,11 +686,11 @@
 "Merge into …" = "Zusammenführen mit …";
 "Select all" = "Alle auswählen";
 "Clear selection" = "Auswahl aufheben";
+"None (chosen)" = "Keine";
 "Select photos" = "Fotos auswählen";
 "Select this day" = "Diesen Tag auswählen";
 "Favorite these" = "Zu den Favoriten";
 "Not a favorite any more" = "Kein Favorit mehr";
-"Deselect all" = "Keine auswählen";
 "Clean up · %lld" = "Aussortieren · %lld";
 "Import rules" = "Importregeln";
 "Import rules: %@" = "Importregeln: %@";

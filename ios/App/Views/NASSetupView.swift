@@ -206,8 +206,9 @@ struct NASSetupView: View {
                 }
             }
             .matReadableWidth()
-            .navigationTitle(isNew ? String(localized: "Connect NAS") : current.name)
+            .navigationTitle(isNew ? String(localized: "NAS") : current.name)
             .navigationBarTitleDisplayMode(.inline)
+            .solidBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", action: onCancel)
@@ -411,6 +412,8 @@ struct NASFolderPicker: View {
             }
         }
         .navigationTitle(path.isEmpty ? account.share : (path.split(separator: "/").last.map(String.init) ?? path))
+        .navigationBarTitleDisplayMode(.inline)
+        .solidBar()
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {

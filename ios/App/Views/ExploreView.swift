@@ -57,6 +57,7 @@ struct ExploreView: View {
             }
             .libraryBanner(library)
             .navigationTitle("Explore")
+            .pageBar(Color(.systemBackground))
             .refreshable {
                 await library.sync()
                 await load()
@@ -131,6 +132,7 @@ struct PeopleRow: View {
     let people: [Person]
     let library: PhotoLibrary
     let api: PhotoAPI
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -152,9 +154,11 @@ struct PeopleRow: View {
                                 Text(person.title)
                                     .font(.caption)
                                     .foregroundStyle(person.name == nil ? .secondary : .primary)
-                                    .lineLimit(1)
-                                    .frame(width: 80)
+                                    .multilineTextAlignment(.center)
+                                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                                    .frame(width: typeSize.isAccessibilitySize ? 128 : 80)
                             }
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("person")
@@ -258,13 +262,14 @@ struct CardRow: View {
     }
 }
 
-/// Every card of a part of Explore in a grid – all places, all cameras … –, with a search when there are many.
+/// Every card of a part of Explore in a grid – all places, all cameras … –, with a search.
 struct ExploreAllView: View {
     let section: ExploreSection
     let library: PhotoLibrary
     let api: PhotoAPI
     @State private var cards: [ExploreCard]
     @State private var search = ""
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(section: ExploreSection, cards: [ExploreCard], library: PhotoLibrary, api: PhotoAPI) {
         self.section = section
@@ -282,7 +287,9 @@ struct ExploreAllView: View {
     var body: some View {
         let shown = shown
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 180), spacing: 12, alignment: .top)], alignment: .leading, spacing: 18) {
+            // (large letters: fewer cards beside each other, else hardly a name can be read)
+            let large = typeSize.isAccessibilitySize
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: large ? 150 : 104, maximum: large ? 240 : 180), spacing: 12, alignment: .top)], alignment: .leading, spacing: 18) {
                 ForEach(shown) { card in
                     NavigationLink {
                         ScopeView(card: card, library: library, api: api)
@@ -301,25 +308,12 @@ struct ExploreAllView: View {
             }
         }
         .navigationTitle(section.title)
-        .modifier(SearchWhenMany(many: cards.count > 12, text: $search))
+        .pageBar(Color(.systemBackground), title: .inline)
+        .pageSearch($search, prompt: Text("Search"))
         .task {
             // the row has only those with the most photos; a MatPhoto of before 8.12.2026 ignores all=true and answers them again
             guard section.isShortened, let all = try? await api.explore(all: true) else { return }
             cards = section.cards(of: all)
-        }
-    }
-}
-
-/// A search field only where there is enough to search.
-private struct SearchWhenMany: ViewModifier {
-    let many: Bool
-    @Binding var text: String
-
-    func body(content: Content) -> some View {
-        if many {
-            content.searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search"))
-        } else {
-            content
         }
     }
 }
@@ -330,8 +324,13 @@ struct ExploreCardView: View {
     let api: PhotoAPI
     /// The width of the card in a row; nil in a grid, as wide as its column.
     var width: CGFloat? = 140
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        let large = typeSize.isAccessibilitySize
+        let width = width.map { large ? $0 + 30 : $0 }
+        // (in a row every card is as high as the first: the lines are kept free)
+        let keepsLines = large && width != nil
         VStack(alignment: .leading, spacing: 4) {
             Color.clear
                 .aspectRatio(1, contentMode: .fit)
@@ -357,13 +356,16 @@ struct ExploreCardView: View {
                 }
             Text(card.title)
                 .font(.subheadline.weight(.medium))
-                .lineLimit(1)
+                .lineLimit(large ? 2 : 1, reservesSpace: keepsLines)
             Text([card.subtitle, String(localized: "\(card.count) photos")].compactMap { $0 }.joined(separator: " · "))
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .lineLimit(large ? 2 : 1, reservesSpace: keepsLines)
         }
+        .multilineTextAlignment(.leading)
         .frame(width: width, alignment: .leading)
+        // (the photo is larger than its square: a tap beside it opened the card next to it)
+        .contentShape(Rectangle())
     }
 
     /// The icons of MatPhoto's sprite as SF Symbols.
@@ -411,6 +413,7 @@ struct ScopeView: View {
         }
         .navigationTitle(card.title)
         .navigationBarTitleDisplayMode(.inline)
+        .solidBar(Color(.systemBackground))
         .task { await load() }
     }
 
@@ -450,6 +453,7 @@ struct PhotosOf: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .solidBar(Color(.systemBackground))
     }
 }
 
@@ -462,6 +466,7 @@ struct PeopleView: View {
     @State private var search = ""
     /// Counts the changes of the switch: each has the page load.
     @State private var switched = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var shown: [Person] {
         let words = search.trimmingCharacters(in: .whitespaces)
@@ -478,7 +483,7 @@ struct PeopleView: View {
         let parts = Self.parts(of: shown)
         ScrollView {
             // MatPhoto: columns of at least 96 points on a phone (`.md-people`)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 12, alignment: .top)], spacing: 20) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 150 : 96), spacing: 12, alignment: .top)], spacing: 20) {
                 cards(parts.shown)
 
                 if !parts.hidden.isEmpty {
@@ -513,7 +518,9 @@ struct PeopleView: View {
             }
         }
         .navigationTitle("People")
-        .modifier(SearchWhenMany(many: list.people.count > 12, text: $search))
+        .pageBar(Color(.systemBackground), title: .inline)
+        // (from the start, however few they are: with a field that came only once the people were read the bar, drawn down once, stayed as high as that)
+        .pageSearch($search, prompt: Text("Search"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -588,6 +595,7 @@ final class PeopleList {
 struct PersonCard: View {
     let person: Person
     let api: PhotoAPI
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(spacing: 4) {
@@ -609,13 +617,15 @@ struct PersonCard: View {
                 .font(.subheadline.weight(person.name == nil ? .medium : .semibold))
                 .italic(person.name == nil)
                 .foregroundStyle(person.name == nil ? .secondary : .primary)
-                .lineLimit(1)
+                .multilineTextAlignment(.center)
+                .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
             Text("\(person.photoCount) photos")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 }
@@ -664,6 +674,7 @@ struct PersonView: View {
         }
         .navigationTitle(current.title)
         .navigationBarTitleDisplayMode(.inline)
+        .solidBar(Color(.systemBackground))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {

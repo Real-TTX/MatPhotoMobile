@@ -30,13 +30,15 @@ struct AlbumsView: View {
                         }
                         .padding(.vertical)
                     }
-                    .searchable(text: $search, prompt: Text("Search albums"))
+                    .pageSearch($search, prompt: Text("Search albums"))
                 }
             }
             .waitingLine()
             .libraryBanner(library)
+            .collectionsSwitch(on: Color(.systemBackground))
             .navigationTitle(library.filterName ?? String(localized: "Albums"))
             .navigationBarTitleDisplayMode(.inline)
+            .solidBar(Color(.systemBackground))
             .navigationDestination(for: AlbumEntry.self) { album in
                 FolderView(album: album, library: library, api: api)
                     .matPushedPage(ground: nil)
@@ -46,9 +48,6 @@ struct AlbumsView: View {
                     ToolbarItem(placement: .topBarLeading) {
                         LibrarySwitcher(library: library)
                     }
-                }
-                ToolbarItem(placement: .principal) {
-                    CollectionsSwitch()
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     CollectionsAddMenu(library: library, api: api)
@@ -226,62 +225,111 @@ private struct AlbumCard: View {
     let api: PhotoAPI
     let folder: String
     let action: AlbumAction
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let mayChange = library.canChange(album)
-        NavigationLink(value: album) {
-            VStack(alignment: .leading, spacing: 4) {
-                Color.clear
-                    .aspectRatio(1, contentMode: .fit)
-                    .overlay {
-                        if let cover = library.cover(of: album) {
-                            RemoteImage(item: cover, kind: .thumb, api: api)
-                        } else {
-                            Rectangle()
-                                .fill(Color(.secondarySystemFill))
-                                .overlay { Image(systemName: "folder").font(.largeTitle).foregroundStyle(.secondary) }
+        // (large letters: the name has the whole width, else its date was broken in two)
+        let large = typeSize.isAccessibilitySize
+        VStack(alignment: .leading, spacing: 4) {
+            if mayChange {
+                // links, the picture and the words: "…" stands beside the words, not on a link
+                link { cover }
+                if large { link { words { name } }.accessibilityHidden(true) }
+                HStack(alignment: .top, spacing: 0) {
+                    // (VoiceOver has them with the picture)
+                    link {
+                        words {
+                            if !large { name }
+                            facts
                         }
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(library.name(of: album))
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
-                    if !folder.isEmpty {
-                        Text(folder)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                    .accessibilityHidden(true)
+                    Menu {
+                        AlbumMenuItems(album: album, library: library, action: action)
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .foregroundStyle(MatTheme.orchidText)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
-                    Text("\(album.photoCount) photos")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    // (into the gap between the cards: the words keep their room)
+                    .padding(.trailing, -8)
+                    .accessibilityLabel(Text("More for “\(album.name)”"))
+                    .accessibilityIdentifier("albumMenu")
                 }
-                // (beside "…")
-                .padding(.trailing, mayChange ? 36 : 0)
+            } else {
+                link {
+                    VStack(alignment: .leading, spacing: 4) {
+                        cover
+                        words {
+                            name
+                            facts
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
             }
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("album")
         .contextMenu {
             if mayChange { AlbumMenuItems(album: album, library: library, action: action) }
         }
-        .overlay(alignment: .bottomTrailing) {
-            if mayChange {
-                Menu {
-                    AlbumMenuItems(album: album, library: library, action: action)
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .foregroundStyle(MatTheme.orchidText)
-                        .frame(width: 44, height: 36)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel(Text("More for “\(album.name)”"))
-                .accessibilityIdentifier("albumMenu")
-            }
-        }
         .albumDrop(album, library)
+    }
+
+    private func link(@ViewBuilder _ label: () -> some View) -> some View {
+        NavigationLink(value: album, label: label)
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(verbatim: spoken))
+            .accessibilityIdentifier("album")
+    }
+
+    private var cover: some View {
+        Color.clear
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                if let cover = library.cover(of: album) {
+                    RemoteImage(item: cover, kind: .thumb, api: api)
+                } else {
+                    Rectangle()
+                        .fill(Color(.secondarySystemFill))
+                        .overlay { Image(systemName: "folder").font(.largeTitle).foregroundStyle(.secondary) }
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            // (the photo is larger than its square: a tap beside it opened the album next to it)
+            .contentShape(Rectangle())
+    }
+
+    private func words(@ViewBuilder _ lines: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 2, content: lines)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+    }
+
+    private var name: some View {
+        Text(library.name(of: album))
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.primary)
+            .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+    }
+
+    @ViewBuilder
+    private var facts: some View {
+        if !folder.isEmpty {
+            Text(folder)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        Text("\(album.photoCount) photos")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+    }
+
+    private var spoken: String {
+        [library.name(of: album), folder, String(localized: "\(album.photoCount) photos")].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
 
@@ -292,7 +340,6 @@ struct FolderView: View {
     let library: PhotoLibrary
     let api: PhotoAPI
     @AppStorage(RejectedToggle.key) private var hideRejected = false
-    @WideLayout private var wide
     @Environment(\.dismiss) private var dismiss
     @State private var action = AlbumAction()
     @State private var isAdding = false
@@ -337,7 +384,7 @@ struct FolderView: View {
         }
         .navigationTitle(library.name(of: album))
         // (beside the buttons of a phone only the date of "2026.12.24 Christmas" had room)
-        .navigationBarTitleDisplayMode(wide || library.moves.choosing ? .inline : .large)
+        .pageBar(Color(.systemBackground), title: library.moves.choosing ? .inline : .large)
         .toolbar {
             if !library.moves.choosing {
                 if mayAdd {
@@ -427,7 +474,7 @@ struct RejectedToggle: View {
     }
 }
 
-/// The tab Albums: the albums of the libraries or MatPhoto's lists, switched at the top.
+/// The tab Albums: the albums of the libraries or MatPhoto's lists, switched below the bar.
 struct CollectionsView: View {
     let library: PhotoLibrary
     let api: PhotoAPI
@@ -442,17 +489,30 @@ struct CollectionsView: View {
     }
 }
 
-/// "Albums | Lists" at the top of the tab Albums.
-struct CollectionsSwitch: View {
+extension View {
+    /// "Albums | Lists" below the bar of the tab Albums. On a wide screen each has its row in the sidebar.
+    func collectionsSwitch(on ground: Color) -> some View { modifier(CollectionsSwitch(ground: ground)) }
+}
+
+/// (never in the bar: since iOS 26 a segmented control has a glass of its own there and stuck out of the group, over the buttons beside it)
+private struct CollectionsSwitch: ViewModifier {
+    let ground: Color
+    @WideLayout private var wide
     @AppStorage("albums.segment") private var segment = "albums"
 
-    var body: some View {
-        Picker("Show", selection: $segment) {
-            Text("Albums").tag("albums")
-            Text("Lists").tag("lists")
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .top, spacing: 0) {
+            if !wide {
+                Picker("Show", selection: $segment) {
+                    Text("Albums").tag("albums")
+                    Text("Lists").tag("lists")
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("collectionsSwitch")
+                .padding(.horizontal)
+                .padding(.vertical, 6)
+                .background(ground, ignoresSafeAreaEdges: .horizontal)
+            }
         }
-        .pickerStyle(.segmented)
-        .frame(width: 200)
-        .accessibilityIdentifier("collectionsSwitch")
     }
 }

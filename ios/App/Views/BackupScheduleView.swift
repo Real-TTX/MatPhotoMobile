@@ -85,6 +85,7 @@ struct BackupScheduleView: View {
         .matReadableWidth()
         .navigationTitle("Schedule")
         .navigationBarTitleDisplayMode(.inline)
+        .solidBar()
         .task { planned = await BackupScheduler.planned() }
         .onChange(of: schedule) { _, schedule in
             BackupSchedule.current = schedule

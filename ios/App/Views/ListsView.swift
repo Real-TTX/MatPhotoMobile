@@ -6,6 +6,7 @@ struct ListsView: View {
     let library: PhotoLibrary
     let api: PhotoAPI
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     @State private var name = ""
     @State private var renaming: ListEntry?
@@ -41,16 +42,15 @@ struct ListsView: View {
                 }
             }
             .libraryBanner(library)
+            .collectionsSwitch(on: Color(.systemGroupedBackground))
             .navigationTitle(library.filterName ?? String(localized: "Lists"))
             .navigationBarTitleDisplayMode(.inline)
+            .solidBar()
             .navigationDestination(for: ListEntry.self) { entry in
                 ListDetailView(entry: entry, library: library, api: api)
                     .matPushedPage(ground: nil)
             }
             .toolbar {
-                ToolbarItem(placement: .principal) {
-                    CollectionsSwitch()
-                }
                 if LibrarySwitcher.useful(library, model) {
                     ToolbarItem(placement: .topBarLeading) {
                         LibrarySwitcher(library: library)
@@ -72,13 +72,13 @@ struct ListsView: View {
                 }
                 Button("Cancel", role: .cancel) { renaming = nil }
             }
-            .confirmationDialog(String(localized: "Delete the list “\(deleting?.list.name ?? "")”?"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-                                titleVisibility: .visible) {
+            .alert(String(localized: "Delete the list “\(deleting?.list.name ?? "")”?"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
                 Button("Delete list", role: .destructive) {
                     guard let entry = deleting else { return }
                     deleting = nil
                     run { try await library.deleteList(entry) }
                 }
+                Button("Cancel", role: .cancel) { deleting = nil }
             } message: {
                 Text("Its photos stay in their albums.")
             }
@@ -88,6 +88,13 @@ struct ListsView: View {
                 Text(failure ?? "")
             }
         }
+    }
+
+    /// One text: side by side "Smart list" was broken in the middle of a word with large letters.
+    private func facts(_ entry: ListEntry, _ count: Int) -> Text {
+        let photos = Text("\(count) photos")
+        guard entry.list.isSmart else { return photos }
+        return Text(Image(systemName: "sparkles")) + Text(verbatim: " ") + Text("Smart list") + Text(verbatim: " · ") + photos
     }
 
     private func row(_ entry: ListEntry) -> some View {
@@ -106,19 +113,13 @@ struct ListsView: View {
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .contentShape(Rectangle())
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.list.name)
-                        .lineLimit(1)
-                    HStack(spacing: 4) {
-                        if entry.list.isSmart {
-                            Image(systemName: "sparkles")
-                            Text("Smart list")
-                            Text("·")
-                        }
-                        Text("\(items.count) photos")
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                        .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+                    facts(entry, items.count)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
         }
@@ -179,6 +180,7 @@ struct ListDetailView: View {
         }
         .navigationTitle(current.list.name)
         .navigationBarTitleDisplayMode(.inline)
+        .solidBar(Color(.systemBackground))
         .toolbar {
             if !ofRejected && all.contains(where: \.media.isRejected) {
                 ToolbarItem(placement: .topBarTrailing) {

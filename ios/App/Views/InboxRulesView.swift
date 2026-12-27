@@ -114,6 +114,7 @@ struct InboxRulesView: View {
         .disabled(edit.saving)
         .navigationTitle("Import rules")
         .navigationBarTitleDisplayMode(.inline)
+        .solidBar()
         // (without the system's button a swipe does not leave the page either, nor does pulling down the sheet of an import)
         .navigationBarBackButtonHidden(edit.changed)
         .keepsChanges(edit.changed)
@@ -139,7 +140,7 @@ struct InboxRulesView: View {
                 }
             }
         }
-        .confirmationDialog("Save the changes?", isPresented: $leaving, titleVisibility: .visible) {
+        .alert("Save the changes?", isPresented: $leaving) {
             Button("Save") {
                 Task {
                     if await edit.save() { dismiss() }
@@ -147,6 +148,7 @@ struct InboxRulesView: View {
             }
             Button("Discard", role: .destructive) { dismiss() }
                 .accessibilityIdentifier("discardInboxRules")
+            Button("Cancel", role: .cancel) {}
         }
         .alert("That did not work", isPresented: Binding(get: { edit.failure != nil }, set: { if !$0 { edit.failure = nil } })) {
             Button("OK", role: .cancel) {}
@@ -242,6 +244,7 @@ struct InboxRuleEditor: View {
         .disabled(!editable)
         .navigationTitle(rule.summary)
         .navigationBarTitleDisplayMode(.inline)
+        .solidBar()
     }
 
     private func member(_ value: String, of path: WritableKeyPath<InboxRule, [String]>) -> Binding<Bool> {

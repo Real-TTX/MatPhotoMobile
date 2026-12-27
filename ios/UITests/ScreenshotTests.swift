@@ -7,6 +7,7 @@ final class ScreenshotTests: XCTestCase {
     private var environment: [String: String] { ProcessInfo.processInfo.environment }
 
     override func setUp() {
+        _ = XCUIApplication.noWaitForCrashReports
         continueAfterFailure = false
     }
 
@@ -21,7 +22,7 @@ final class ScreenshotTests: XCTestCase {
             app.launchEnvironment["MATPHOTO_RESET"] = "1"
         }
 
-        app.launch()
+        app.launch(for: self)
         return app
     }
 
@@ -42,7 +43,6 @@ final class ScreenshotTests: XCTestCase {
         app.buttons["setUpNAS"].tap()
         expect(app.textFields["nasHost"], in: app, "01c-nas-setup")
         shot(app, "01c-nas-setup")
-        app.terminate()
     }
 
     /// The pages that need no MatPhoto: one that cannot be reached is connected, and a backup target of it with made-up numbers. "Not reachable" with the way to
@@ -57,11 +57,10 @@ final class ScreenshotTests: XCTestCase {
                               "MATPHOTO_APPEARANCE": environment["MATPHOTO_APPEARANCE"] ?? "light"] {
             app.launchEnvironment[name] = value
         }
-        app.launch()
+        app.launch(for: self)
         let tabs = app.tabBars.buttons
         // (iOS itself may just have started the app for the uploads of an earlier run, without these variables: once more)
         for _ in 0..<2 where !tabs.element(boundBy: 4).waitForExistence(timeout: 10) {
-            app.terminate()
             app.launch()
         }
         expect(app.buttons["tryAgain"], in: app, "23-out-of-reach", timeout: 30)
@@ -113,7 +112,6 @@ final class ScreenshotTests: XCTestCase {
         about.tap()
         expect(app.descendants(matching: .any).matching(identifier: "privacyPolicy").firstMatch, in: app, "23i-about")
         shot(app, "23i-about")
-        app.terminate()
     }
 
     func test2Tour() throws {
@@ -356,13 +354,12 @@ final class ScreenshotTests: XCTestCase {
                 app.launchEnvironment[name] = value
             }
             app.launchEnvironment["MATPHOTO_APPEARANCE"] = appearance
-            app.launch()
+            app.launch(for: self)
 
             let tile = app.descendants(matching: .any).matching(identifier: "tile").firstMatch
             expect(tile, in: app, name, timeout: 60)
             sleep(3) // the thumbnails
             scrub(app, name)
-            app.terminate()
         }
     }
 
@@ -372,7 +369,7 @@ final class ScreenshotTests: XCTestCase {
         try XCTSkipIf(environment["SCREENSHOT_PEOPLE"] != "1", "SCREENSHOT_PEOPLE=1 looks at the people of the MatPhoto the app shows")
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(\(environment["SCREENSHOT_LANGUAGE"] ?? "de"))", "-AppleLocale", environment["SCREENSHOT_LOCALE"] ?? "de_DE"]
-        app.launch()
+        app.launch(for: self)
         let tabs = app.tabBars.buttons
         expect(tabs.element(boundBy: 2), in: app, "people", timeout: 30)
         tabs.element(boundBy: 2).tap()
@@ -386,7 +383,6 @@ final class ScreenshotTests: XCTestCase {
         app.swipeUp()
         sleep(2)
         shot(app, "people-more")
-        app.terminate()
     }
 
     /// Sorting an import and the import rules (MatPhoto docs/INBOX-RULES.md, step 3; CONTRACT §1 of 15.12.2026): the review of the first folder waiting
@@ -527,7 +523,6 @@ final class ScreenshotTests: XCTestCase {
         shot(app, "15k-inbox-rule-new")
         discard.tap()
         expect(app.buttons["importNow"], in: app, "15k-inbox-rule-new")
-        app.terminate()
     }
 
     /// "Never back up" of the backup page (MatPhoto docs/INBOX-RULES.md, step 2): the section, two photos of this iPhone marked, the marked ones only, the albums.
@@ -569,7 +564,6 @@ final class ScreenshotTests: XCTestCase {
         expect(photo.firstMatch, in: app, "16b-never-photos", timeout: 15)
         photo.element(boundBy: 1).tap()
         photo.element(boundBy: 4).tap()
-        app.terminate()
     }
 
     /// The numbers of the backup (`MATPHOTO_DEMO_STATS=1`: a month of made-up days, so the bars have something to show; the estimate is the real one of
@@ -586,7 +580,7 @@ final class ScreenshotTests: XCTestCase {
             }
             app.launchEnvironment["MATPHOTO_DEMO_STATS"] = "1"
             app.launchEnvironment["MATPHOTO_APPEARANCE"] = appearance
-            app.launch()
+            app.launch(for: self)
 
             let tabs = app.tabBars.buttons
             expect(tabs.element(boundBy: 3), in: app, "17-backup\(suffix)", timeout: 30)
@@ -615,7 +609,6 @@ final class ScreenshotTests: XCTestCase {
             days.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.6)).tap()
             sleep(1)
             shot(app, "17d-history-day\(suffix)")
-            app.terminate()
         }
     }
 
@@ -630,7 +623,7 @@ final class ScreenshotTests: XCTestCase {
             app.launchEnvironment[name] = value
         }
         app.launchEnvironment["MATPHOTO_DEMO_STATS"] = "1"
-        app.launch()
+        app.launch(for: self)
 
         let tabs = app.tabBars.buttons
         expect(tabs.element(boundBy: 3), in: app, "18-island", timeout: 30)
@@ -677,7 +670,7 @@ final class ScreenshotTests: XCTestCase {
         for (name, value) in environment where name.hasPrefix("MATPHOTO_") {
             app.launchEnvironment[name] = value
         }
-        app.launch()
+        app.launch(for: self)
 
         let tabs = app.tabBars.buttons
         expect(tabs.element(boundBy: 3), in: app, "20-background", timeout: 30)
@@ -954,7 +947,7 @@ final class ScreenshotTests: XCTestCase {
         let discard = app.buttons.matching(NSPredicate(format: "label IN %@", ["Verwerfen", "Discard"])).firstMatch
         expect(discard, in: app, "26f-improve-discard", timeout: 5)
         shot(app, "26f-improve-discard")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        app.alerts.buttons.matching(NSPredicate(format: "label IN %@", ["Abbrechen", "Cancel"])).firstMatch.tap()
         sleep(1)
 
         app.buttons["saveImprove"].tap()

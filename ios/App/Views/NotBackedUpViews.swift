@@ -99,6 +99,7 @@ struct DevicePhotosView: View {
         }
         .navigationTitle("Photos of this iPhone")
         .navigationBarTitleDisplayMode(.inline)
+        .solidBar(Color(.systemBackground))
         .task {
             assets = await Task.detached(priority: .userInitiated) { () -> PHFetchResult<PHAsset> in
                 let options = PHFetchOptions()
@@ -136,6 +137,8 @@ struct DevicePhotosView: View {
                     }
                 }
                 .clipped()
+                // (the photo is larger than its square: a tap beside it marked the one next to it)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(asset.creationDate?.formatted(date: .abbreviated, time: .shortened) ?? String(localized: "Photo"))
@@ -163,6 +166,7 @@ struct DeviceThumbnail: View {
             .overlay {
                 if let image = picture.image {
                     Image(uiImage: image).resizable().scaledToFill()
+                        .allowsHitTesting(false)
                 }
             }
             .task(id: asset.localIdentifier) {

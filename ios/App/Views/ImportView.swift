@@ -121,6 +121,7 @@ struct ImportStartView: View {
             // the page (Import), not the action (Importieren): a key of its own
             .navigationTitle(String(localized: "Import (page)", defaultValue: "Import"))
             .navigationBarTitleDisplayMode(.inline)
+            .solidBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close", action: onDone)
@@ -273,6 +274,8 @@ struct ImportFolderPicker: View {
             }
         }
         .navigationTitle(path.isEmpty ? String(localized: "Folder") : (path.split(separator: "/").last.map(String.init) ?? path))
+        .navigationBarTitleDisplayMode(.inline)
+        .solidBar()
         .task { await load() }
     }
 

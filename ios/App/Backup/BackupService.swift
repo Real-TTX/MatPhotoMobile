@@ -1204,6 +1204,13 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
     private func go() {
         // (first the targets: without access to the photos the widget says so, not that the backup is off)
         let current = refreshStates()
+        #if DEBUG
+        // the pictures of the App Store: nothing goes to the demo server
+        if ProcessInfo.processInfo.environment["MATPHOTO_DEMO_STATS"] == "done" {
+            publish()
+            return
+        }
+        #endif
         guard Self.allowed else {
             publish()
             return
@@ -3023,7 +3030,14 @@ final class BackupService: NSObject, URLSessionDataDelegate, PHPhotoLibraryChang
     private func publish() {
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         let limited = status == .limited
+        #if DEBUG
+        // the pictures of the App Store: everything is backed up (MATPHOTO_DEMO_STATS=done)
+        let targets = ProcessInfo.processInfo.environment["MATPHOTO_DEMO_STATS"] == "done"
+            ? states.mapValues { _ in TargetStatus(counted: true, lastSuccess: Date().addingTimeInterval(-240), done: 15_020, total: 15_020) }
+            : states.mapValues { shown($0, limited: limited) }
+        #else
         let targets = states.mapValues { shown($0, limited: limited) }
+        #endif
         let run = run
         let history = BackupHistory.shared.all
         let estimate = estimate(history, limited: limited)

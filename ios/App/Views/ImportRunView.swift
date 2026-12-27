@@ -51,6 +51,7 @@ struct ImportRunView: View {
         .matReadableWidth()
         .navigationTitle(review.run?.title ?? String(localized: "Import (page)", defaultValue: "Import"))
         .navigationBarTitleDisplayMode(.inline)
+        .solidBar()
         .toolbar {
             if review.run?.state == "review" {
                 ToolbarItem(placement: .confirmationAction) {
@@ -65,8 +66,10 @@ struct ImportRunView: View {
             }
         }
         .modifier(ImportFailureAlert(review: review, page: "review"))
-        .confirmationDialog("Cancel this import?", isPresented: $confirmCancel, titleVisibility: .visible) {
+        .alert("Cancel this import?", isPresented: $confirmCancel) {
             Button("Cancel import", role: .destructive) { review.cancelImport() }
+            // (not "Cancel": beside "Cancel import" nobody knew which one ends it)
+            Button("Back", role: .cancel) {}
         } message: {
             Text(review.run?.cancelText ?? "")
         }

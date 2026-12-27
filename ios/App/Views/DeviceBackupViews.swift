@@ -134,6 +134,7 @@ struct AlbumSelectionView: View {
         }
         .navigationTitle(excluding ? String(localized: "Never back up") : String(localized: "Albums of this iPhone"))
         .navigationBarTitleDisplayMode(.inline)
+        .solidBar()
         .task {
             let chosen = chosen
             albums = await Task.detached(priority: .userInitiated) { Self.load(chosen: chosen) }.value

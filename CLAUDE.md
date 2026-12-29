@@ -124,7 +124,7 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
 - **Old photos say so** (`.libraryBanner(library)` on Photos, Albums, Lists, Explore): `PhotoLibrary.trouble` = signed out ("Connect again") or offline with the time of the last sync
   (`syncedAt`, kept per connection as `library.synced.<id>`; `forgetSync` when a server is connected anew). Never an alert at the start, and nothing where the page itself says it (`emptiness`).
   A connection whose key is gone (`Connections.lostToken`: a backup of the iPhone without encryption brings none) counts as signed out.
-- **Connecting a server** (`SignInView`, from MatKit's parts: `MatWelcomeHeader` only at the first start, `MatSignInWaiting`, `MatServer.reach`): what is wrong with the address stands under
+- **Connecting a server** (`SignInView`, from MatKit's parts: `MatWelcomeHeader` only at the first start, `MatSignInButton`, `MatSignInWaiting`, `MatServer.reach`): what is wrong with the address stands under
   the field; `SignInProblem` = what is said and whether "Connect without encryption" is offered (only `MatProblem.noEncryption`, only at an address of the own network – never taken in silence). To connect one again pass it as `reconnects`: signed in with another account, or
   at another server, the page says so and makes a second connection only with "Connect anyway" (`SignInProblem.other`).
 - **A switch the server answers** (`ServerSwitch.swift`: `ServerToggle`; "Auto-sort", "Use the image model"): shows what was chosen at once and goes back only when it was refused. Never bind a

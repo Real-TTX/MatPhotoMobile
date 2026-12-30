@@ -92,3 +92,4 @@ New pictures: in `DemoServers` `bash reset.sh matphoto <de|en>`, `bash shoot.sh 
 - Still to be answered by the owner before a submission: the age rating, App Privacy ("Data Not Collected", as the manifests say), the content rights, price and countries;
   the trader status of the EU (DSA) holds for the whole account. And the build of the version has to be chosen.
 - The version of the build (`MARKETING_VERSION`) is the one of the draft: 1.0 since 26.12.2026. Apple wants both to be the same.
+  Apple approved 1.0 on 29.12.2026 and takes no more builds of it: the next ones carry 1.0.1.

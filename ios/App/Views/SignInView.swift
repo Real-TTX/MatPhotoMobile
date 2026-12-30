@@ -45,6 +45,7 @@ struct SignInView<Extra: View>: View {
     @State private var problem: SignInProblem?
     @State private var showPage = false
     @State private var work: Task<Void, Never>?
+    @FocusState private var isTyping: Bool
 
     var body: some View {
         NavigationStack {
@@ -84,6 +85,7 @@ struct SignInView<Extra: View>: View {
                 if waiting == nil { extra() }
             }
             .matReadableWidth()
+            .modifier(AboveTheKeyboard(id: "connect", isActive: isTyping))
             .navigationTitle(onDone == nil ? Text(verbatim: "") : Text("Connect server"))
             .navigationBarTitleDisplayMode(.inline)
             .solidBar()
@@ -107,6 +109,7 @@ struct SignInView<Extra: View>: View {
         .onDisappear { work?.cancel() }
     }
 
+    @ViewBuilder
     private var field: some View {
         Section {
             // another address: what was said about the one before does not count any more
@@ -123,6 +126,7 @@ struct SignInView<Extra: View>: View {
             .autocorrectionDisabled()
             .submitLabel(.go)
             .onSubmit(connect)
+            .focused($isTyping)
             .accessibilityIdentifier("server")
             if !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, MatServer.normalize(address) == nil {
                 Label("That is not a valid address. Example: photo.example.com", systemImage: "exclamationmark.triangle")
@@ -130,20 +134,15 @@ struct SignInView<Extra: View>: View {
                     .foregroundStyle(MatTheme.errorText)
                     .accessibilityIdentifier("addressProblem")
             }
-            Button(action: connect) {
-                HStack {
-                    Text("Connect")
-                    Spacer()
-                    if busy { ProgressView() }
-                }
-            }
-            .disabled(busy || MatServer.normalize(address) == nil)
-            .accessibilityIdentifier("connect")
         } header: {
             Text("Address of the server")
-        } footer: {
+        }
+        .listSectionSpacing(.compact)
+
+        MatSignInButton(String(localized: "Connect"), tint: MatTheme.orchid, isBusy: busy, isReady: MatServer.normalize(address) != nil, action: connect) {
             Text("You sign in in the browser and allow this iPhone there. The app never sees your password.")
         }
+        .id("connect")
     }
 
     private func code(_ waiting: Waiting) -> some View {
@@ -220,6 +219,20 @@ struct SignInView<Extra: View>: View {
         busy = false
         problem = nil
         other = nil
+    }
+}
+
+/// Below the head of the first start the button would stand behind the keyboard (an iPad held across, a large text): iOS keeps only the field in sight.
+private struct AboveTheKeyboard: ViewModifier {
+    let id: String
+    let isActive: Bool
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { page in
+            content.onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                if isActive { withAnimation { page.scrollTo(id) } }
+            }
+        }
     }
 }
 
